@@ -34,6 +34,7 @@ run = [
 description = "check, cargo-deny, build de release y revisión de mutation"
 depends = ["check"]
 run = [
+  "scripts/check-wrappers.sh",
   "cargo deny --locked check",
   "cargo build --locked --release --workspace",
   "scripts/no-mutation.sh crates",

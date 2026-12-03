@@ -91,3 +91,13 @@ Prevalecen sobre lo de arriba.
   - falla si el directorio no existe;
   - solo ignora las líneas que son un comentario completo;
   - revisa cada archivo con un solo `awk`, porque con una tubería y `pipefail` una `mutation` en un archivo grande se escapaba.
+- **Fronteras internas en `deny.toml`**, aprobadas por el dueño:
+  - `app` solo en `ui`, `github` y `store` solo en `app`, `auth` solo en `github`, y `domain` solo en `github`, `store`, `app` y `ui`;
+  - probado en una copia desechable: `domain → github` da `error[banned]`.
+- **`scripts/check-wrappers.sh` en `ci`:** falla si un wrapper de `deny.toml` no es un paquete de `Cargo.lock`. cargo-deny solo avisa `unused-wrapper`, y ese aviso no distingue un typo de un crate que todavía no se usa.
+- **El guard:**
+  - revisa también `cargo`;
+  - acepta comillas simples y comentarios en `channel`, y avisa si falta `rust-toolchain.toml`;
+  - el mensaje dice dónde encontró `rustc` y sugiere revisar el orden del PATH.
+- **`no-mutation.sh`** también revisa los `.gql` y las operaciones `mutation {`, `mutation (` y `mutation Nombre {` dentro de los `.rs`.
+- **La lista de GUI de `deny.toml`** (`egui`, `winit`, `i-slint-*`) queda anotada en el #6.

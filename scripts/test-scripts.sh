@@ -29,8 +29,8 @@ check() {
   fi
 }
 
-# fake_rustc NAME VERSION_LINE: crea un rustc falso que imprime esa línea.
-fake_rustc() {
+# fake_bin NAME VERSION_LINE: crea un binario falso que imprime esa línea.
+fake_bin() {
   printf '#!/usr/bin/env bash\necho "%s"\n' "$2" >"$work/$1"
   chmod +x "$work/$1"
   echo "$work/$1"
@@ -40,19 +40,28 @@ toolchain="$work/rust-toolchain.toml"
 printf '[toolchain]\nchannel = "1.100.1"\nprofile = "minimal"\n' >"$toolchain"
 no_channel="$work/sin-channel.toml"
 printf '[toolchain]\nprofile = "minimal"\n' >"$no_channel"
+loose="$work/suelto.toml"
+printf "[toolchain]\n  channel = '1.100.1' # fijo\n" >"$loose"
 
-guard() { RUST_TOOLCHAIN_FILE="$1" RUSTC="$2" "$root/scripts/guard.sh"; }
+rustc_ok="$(fake_bin rustc-ok 'rustc 1.100.1 (abc123 2026-11-27)')"
+cargo_ok="$(fake_bin cargo-ok 'cargo 1.100.1 (def456 2026-11-05)')"
 
-check guard_acepta_version_exacta 0 "" -- \
-  guard "$toolchain" "$(fake_rustc exacta 'rustc 1.100.1 (abc123 2026-11-27)')"
+# guard TOOLCHAIN RUSTC [CARGO]
+guard() { RUST_TOOLCHAIN_FILE="$1" RUSTC="$2" CARGO="${3:-$cargo_ok}" "$root/scripts/guard.sh"; }
+
+check guard_acepta_version_exacta 0 "" -- guard "$toolchain" "$rustc_ok"
 check guard_rechaza_prefijo 1 "" -- \
-  guard "$toolchain" "$(fake_rustc prefijo 'rustc 1.100.10 (abc123 2026-11-27)')"
-check guard_rechaza_otra_version 1 "Falta Rust 1.100.1 (hay 1.99.1). Corre: ! mise run setup" -- \
-  guard "$toolchain" "$(fake_rustc vieja 'rustc 1.99.1 (58cf8f9c3 2026-10-13)')"
-check guard_sin_rustc 1 "(hay ninguno)" -- \
-  guard "$toolchain" "$work/no-existe"
-check guard_sin_channel 1 "no tiene channel" -- \
-  guard "$no_channel" "$(fake_rustc otra 'rustc 1.100.1 (abc123 2026-11-27)')"
+  guard "$toolchain" "$(fake_bin prefijo 'rustc 1.100.10 (abc123 2026-11-27)')"
+check guard_rechaza_otra_version 1 "Falta Rust 1.100.1: rustc es 1.99.1" -- \
+  guard "$toolchain" "$(fake_bin vieja 'rustc 1.99.1 (58cf8f9c3 2026-10-13)')"
+check guard_muestra_donde_esta_rustc 1 "revisa que mise vaya antes que $work en el PATH" -- \
+  guard "$toolchain" "$work/vieja"
+check guard_sin_rustc 1 "no hay rustc" -- guard "$toolchain" "$work/no-existe"
+check guard_rechaza_cargo_de_otra_version 1 "Falta Rust 1.100.1: cargo es 1.99.1" -- \
+  guard "$toolchain" "$rustc_ok" "$(fake_bin cargo-viejo 'cargo 1.99.1 (aaa111 2026-10-01)')"
+check guard_sin_channel 1 "no tiene channel" -- guard "$no_channel" "$rustc_ok"
+check guard_sin_toolchain 1 "no existe" -- guard "$work/no-existe.toml" "$rustc_ok"
+check guard_acepta_channel_suelto 0 "" -- guard "$loose" "$rustc_ok"
 
 gql="$work/graphql"
 mkdir -p "$gql/query" "$gql/parecidos" "$gql/mutation" "$gql/vacio"
@@ -77,6 +86,25 @@ mkdir -p "$gql/grande"
 check no_mutation_ve_mutation_en_archivo_grande 1 "e.graphql" -- \
   "$root/scripts/no-mutation.sh" "$gql/grande"
 check no_mutation_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-mutation.sh" "$gql/no-existe"
+mkdir -p "$gql/gql" "$gql/rs-inline" "$gql/rs-palabra"
+echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }' >"$gql/gql/f.gql"
+echo 'const Q: &str = "mutation AddStar { addStar(input: {}) { clientMutationId } }";' >"$gql/rs-inline/g.rs"
+printf '// la V1 evita una mutation aqui\nfn mutation_count() {}\n' >"$gql/rs-palabra/h.rs"
+check no_mutation_rechaza_gql 1 "f.gql" -- "$root/scripts/no-mutation.sh" "$gql/gql"
+check no_mutation_rechaza_mutation_inline_en_rs 1 "g.rs" -- "$root/scripts/no-mutation.sh" "$gql/rs-inline"
+check no_mutation_ignora_palabra_en_rs 0 "" -- "$root/scripts/no-mutation.sh" "$gql/rs-palabra"
+
+lock="$work/Cargo.lock"
+printf '[[package]]\nname = "app"\nversion = "0.1.0"\n\n[[package]]\nname = "ui"\nversion = "0.1.0"\n' >"$lock"
+deny_ok="$work/deny-ok.toml"
+printf '[bans]\ndeny = [\n  { crate = "app", wrappers = ["ui"] },\n  { crate = "x", wrappers = ["app", "ui"] },\n]\n' >"$deny_ok"
+deny_typo="$work/deny-typo.toml"
+printf '[bans]\ndeny = [\n  { crate = "app", wrappers = ["uii"] },\n]\n' >"$deny_typo"
+deny_none="$work/deny-none.toml"
+printf '[bans]\nmultiple-versions = "warn"\n' >"$deny_none"
+check wrappers_acepta_paquetes_del_lock 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_ok" "$lock"
+check wrappers_rechaza_typo 1 "uii" -- "$root/scripts/check-wrappers.sh" "$deny_typo" "$lock"
+check wrappers_sin_wrappers 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_none" "$lock"
 
 if ((failures > 0)); then
   echo "$failures casos fallaron"

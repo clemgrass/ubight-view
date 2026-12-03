@@ -16,6 +16,12 @@ deny = [
   { crate = "keyring", wrappers = ["auth"], reason = "El llavero solo en auth (0004)" },
   { crate = "eframe", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
   { crate = "slint", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
+  # Fronteras entre crates propios (0004).
+  { crate = "app", wrappers = ["ui"], reason = "Solo ui usa app (0004)" },
+  { crate = "github", wrappers = ["app"], reason = "Solo app usa github (0004)" },
+  { crate = "store", wrappers = ["app"], reason = "Solo app usa store (0004)" },
+  { crate = "auth", wrappers = ["github"], reason = "Solo github usa auth (0004)" },
+  { crate = "domain", wrappers = ["github", "store", "app", "ui"], reason = "domain no depende de nadie (0004)" },
 ]
 
 [sources]
