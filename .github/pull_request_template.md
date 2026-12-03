@@ -2,7 +2,8 @@
 
 ## Por qué
 
-Cierra #
+<!-- GitHub cierra el issue solo con palabras clave en inglés: Closes, Fixes o Resolves. -->
+Closes #
 
 ## Prueba manual
 
