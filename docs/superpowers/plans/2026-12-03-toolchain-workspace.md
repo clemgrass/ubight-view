@@ -13,7 +13,7 @@
 
 **Stack:** Rust 1.100.1, mise 2026.11.9, cargo-deny 0.22.1, bash.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-toolchain-workspace-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-03-toolchain-workspace-design.md`. Su sección "Cambios durante la ejecución" prevalece sobre este plan.
 
 ## Restricciones globales
 

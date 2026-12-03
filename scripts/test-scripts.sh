@@ -59,11 +59,24 @@ mkdir -p "$gql/query" "$gql/parecidos" "$gql/mutation" "$gql/vacio"
 echo 'query Viewer { viewer { login } }' >"$gql/query/a.graphql"
 printf '# no mutation aqui\nquery Repo { repository { mutationCount } }\n' >"$gql/parecidos/b.graphql"
 echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }' >"$gql/mutation/c.graphql"
+mkdir -p "$gql/numeral"
+echo 'query A { search(query: "#x") { issueCount } } mutation B { addStar(input: {}) { clientMutationId } }' \
+  >"$gql/numeral/d.graphql"
 
 check no_mutation_acepta_query 0 "" -- "$root/scripts/no-mutation.sh" "$gql/query"
 check no_mutation_ignora_parecidos 0 "" -- "$root/scripts/no-mutation.sh" "$gql/parecidos"
 check no_mutation_rechaza_mutation 1 "c.graphql" -- "$root/scripts/no-mutation.sh" "$gql/mutation"
 check no_mutation_sin_archivos 0 "" -- "$root/scripts/no-mutation.sh" "$gql/vacio"
+check no_mutation_ve_mutation_tras_numeral_en_string 1 "d.graphql" -- \
+  "$root/scripts/no-mutation.sh" "$gql/numeral"
+mkdir -p "$gql/grande"
+{
+  echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }'
+  for _ in $(seq 20000); do echo 'query Viewer { viewer { login } }'; done
+} >"$gql/grande/e.graphql"
+check no_mutation_ve_mutation_en_archivo_grande 1 "e.graphql" -- \
+  "$root/scripts/no-mutation.sh" "$gql/grande"
+check no_mutation_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-mutation.sh" "$gql/no-existe"
 
 if ((failures > 0)); then
   echo "$failures casos fallaron"

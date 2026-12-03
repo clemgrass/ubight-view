@@ -76,3 +76,18 @@ Hay un solo camino sensato, porque 0004 y 0005 ya fijan el cómo. El único punt
 
 - La redacción exacta de los mensajes de error.
 - El contenido de `cliff.toml`. Uno mínimo para Conventional Commits basta. El #7 lo afina.
+
+## Cambios durante la ejecución
+
+Prevalecen sobre lo de arriba.
+
+- **`activate_aggressive = true` en `mise.toml`**, aprobado por el dueño.
+  - Por qué: si algo suma `/usr/bin` al PATH después de `mise activate`, mise lo deja delante de sus herramientas. Entonces las tareas usan el Rust del sistema y el guard falla aunque 1.100.1 esté instalado.
+  - Si se quita, vuelve el error `Falta Rust 1.100.1 (hay 1.99.1)`, y `mise run setup` no lo arregla.
+  - Fuente: https://github.com/jdx/mise/blob/v2026.11.0/docs/troubleshooting.md (2026-12-03).
+- **Sin dependencias internas entre crates.** Cargo 1.100 avisa `unused dependency` en crates vacíos, y 0004 dice que las flechas están permitidas, no que sean obligatorias. Cada crate suma la suya cuando la usa.
+- **`deny.toml` no lleva `egui`.** La lista de crates de GUI se completa en el #6, con el grafo real.
+- **`no-mutation.sh`:**
+  - falla si el directorio no existe;
+  - solo ignora las líneas que son un comentario completo;
+  - revisa cada archivo con un solo `awk`, porque con una tubería y `pipefail` una `mutation` en un archivo grande se escapaba.
