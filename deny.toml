@@ -21,7 +21,7 @@ deny = [
   { crate = "github", wrappers = ["app"], reason = "Solo app usa github (0004)" },
   { crate = "store", wrappers = ["app"], reason = "Solo app usa store (0004)" },
   { crate = "auth", wrappers = ["github"], reason = "Solo github usa auth (0004)" },
-  { crate = "domain", wrappers = ["github", "store", "app", "ui"], reason = "domain no depende de nadie (0004)" },
+  { crate = "domain", wrappers = ["github", "store", "app", "ui"], reason = "Solo github, store, app y ui usan domain (0004)" },
 ]
 
 [sources]

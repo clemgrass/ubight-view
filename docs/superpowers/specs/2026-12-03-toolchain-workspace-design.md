@@ -101,3 +101,4 @@ Prevalecen sobre lo de arriba.
   - el mensaje dice dónde encontró `rustc` y sugiere revisar el orden del PATH.
 - **`no-mutation.sh`** también revisa los `.gql` y las operaciones `mutation {`, `mutation (` y `mutation Nombre {` dentro de los `.rs`.
 - **La lista de GUI de `deny.toml`** (`egui`, `winit`, `i-slint-*`) queda anotada en el #6.
+- **`no-mutation.sh` en `ci`** revisa todo el repo, salvo `target/`, `.tmp/`, `.worktrees/` y `.git/`, y lee cada `.rs` entero. **El guard** llama a `rustc` y `cargo` con `RUSTUP_AUTO_INSTALL=0`, para que rustup no instale por su cuenta.
