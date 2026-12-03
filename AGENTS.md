@@ -1,0 +1,90 @@
+# ubight-view
+
+Visor de escritorio para GitHub en Linux: PRs, issues y milestones en una bandeja de tres paneles. La V1 solo lee. Meta central: la mínima RAM posible.
+
+- Qué y por qué: `docs/requisitos.md`.
+- Decisiones: `docs/decisiones/` (MADR 4.0, en español).
+- Specs y planes: `docs/superpowers/specs/` y `docs/superpowers/plans/`, con `AAAA-MM-DD-tema` en el nombre.
+- Tareas: GitHub Issues y milestones de este repo.
+
+## Ritmo
+- Una tarea por sesión. Al terminar, muéstrame el resultado y espera mi aprobación explícita antes de seguir.
+- No te adelantes: un plan aprobado no aprueba el código, ni el texto del PR, ni el paso siguiente.
+- Si algo grande no está claro, pregunta. Una duda menor que no cambia lo que se construye la decides tú y me la cuentas.
+- El trabajo grande se parte en piezas que reviso de una sentada.
+- Tú escribes el código; yo reviso y apruebo.
+
+## Quién decide
+- Decido yo. Tú investigas en fuentes primarias vigentes, anotas URL y fecha, marcas "(no verificado)" lo que no confirmaste y recomiendas una opción.
+- Entre opciones válidas, la más estándar, simple y mantenible. Prioridad: simplicidad, mantenibilidad, seguridad, automatización, velocidad.
+- No cambies lo decidido. Si ves una mejora grande, detente y explica beneficios, costos y contras.
+- Lo difícil de revertir, lo que cruza piezas o lo que alguien cuestionará en seis meses va a `docs/decisiones/`. Nace `proposed`, pasa a `accepted` cuando yo confirmo y dice cómo se verifica (Confirmación). Una aceptada no se reescribe: se reemplaza por otra. Alternativas reales, contras siempre; una obvia que faltó va marcada "(no discutida)".
+- Las decisiones que tomo en la conversación se anotan apenas las tomo.
+
+## Antes de construir
+- Primero qué y por qué; después cómo.
+- Antes de cambiar algo, lee el código y los documentos que lo explican. No supongas que todo sigue igual que en la sesión anterior.
+- Deja el estado al día: qué quedó a medias y el próximo paso concreto. Actualízalo antes de quedarte sin contexto.
+
+## Listo significa evidencia
+- Terminado = me muestras el comando de verificación y su salida. "Debería funcionar" no cuenta.
+- Lo que no pudiste verificar se dice tal cual, con el motivo.
+
+## Textos
+- Español de Chile, tuteando, nunca voseo. Términos técnicos en inglés si no tienen traducción natural.
+- Oraciones cortas, lo importante primero. Vale para docs, commits, PRs, comentarios, la interfaz y lo que me escribes.
+- Identificadores del código en inglés.
+
+## Máquina y herramientas
+- No salgas de esta carpeta ni toques otros repos. Si para probar hace falta otra pieza, se corre, no se edita.
+- Lo que creas para probar queda versionado o documentado. Nada depende de una persona, su cuenta ni su máquina.
+- La máquina es compartida. Temporales en `.tmp/` (ignorada), nunca en `/tmp`, y se limpian al cerrar la tarea. Lo que levantas lo cierras: al terminar, nada queda corriendo.
+- Instalar y actualizar lo hago yo: dame el comando listo con `!` adelante.
+
+## Git y PRs
+- Nunca directo en `main`. Cada rama en su worktree dentro de `.worktrees/` (ignorada); la carpeta principal queda en `main`.
+- Ramas `tipo/tema-corto`. Conventional Commits: tipo en inglés, descripción en español (`feat: agregar barra de milestone`). Trailer `Co-Authored-By` de la IA.
+- Push al final, con `mise run ci` en verde y su salida mostrada.
+- Muéstrame título y cuerpo del PR antes de crearlo. El cuerpo lleva "Prueba manual" y, si aplica, la medición de RAM.
+- `main` entra a la rama con merge, no con rebase. El merge del PR lo hago yo, con squash. Después se borran el worktree y la rama local.
+- superpowers se usa, pero este archivo manda: nunca merge local a `main`, siempre PR.
+- Issues: título en español; cuerpo con Qué, Por qué y Criterio de aceptación.
+- El repo es público: ningún issue, commit, PR ni fixture nombra repos privados ni trae datos reales de una cuenta.
+
+## Stack y comandos
+- Rust con la versión exacta de `rust-toolchain.toml`. mise la instala y corre las tareas.
+- En esta máquina `/usr/bin/cargo` (Rust de Arch) va antes en el PATH: cargo se corre con `mise run <tarea>` o `mise exec -- cargo …`, nunca suelto.
+- Si la versión no calza, las tareas fallan con el comando de instalación. No la instales tú.
+- `mise run check`: fmt, clippy y tests. Después de cada cambio y antes de cerrar una tarea.
+- `mise run ci`: check, cargo-deny, build de release y lint de workflows. Antes de cada push; la CI corre el mismo.
+- `mise run ram`, `mise run changelog`. `mise run smoke` lo corro yo.
+- Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo lo apruebo yo: el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
+
+## Arquitectura
+- Workspace en `crates/`: `domain` (puro, sin IO), `auth`, `github`, `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con el framework de GUI).
+- Dependencias: `ui → app → {github, store} → domain`, y `github → auth`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring y el framework de GUI.
+- HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL escrito a mano en `.graphql` + structs serde con solo los campos usados. REST solo para notificaciones.
+- Un mod apagado no se registra y no pide nada a GitHub.
+- Errores: `thiserror` en librerías, `anyhow` solo en `ui`. El usuario ve errores cortos en español.
+- Config con campo `version` y migración hacia adelante. La caché es desechable.
+
+## Token (cuidado alto)
+- Vive solo en el llavero (Secret Service). Nunca en config, caché, logs, tests, fixtures ni salida de comandos.
+- Tipos por capacidad (`Token<Read>`, `Token<Notifications>`). `Token<Write>` no existe en la V1. Ninguno implementa `Debug` ni `Display`.
+- La V1 no escribe: el transporte solo permite GET y POST a `/graphql`, y la CI falla si un `.graphql` tiene `mutation`.
+- El contenido de GitHub no es confiable: se muestra como texto, sin HTML ni imágenes remotas.
+
+## Testing
+- TDD, viendo el test fallar por la razón correcta. Cada comportamiento: un caso feliz, uno borde y uno negativo. Cada bug parte con un test que lo reproduce.
+- Dobles en orden real, fake, stub y mock, solo de tipos propios. ureq va envuelto en un trait propio y se prueba con un fake.
+- Fixtures sintéticos escritos a mano, con logins inventados. Nunca copies una respuesta real.
+- Reloj inyectado. Un test inestable se reproduce y se arregla: sin `sleep`, reintentos ni `#[ignore]`.
+- La cobertura es análisis, no meta. El test que no se puede escribir se declara en el PR.
+
+## Evidencia
+- Si el cambio tiene interfaz, recorre la app de verdad y muéstrame en la sesión (no en el PR) el estado inicial, la interacción y el resultado.
+- Siempre en modo `--demo`: las capturas salen de la máquina hacia el proveedor del modelo. Guion con la feature `evidence` (`--script`); capturas en `.tmp/evidencia/`.
+- Mide con `mise run ram` si el PR toca la UI, agrega una dependencia o sube egui o Slint.
+
+## Abierto
+- egui o Slint: se decide con la prueba de RAM (decisión 0001, propuesta).
