@@ -29,15 +29,15 @@
 
 ## Foco de revisión
 
-1. **Tarea corrida desde un subdirectorio** (`crates/ui`): los scripts igual se encuentran, porque mise corre en `config_root`. Se verifica en la tarea 4.
-2. **`cargo` y `rustc` de orígenes distintos:** el guard solo mira `rustc`. Tras instalar, `mise exec -- which cargo rustc` debe mostrar los dos en `~/.cargo/bin`. Se verifica en la tarea 3.
-3. **Worktree sin `mise trust`:** mise ignora `mise.toml`. El error tiene que ser claro, no un verde falso. Se verifica en la tarea 2.
-4. **`--locked` sin `Cargo.lock`:** falla. El lock se genera una vez y se versiona. Tarea 4.
-5. **Una versión que solo comparte el prefijo** (`1.100.10` contra `1.100.1`): el guard falla. Tiene test en la tarea 1.
+1. **Tarea corrida desde un subdirectorio** (`crates/ui`): los scripts igual se encuentran, porque mise corre en `config_root`. Se verifica en la Task 4.
+2. **`cargo` y `rustc` de orígenes distintos:** el guard solo mira `rustc`. Tras instalar, `mise exec -- which cargo rustc` debe mostrar los dos en `~/.cargo/bin`. Se verifica en la Task 3.
+3. **Worktree sin `mise trust`:** mise ignora `mise.toml`. El error tiene que ser claro, no un verde falso. Se verifica en la Task 2.
+4. **`--locked` sin `Cargo.lock`:** falla. El lock se genera una vez y se versiona. Task 4.
+5. **Una versión que solo comparte el prefijo** (`1.100.10` contra `1.100.1`): el guard falla. Tiene test en la Task 1.
 
 ---
 
-### Tarea 1: el guard y la revisión de `mutation`, con sus tests
+### Task 1: el guard y la revisión de `mutation`, con sus tests
 
 **Archivos:**
 - Crear: `scripts/guard.sh`, `scripts/no-mutation.sh` y `scripts/test-scripts.sh` (los tres ejecutables, con `#!/usr/bin/env bash` y `set -euo pipefail`).
@@ -94,12 +94,12 @@
   git commit -m "chore: agregar guard de Rust y revisión de mutation"
   ```
 
-### Tarea 2: los archivos de control
+### Task 2: los archivos de control
 
 **Archivos:** crear `rust-toolchain.toml`, `mise.toml` y `.cargo/config.toml`.
 
 **Interfaces:**
-- Consume `scripts/guard.sh`, `scripts/test-scripts.sh` y `scripts/no-mutation.sh` de la tarea 1.
+- Consume `scripts/guard.sh`, `scripts/test-scripts.sh` y `scripts/no-mutation.sh` de la Task 1.
 - Produce las tareas `check`, `ci`, `ram`, `smoke`, `changelog` y `setup`.
 
 - [ ] **Paso 1: escribir `rust-toolchain.toml`**
@@ -210,7 +210,7 @@
   git commit -m "chore: fijar Rust 1.100.1 y tareas de mise"
   ```
 
-### Tarea 3 (dueño, desde el 2026-12-04): instalar y revisar `.bashrc`
+### Task 3: instalar y revisar `.bashrc` (dueño, desde el 2026-12-04)
 
 - [ ] **Paso 1: tomar las huellas de `.bashrc` y `.profile`**
 
@@ -238,7 +238,7 @@
 
 - [ ] **Paso 5: borrar `.tmp/huellas-antes.txt`**
 
-### Tarea 4: workspace, `deny.toml` y licencias
+### Task 4: workspace, `deny.toml` y licencias
 
 **Archivos:**
 - Crear `Cargo.toml` (el workspace) y `clippy.toml`.
@@ -248,7 +248,7 @@
 - Crear `Cargo.lock`, generado.
 
 **Interfaces:**
-- Consume las tareas `check` y `ci` de la tarea 2.
+- Consume las tareas `check` y `ci` de la Task 2.
 - Los nombres de paquete son `domain`, `auth`, `github`, `store`, `app` y `ui`. Los usan los `wrappers` de `deny.toml`.
 
 - [ ] **Paso 1: escribir el `Cargo.toml` del workspace**
