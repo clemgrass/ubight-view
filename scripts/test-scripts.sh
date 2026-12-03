@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh y lint-workflows.sh.
+# Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
+# y no-token-env.sh.
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -127,7 +128,7 @@ check wrappers_rechaza_arreglo_en_varias_lineas 1 "una sola línea" -- "$root/sc
 # workflow_repo NAME RUN_LINE [COOLDOWN]: repo git mínimo con un workflow y un
 # dependabot.yml. El job hace checkout fijado por SHA, para que zizmor tenga algo
 # que consultar si saliera a la red, y después corre RUN_LINE.
-# COOLDOWN=no omite el cooldown.
+# COOLDOWN son los días de cooldown (7 si se omite); COOLDOWN=no lo omite.
 workflow_repo() {
   local dir="$work/wf/$1"
   mkdir -p "$dir/.github/workflows"
@@ -151,8 +152,8 @@ jobs:
 EOF
   printf 'version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n    schedule:\n      interval: weekly\n' \
     >"$dir/.github/dependabot.yml"
-  if [[ "${3:-}" != no ]]; then
-    printf '    cooldown:\n      default-days: 7\n' >>"$dir/.github/dependabot.yml"
+  if [[ "${3:-7}" != no ]]; then
+    printf '    cooldown:\n      default-days: %s\n' "${3:-7}" >>"$dir/.github/dependabot.yml"
   fi
   echo "$dir"
 }
@@ -187,6 +188,31 @@ check lint_workflows_falla_sin_shellcheck 1 "falta shellcheck" -- \
 check lint_workflows_rechaza_dependabot_sin_cooldown 1 "zizmor encontró problemas" -- lint "$sin_cooldown"
 check lint_workflows_sin_workflows 1 "no hay workflows" -- lint "$vacio"
 check lint_workflows_falla_sin_directorio 1 "no existe" -- lint "$work/wf/no-existe"
+
+cooldown_corto="$(workflow_repo cooldown-corto 'echo hola' 6)"
+check lint_workflows_rechaza_cooldown_de_6_dias 1 "zizmor encontró problemas" -- lint "$cooldown_corto"
+# GitHub acepta .yaml igual que .yml: el lint también los revisa.
+# shellcheck disable=SC2016
+inyeccion_yaml="$(workflow_repo inyeccion-yaml 'echo "${{ github.event.pull_request.title }}"')"
+mv "$inyeccion_yaml/.github/workflows/ci.yml" "$inyeccion_yaml/.github/workflows/ci.yaml"
+check lint_workflows_revisa_workflow_yaml 1 "zizmor encontró problemas" -- lint "$inyeccion_yaml"
+dependabot_yaml="$(workflow_repo dependabot-yaml 'echo hola' no)"
+mv "$dependabot_yaml/.github/dependabot.yml" "$dependabot_yaml/.github/dependabot.yaml"
+check lint_workflows_revisa_dependabot_yaml 1 "zizmor encontró problemas" -- lint "$dependabot_yaml"
+
+# no-token-env.sh corre en la CI antes de `mise run ci`. Entorno vacío más PATH,
+# para no depender de lo que tenga exportado quien corre los tests.
+no_token() { env -i PATH="$PATH" "$@" "$root/scripts/no-token-env.sh"; }
+check no_token_env_acepta_entorno_sin_tokens 0 "" -- no_token HOME=/x CI=true
+check no_token_env_rechaza_gh_token 1 "GH_TOKEN" -- no_token GH_TOKEN=valor-secreto-123
+check no_token_env_rechaza_nombre_poco_comun 1 "GITHUB_API_TOKEN" -- no_token GITHUB_API_TOKEN=x
+check no_token_env_rechaza_secret_en_minusculas 1 "my_secret" -- no_token my_secret=x
+if no_token GH_TOKEN=valor-secreto-123 2>&1 | grep -qF valor-secreto-123; then
+  echo "FALLA - no_token_env_no_muestra_el_valor: el valor aparece en la salida"
+  failures=$((failures + 1))
+else
+  echo "ok - no_token_env_no_muestra_el_valor"
+fi
 
 if ((failures > 0)); then
   echo "$failures casos fallaron"

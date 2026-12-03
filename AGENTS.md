@@ -58,6 +58,7 @@ Visor de escritorio para GitHub en Linux: PRs, issues y milestones en una bandej
 - `mise run check`: fmt, clippy y tests. Después de cada cambio y antes de cerrar una tarea.
 - `mise run ci`: check, cargo-deny, build de release y lint de workflows. Antes de cada push; la CI corre el mismo.
 - `mise run ram`, `mise run changelog`. `mise run smoke` lo corro yo.
+- Dependabot actualiza Cargo, Actions y `rust-toolchain.toml`. Las herramientas de `mise.toml` y la `version` de mise en `ci.yml` no las ve: se revisan a mano con `mise outdated --bump`, respetando los 7 días.
 - Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo lo apruebo yo: el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
 
 ## Arquitectura

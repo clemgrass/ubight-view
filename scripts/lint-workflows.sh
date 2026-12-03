@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Revisa los workflows y dependabot.yml de DIR con zizmor y jactionlint (0009, 0011).
+# Revisa los workflows y el dependabot.yml de DIR con zizmor y jactionlint (0009, 0011).
 # - Sin red: el resultado no depende de si hay un token en el entorno. Las
 #   revisiones de zizmor que consultan GitHub corren en un job aparte de la CI.
 # - Lista explícita de archivos: sin ella, jactionlint revisa los action.yml de
@@ -22,14 +22,17 @@ fi
 cd "$dir"
 
 shopt -s nullglob
-files=(.github/workflows/*.yml)
+# GitHub acepta .yml y .yaml.
+files=(.github/workflows/*.yml .github/workflows/*.yaml)
 if ((${#files[@]} == 0)); then
   echo "lint-workflows: no hay workflows en $dir/.github/workflows" >&2
   exit 1
 fi
-if [[ -f .github/dependabot.yml ]]; then
-  files+=(.github/dependabot.yml)
-fi
+for dependabot in .github/dependabot.yml .github/dependabot.yaml; do
+  if [[ -f "$dependabot" ]]; then
+    files+=("$dependabot")
+  fi
+done
 
 failed=0
 if ! zizmor --offline "${files[@]}"; then

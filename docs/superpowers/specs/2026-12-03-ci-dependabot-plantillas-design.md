@@ -118,3 +118,16 @@ Detalles que no cambian el diseño, decididos por la IA al probar las herramient
 - **`version: 2026.11.9` en mise-action:** la misma versión de mise que en la máquina del dueño.
 - **Sección "Crate nuevo" en la plantilla de PR:** lo pide AGENTS.md.
 - **Prefijos `chore` y `ci` en los commits de Dependabot:** siguen Conventional Commits. La descripción queda en inglés, porque Dependabot no se puede traducir.
+
+## Cambios por la revisión final
+
+- **lint-workflows exige shellcheck.** Sin él, jactionlint 2.6.0 solo avisa y sale con 0, así que el shell de los `run:` quedaba sin revisar y en verde. Ahora el script falla con "falta shellcheck" y le pasa la ruta a jactionlint. Test: `lint_workflows_falla_sin_shellcheck`.
+- **El test de `GH_TOKEN` ahora tiene algo que consultar.** El fixture hace checkout fijado por SHA. Sin `--offline`, zizmor fallaría con un error de la API.
+- **Riesgo que queda con el token (el dueño decidió no anotarlo en `ci.yml`).** En el runner hay sudo sin clave. Un `build.rs` malicioso podría leer la memoria del runner y sacar el token del job `ci`, como pasó en el ataque a tj-actions/changed-files (https://www.stepsecurity.io/blog/harden-runner-detection-tj-actions-changed-files-action-is-compromised, leído el 2026-12-03). El paso "Sin token en el entorno" detecta errores de configuración, pero no aísla. El límite real es `contents: read` en un repo público. (No verificado en este runner.)
+- **Hallazgos menores, arreglados a pedido del dueño:**
+  - `cancel-in-progress` solo en PRs. En `main` cada merge queda con su corrida completa.
+  - El chequeo de tokens pasa a `scripts/no-token-env.sh`. Falla con cualquier variable cuyo nombre tenga TOKEN, SECRET, PASSWORD o CREDENTIAL, sin importar mayúsculas, y muestra solo los nombres.
+  - El lint también revisa `.yaml` y `dependabot.yaml`.
+  - Test con `default-days: 6`, por si zizmor baja su umbral por defecto.
+  - Dependabot suma el ecosistema `rust-toolchain`. Las herramientas de `mise.toml` y la `version` de mise en `ci.yml` no tienen ecosistema en Dependabot: se revisan a mano (AGENTS.md).
+  - El release no restaura caché: anotado en el issue #7.
