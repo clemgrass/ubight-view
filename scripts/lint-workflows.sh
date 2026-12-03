@@ -6,11 +6,17 @@
 #   cualquier carpeta, también de .tmp/ y .worktrees/. Si algún día hay
 #   composite actions, se suman a la lista.
 # - Corre las dos herramientas aunque la primera falle, para ver todo de una vez.
+# - Exige shellcheck: sin él, jactionlint solo avisa y no revisa el shell de los
+#   `run:`, y el lint quedaría en verde sin revisarlo.
 set -euo pipefail
 
 dir="${1:?Uso: lint-workflows.sh DIR}"
 if [[ ! -d "$dir" ]]; then
   echo "lint-workflows: $dir no existe" >&2
+  exit 1
+fi
+if ! shellcheck_bin="$(command -v shellcheck)"; then
+  echo "lint-workflows: falta shellcheck (se instala con mise install)" >&2
   exit 1
 fi
 cd "$dir"
@@ -30,7 +36,7 @@ if ! zizmor --offline "${files[@]}"; then
   echo "lint-workflows: zizmor encontró problemas" >&2
   failed=1
 fi
-if ! jactionlint --no-online "${files[@]}"; then
+if ! jactionlint --no-online --shellcheck="$shellcheck_bin" "${files[@]}"; then
   echo "lint-workflows: jactionlint encontró problemas" >&2
   failed=1
 fi
