@@ -5,6 +5,9 @@
 idiomatic_version_file_enable_tools = ["rust"]
 auto_install = false
 minimum_release_age = "7d"
+# Las herramientas de mise van antes de lo que se sume al PATH después de activarlo,
+# como /usr/bin con el Rust del sistema (0005).
+activate_aggressive = true
 
 [tools]
 cargo-deny = "0.22.1"
