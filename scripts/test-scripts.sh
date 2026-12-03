@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests de scripts/guard.sh y scripts/no-mutation.sh.
+# Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
+# y no-token-env.sh.
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -123,6 +124,108 @@ check wrappers_sin_wrappers 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_non
 deny_multi="$work/deny-multi.toml"
 printf '[bans]\ndeny = [\n  { crate = "app", wrappers = [\n    "uii",\n  ] },\n]\n' >"$deny_multi"
 check wrappers_rechaza_arreglo_en_varias_lineas 1 "una sola línea" -- "$root/scripts/check-wrappers.sh" "$deny_multi" "$lock"
+
+# workflow_repo NAME RUN_LINE [COOLDOWN]: repo git mínimo con un workflow y un
+# dependabot.yml. El job hace checkout fijado por SHA, para que zizmor tenga algo
+# que consultar si saliera a la red, y después corre RUN_LINE.
+# COOLDOWN son los días de cooldown (7 si se omite); COOLDOWN=no lo omite.
+workflow_repo() {
+  local dir="$work/wf/$1"
+  mkdir -p "$dir/.github/workflows"
+  git -C "$dir" init -q
+  cat >"$dir/.github/workflows/ci.yml" <<EOF
+name: ci
+on: pull_request
+permissions: {}
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: $2
+EOF
+  printf 'version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n    schedule:\n      interval: weekly\n' \
+    >"$dir/.github/dependabot.yml"
+  if [[ "${3:-7}" != no ]]; then
+    printf '    cooldown:\n      default-days: %s\n' "${3:-7}" >>"$dir/.github/dependabot.yml"
+  fi
+  echo "$dir"
+}
+
+limpio="$(workflow_repo limpio 'echo hola')"
+# shellcheck disable=SC2016 # la expresión de Actions va literal al fixture
+inyeccion="$(workflow_repo inyeccion 'echo "${{ github.event.pull_request.title }}"')"
+# shellcheck disable=SC2016
+expresion="$(workflow_repo expresion 'echo "${{ matrix.os }}"')"
+# Solo shellcheck lo reporta (SC2086); el parser propio de jactionlint no.
+# shellcheck disable=SC2016
+shell_sin_comillas="$(workflow_repo shell-sin-comillas 'echo $1')"
+sin_cooldown="$(workflow_repo sin-cooldown 'echo hola' no)"
+vacio="$work/wf/vacio"
+mkdir -p "$vacio/.github/workflows"
+git -C "$vacio" init -q
+
+lint() { "$root/scripts/lint-workflows.sh" "$@"; }
+check lint_workflows_acepta_workflow_limpio 0 "" -- lint "$limpio"
+check lint_workflows_ignora_gh_token 0 "" -- env GH_TOKEN=falso "$root/scripts/lint-workflows.sh" "$limpio"
+check lint_workflows_rechaza_inyeccion 1 "zizmor encontró problemas" -- lint "$inyeccion"
+check lint_workflows_rechaza_expresion_invalida 1 "jactionlint encontró problemas" -- lint "$expresion"
+check lint_workflows_revisa_shell_de_run 1 "jactionlint encontró problemas" -- lint "$shell_sin_comillas"
+# PATH con bash, zizmor y jactionlint, pero sin shellcheck.
+sin_shellcheck="$work/sin-shellcheck"
+mkdir -p "$sin_shellcheck"
+for tool in bash zizmor jactionlint; do
+  if tool_path="$(command -v "$tool")"; then
+    ln -s "$tool_path" "$sin_shellcheck/$tool"
+  else
+    echo "FALLA - preparar PATH sin shellcheck: no encuentro $tool (corre con mise run check)"
+    failures=$((failures + 1))
+  fi
+done
+check lint_workflows_falla_sin_shellcheck 1 "falta shellcheck" -- \
+  env PATH="$sin_shellcheck" "$root/scripts/lint-workflows.sh" "$limpio"
+# PATH con una entrada relativa: la ruta de shellcheck debe seguir valiendo
+# después de que el script entra a DIR.
+mkdir -p "$work/relativo/bin"
+ln -s "$(command -v shellcheck)" "$work/relativo/bin/shellcheck"
+lint_con_path_relativo() { (cd "$work/relativo" && PATH="bin:$PATH" "$root/scripts/lint-workflows.sh" "$1"); }
+check lint_workflows_acepta_shellcheck_en_path_relativo 0 "" -- lint_con_path_relativo "$limpio"
+check lint_workflows_rechaza_dependabot_sin_cooldown 1 "zizmor encontró problemas" -- lint "$sin_cooldown"
+check lint_workflows_sin_workflows 1 "no hay workflows" -- lint "$vacio"
+check lint_workflows_falla_sin_directorio 1 "no existe" -- lint "$work/wf/no-existe"
+
+cooldown_corto="$(workflow_repo cooldown-corto 'echo hola' 6)"
+check lint_workflows_rechaza_cooldown_de_6_dias 1 "zizmor encontró problemas" -- lint "$cooldown_corto"
+# GitHub acepta .yaml igual que .yml: el lint también los revisa.
+# shellcheck disable=SC2016
+inyeccion_yaml="$(workflow_repo inyeccion-yaml 'echo "${{ github.event.pull_request.title }}"')"
+mv "$inyeccion_yaml/.github/workflows/ci.yml" "$inyeccion_yaml/.github/workflows/ci.yaml"
+check lint_workflows_revisa_workflow_yaml 1 "zizmor encontró problemas" -- lint "$inyeccion_yaml"
+dependabot_yaml="$(workflow_repo dependabot-yaml 'echo hola' no)"
+mv "$dependabot_yaml/.github/dependabot.yml" "$dependabot_yaml/.github/dependabot.yaml"
+check lint_workflows_revisa_dependabot_yaml 1 "zizmor encontró problemas" -- lint "$dependabot_yaml"
+
+# no-token-env.sh corre en la CI antes de `mise run ci`. Entorno vacío más PATH,
+# para no depender de lo que tenga exportado quien corre los tests.
+no_token() { env -i PATH="$PATH" "$@" "$root/scripts/no-token-env.sh"; }
+check no_token_env_acepta_entorno_sin_tokens 0 "" -- no_token HOME=/x CI=true
+check no_token_env_rechaza_gh_token 1 "GH_TOKEN" -- no_token GH_TOKEN=valor-secreto-123
+check no_token_env_rechaza_nombre_poco_comun 1 "GITHUB_API_TOKEN" -- no_token GITHUB_API_TOKEN=x
+check no_token_env_rechaza_secret_en_minusculas 1 "my_secret" -- no_token my_secret=x
+# Bash no importa nombres con guion, pero cargo y los build.rs sí los reciben.
+check no_token_env_rechaza_nombre_que_bash_no_lista 1 "npm-token" -- no_token npm-token=x
+if no_token GH_TOKEN=valor-secreto-123 2>&1 | grep -qF valor-secreto-123; then
+  echo "FALLA - no_token_env_no_muestra_el_valor: el valor aparece en la salida"
+  failures=$((failures + 1))
+else
+  echo "ok - no_token_env_no_muestra_el_valor"
+fi
 
 if ((failures > 0)); then
   echo "$failures casos fallaron"

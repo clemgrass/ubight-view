@@ -14,6 +14,7 @@ cargo-deny = "0.22.1"
 zizmor = "1.33.1"
 jactionlint = "2.6.0"
 git-cliff = "2.14.2"
+shellcheck = "0.11.0"
 
 [tasks.guard]
 description = "Falla si rustc no es la versión de rust-toolchain.toml"
@@ -31,13 +32,14 @@ run = [
 ]
 
 [tasks.ci]
-description = "check, cargo-deny, build de release y revisión de mutation"
+description = "check, cargo-deny, build de release, mutation y lint de workflows"
 depends = ["check"]
 run = [
   "scripts/check-wrappers.sh",
   "cargo deny --locked check",
   "cargo build --locked --release --workspace",
   "scripts/no-mutation.sh .",
+  "scripts/lint-workflows.sh .",
 ]
 
 [tasks.ram]
