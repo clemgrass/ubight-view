@@ -1,0 +1,53 @@
+# Herramientas y tareas del proyecto (0005, 0009, 0011).
+# Rust sale de rust-toolchain.toml y no se declara aquí.
+
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+auto_install = false
+minimum_release_age = "7d"
+
+[tools]
+cargo-deny = "0.22.1"
+zizmor = "1.33.1"
+jactionlint = "2.6.0"
+git-cliff = "2.14.2"
+
+[tasks.guard]
+description = "Falla si rustc no es la versión de rust-toolchain.toml"
+hide = true
+run = "scripts/guard.sh"
+
+[tasks.check]
+description = "Scripts, fmt, clippy y tests"
+depends = ["guard"]
+run = [
+  "scripts/test-scripts.sh",
+  "cargo fmt --all --check",
+  "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "cargo test --locked --workspace",
+]
+
+[tasks.ci]
+description = "check, cargo-deny, build de release y revisión de mutation"
+depends = ["check"]
+run = [
+  "cargo deny --locked check",
+  "cargo build --locked --release --workspace",
+  "scripts/no-mutation.sh crates",
+]
+
+[tasks.ram]
+description = "Mide RSS y PSS en reposo"
+run = "echo 'mise run ram: pendiente del issue #6' >&2; exit 1"
+
+[tasks.smoke]
+description = "Prueba contra el GitHub real. Solo la corre el dueño"
+run = "echo 'mise run smoke: pendiente del crate auth' >&2; exit 1"
+
+[tasks.changelog]
+description = "Genera CHANGELOG.md con git-cliff"
+run = "git-cliff --output CHANGELOG.md"
+
+[tasks.setup]
+description = "Instala Rust y las herramientas fijadas. Solo la corre el dueño"
+run = "mise install"
