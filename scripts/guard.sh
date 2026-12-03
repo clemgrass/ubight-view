@@ -24,7 +24,9 @@ check_tool() {
     echo "Falta Rust $want: no hay $name. Corre: ! mise run setup" >&2
     exit 1
   fi
-  got="$("$path" --version 2>/dev/null | awk '{print $2}')" || got=""
+  # Con un proxy de rustup, sin esto rustup instalaría el toolchain que falta.
+  # Instalar lo hace solo el dueño, con mise run setup.
+  got="$(RUSTUP_AUTO_INSTALL=0 "$path" --version 2>/dev/null | awk '{print $2}')" || got=""
   if [[ "$got" != "$want" ]]; then
     echo "Falta Rust $want: $name es ${got:-desconocido} ($path)." >&2
     echo "Corre: ! mise run setup. Si ya está instalado, revisa que mise vaya antes que $(dirname "$path") en el PATH." >&2
