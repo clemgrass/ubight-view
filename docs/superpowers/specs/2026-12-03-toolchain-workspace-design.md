@@ -1,0 +1,78 @@
+# Toolchain, mise y workspace vacío (issue #2)
+
+Aprobado por el dueño el 2026-12-03.
+
+## Intención
+
+Dejar el esqueleto que hace cumplir 0004, 0005, 0010 y 0011 antes de escribir código de producto:
+
+- la misma versión de Rust en todas partes;
+- 7 días de edad mínima para crates y herramientas;
+- fronteras entre crates que revisa una máquina;
+- licencia `MIT OR Apache-2.0`.
+
+## Metas y no metas
+
+- Meta: `mise run check` en verde, el guard falla con otra versión de Rust y `cargo deny check` en verde.
+- No meta: workflows de la CI y lint de workflows (issue #3).
+- No meta: medir RAM (#6).
+- No meta: smoke (necesita el crate `auth`).
+- Antimeta: un check que pasa sin revisar nada.
+
+## Restricciones
+
+- Rust 1.100.1 recién es elegible el 2026-12-04. Hasta ese día no se instala.
+- La IA no instala, y no escribe `mise.toml`, `deny.toml`, `rust-toolchain.toml` ni `.cargo/` sin que el dueño apruebe su contenido exacto.
+- `mise trust` y `mise run setup` los corre el dueño.
+
+## Enfoques
+
+Hay un solo camino sensato, porque 0004 y 0005 ya fijan el cómo. El único punto abierto era cómo correr el guard:
+
+- **Tarea oculta `guard` que las demás tienen en `depends` (elegido):** corre una vez por invocación, y ninguna tarea arranca si falla.
+- **Guard como primer paso de cada `run`:** se repite en `ci` cuando llama a `check`.
+
+## Diseño
+
+- **`rust-toolchain.toml`:** `channel = "1.100.1"`, `profile = "minimal"`, con `rustfmt` y `clippy`.
+- **`mise.toml`:**
+  - `idiomatic_version_file_enable_tools = ["rust"]`, `auto_install = false` y `minimum_release_age = "7d"`;
+  - herramientas: cargo-deny 0.22.1, zizmor 1.33.1, jactionlint 2.6.0 y git-cliff 2.14.2;
+  - tareas: `guard` (oculta), `check`, `ci`, `ram`, `smoke`, `changelog` y `setup`.
+- **`scripts/guard.sh`:** compara `rustc --version` con el `channel` de `rust-toolchain.toml`. Si no calzan, sale con `Falta Rust X. Corre: ! mise run setup`.
+- **`check`:** guard, `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` y `cargo test --locked`.
+- **`ci`:** check, `cargo deny --locked check`, `cargo build --locked --release` (sin `evidence`) y la revisión de `mutation` en los `.graphql`. zizmor y jactionlint se suman en el #3.
+- **`ram`:** falla con "pendiente de #6".
+- **`smoke`:** falla con "pendiente del crate auth".
+- **`changelog`:** `git-cliff`.
+- **`setup`:** `mise install`. La corre el dueño.
+- **`.cargo/config.toml`:** `[registry] global-min-publish-age = "7 days"`.
+- **Workspace (`Cargo.toml`):**
+  - `resolver = "3"` y miembros `crates/*`;
+  - `[workspace.package]`: edition 2024, `rust-version = "1.100.1"` y `license = "MIT OR Apache-2.0"`;
+  - `[workspace.lints.clippy]`: `unwrap_used`, `expect_used` y `panic` en deny.
+- **`clippy.toml`:** permite `unwrap`, `expect` y `panic` en los tests.
+- **Crates:**
+  - `domain`, `auth`, `github`, `store` y `app` son librerías;
+  - `ui` es el binario `ubight-view`;
+  - dependencias por ruta según 0004: `ui → app → {github, store} → domain` y `github → auth`.
+- **`Cargo.lock`:** versionado.
+- **`deny.toml`:**
+  - `[graph]` para `x86_64-unknown-linux-gnu`;
+  - `[bans]` con `wrappers`: `ureq` solo en github y auth, `keyring` solo en auth, `eframe`, `egui` y `slint` solo en ui;
+  - `[licenses]` con MIT y Apache-2.0;
+  - `[sources]` solo con crates.io.
+- **Licencias:** `LICENSE-MIT` (copyright "ubight-view contributors") y `LICENSE-APACHE` con el texto estándar.
+
+## Verificación
+
+- **2026-12-03:** con el Rust 1.99.1 de Arch, `mise run check` falla en el guard con el mensaje esperado.
+- **2026-12-04:**
+  - el dueño corre `! mise run setup`;
+  - `.bashrc` y `.profile` no cambian (se comparan sus sha256 antes y después);
+  - `mise run check` y `mise run ci` en verde.
+
+## Queda para quien construye
+
+- La redacción exacta de los mensajes de error.
+- El contenido de `cliff.toml`. Uno mínimo para Conventional Commits basta. El #7 lo afina.
