@@ -1,0 +1,4 @@
+contact_links:
+  - name: Reportar una vulnerabilidad
+    url: https://github.com/clemgrass/ubight-view/security/advisories/new
+    about: No abras un issue público. Usa el reporte privado de GitHub.
