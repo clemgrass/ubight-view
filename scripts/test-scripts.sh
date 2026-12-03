@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests de scripts/guard.sh y scripts/no-mutation.sh.
+# Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh y lint-workflows.sh.
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -123,6 +123,55 @@ check wrappers_sin_wrappers 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_non
 deny_multi="$work/deny-multi.toml"
 printf '[bans]\ndeny = [\n  { crate = "app", wrappers = [\n    "uii",\n  ] },\n]\n' >"$deny_multi"
 check wrappers_rechaza_arreglo_en_varias_lineas 1 "una sola línea" -- "$root/scripts/check-wrappers.sh" "$deny_multi" "$lock"
+
+# workflow_repo NAME RUN_LINE [COOLDOWN]: repo git mínimo con un workflow cuyo
+# único paso es RUN_LINE y un dependabot.yml. COOLDOWN=no omite el cooldown.
+workflow_repo() {
+  local dir="$work/wf/$1"
+  mkdir -p "$dir/.github/workflows"
+  git -C "$dir" init -q
+  cat >"$dir/.github/workflows/ci.yml" <<EOF
+name: ci
+on: pull_request
+permissions: {}
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: $2
+EOF
+  printf 'version: 2\nupdates:\n  - package-ecosystem: cargo\n    directory: /\n    schedule:\n      interval: weekly\n' \
+    >"$dir/.github/dependabot.yml"
+  if [[ "${3:-}" != no ]]; then
+    printf '    cooldown:\n      default-days: 7\n' >>"$dir/.github/dependabot.yml"
+  fi
+  echo "$dir"
+}
+
+limpio="$(workflow_repo limpio 'echo hola')"
+# shellcheck disable=SC2016 # la expresión de Actions va literal al fixture
+inyeccion="$(workflow_repo inyeccion 'echo "${{ github.event.pull_request.title }}"')"
+# shellcheck disable=SC2016
+expresion="$(workflow_repo expresion 'echo "${{ matrix.os }}"')"
+shell_roto="$(workflow_repo shell-roto 'echo "hola')"
+sin_cooldown="$(workflow_repo sin-cooldown 'echo hola' no)"
+vacio="$work/wf/vacio"
+mkdir -p "$vacio/.github/workflows"
+git -C "$vacio" init -q
+
+lint() { "$root/scripts/lint-workflows.sh" "$@"; }
+check lint_workflows_acepta_workflow_limpio 0 "" -- lint "$limpio"
+check lint_workflows_ignora_gh_token 0 "" -- env GH_TOKEN=falso "$root/scripts/lint-workflows.sh" "$limpio"
+check lint_workflows_rechaza_inyeccion 1 "zizmor encontró problemas" -- lint "$inyeccion"
+check lint_workflows_rechaza_expresion_invalida 1 "jactionlint encontró problemas" -- lint "$expresion"
+check lint_workflows_revisa_shell_de_run 1 "jactionlint encontró problemas" -- lint "$shell_roto"
+check lint_workflows_rechaza_dependabot_sin_cooldown 1 "zizmor encontró problemas" -- lint "$sin_cooldown"
+check lint_workflows_sin_workflows 1 "no hay workflows" -- lint "$vacio"
+check lint_workflows_falla_sin_directorio 1 "no existe" -- lint "$work/wf/no-existe"
 
 if ((failures > 0)); then
   echo "$failures casos fallaron"

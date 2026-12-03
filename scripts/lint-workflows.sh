@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Revisa los workflows y dependabot.yml de DIR con zizmor y jactionlint (0009, 0011).
+# - Sin red: el resultado no depende de si hay un token en el entorno. Las
+#   revisiones de zizmor que consultan GitHub corren en un job aparte de la CI.
+# - Lista explícita de archivos: sin ella, jactionlint revisa los action.yml de
+#   cualquier carpeta, también de .tmp/ y .worktrees/. Si algún día hay
+#   composite actions, se suman a la lista.
+# - Corre las dos herramientas aunque la primera falle, para ver todo de una vez.
+set -euo pipefail
+
+dir="${1:?Uso: lint-workflows.sh DIR}"
+if [[ ! -d "$dir" ]]; then
+  echo "lint-workflows: $dir no existe" >&2
+  exit 1
+fi
+cd "$dir"
+
+shopt -s nullglob
+files=(.github/workflows/*.yml)
+if ((${#files[@]} == 0)); then
+  echo "lint-workflows: no hay workflows en $dir/.github/workflows" >&2
+  exit 1
+fi
+if [[ -f .github/dependabot.yml ]]; then
+  files+=(.github/dependabot.yml)
+fi
+
+failed=0
+if ! zizmor --offline "${files[@]}"; then
+  echo "lint-workflows: zizmor encontró problemas" >&2
+  failed=1
+fi
+if ! jactionlint --no-online "${files[@]}"; then
+  echo "lint-workflows: jactionlint encontró problemas" >&2
+  failed=1
+fi
+exit "$failed"
