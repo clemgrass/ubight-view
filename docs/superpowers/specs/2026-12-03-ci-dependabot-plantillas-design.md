@@ -43,6 +43,7 @@ Lo único abierto era cómo darle a zizmor un token para las revisiones que cons
 
 - Suma `zizmor --offline .` y `jactionlint --no-online`. Los dos van sin red, para que el resultado no dependa de si hay un token en el entorno.
 - La descripción pasa a "check, cargo-deny, build de release, mutation y lint de workflows".
+- Suma `shellcheck = "0.11.0"` a `[tools]` (decidido por el dueño el 2026-12-03, al armar el plan). jactionlint revisa el shell de cada `run:` con el shellcheck que encuentra en el PATH. Sin versión fija, la máquina del dueño (un shim de mise sin versión) y el runner (su propio shellcheck) daban resultados distintos. La 0.12.0 salió el 2026-12-03 y no cumple los 7 días.
 
 ### `.github/workflows/ci.yml`
 
@@ -103,3 +104,17 @@ Lo único abierto era cómo darle a zizmor un token para las revisiones que cons
 - El texto exacto de las plantillas y de `SECURITY.md`.
 - El nombre del grupo de Dependabot.
 - `timeout-minutes` de cada job.
+
+## Cambios al armar el plan
+
+Detalles que no cambian el diseño, decididos por la IA al probar las herramientas el 2026-12-03:
+
+- **`scripts/lint-workflows.sh DIR` en vez de dos comandos sueltos en `mise.toml`:**
+  - sigue el patrón de `no-mutation.sh DIR`;
+  - permite probar con fixtures las mismas banderas que corre la CI;
+  - pasa a zizmor y jactionlint una lista explícita de archivos de `.github/`. Lanzado sin archivos, jactionlint revisa los `action.yml` de cualquier carpeta, también de `.tmp/` y `.worktrees/`.
+- **`concurrency` con un grupo por PR y `cancel-in-progress: true`:** es lo que pide la regla `concurrency-limits` de jactionlint.
+- **Paso "Sin token en el entorno" en el job `ci`:** falla si alguna variable de token llega a `mise run ci`. Hace cumplir la antimeta en vez de confiar en el default de mise-action.
+- **`version: 2026.11.9` en mise-action:** la misma versión de mise que en la máquina del dueño.
+- **Sección "Crate nuevo" en la plantilla de PR:** lo pide AGENTS.md.
+- **Prefijos `chore` y `ci` en los commits de Dependabot:** siguen Conventional Commits. La descripción queda en inglés, porque Dependabot no se puede traducir.
