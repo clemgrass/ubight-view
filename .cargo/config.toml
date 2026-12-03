@@ -1,0 +1,3 @@
+# Cargo no acepta versiones con menos de 7 días (0005).
+[registry]
+global-min-publish-age = "7 days"

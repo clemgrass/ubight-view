@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Tests de scripts/guard.sh y scripts/no-mutation.sh.
+# Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+mkdir -p "$root/.tmp"
+work="$(mktemp -d "$root/.tmp/test-scripts.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+
+# check NAME EXPECTED_CODE STDERR_FRAGMENT -- COMMAND...
+# STDERR_FRAGMENT vacío: no se revisa el stderr.
+check() {
+  local name="$1" want_code="$2" want_err="$3"
+  shift 4
+  local code=0
+  "$@" >/dev/null 2>"$work/stderr" || code=$?
+  if [[ "$code" != "$want_code" ]]; then
+    echo "FALLA - $name (salida $code, se esperaba $want_code): $(cat "$work/stderr")"
+    failures=$((failures + 1))
+  elif [[ -n "$want_err" ]] && ! grep -qF -- "$want_err" "$work/stderr"; then
+    echo "FALLA - $name (stderr sin '$want_err'): $(cat "$work/stderr")"
+    failures=$((failures + 1))
+  else
+    echo "ok - $name"
+  fi
+}
+
+# fake_bin NAME VERSION_LINE: crea un binario falso que imprime esa línea.
+fake_bin() {
+  printf '#!/usr/bin/env bash\necho "%s"\n' "$2" >"$work/$1"
+  chmod +x "$work/$1"
+  echo "$work/$1"
+}
+
+toolchain="$work/rust-toolchain.toml"
+printf '[toolchain]\nchannel = "1.100.1"\nprofile = "minimal"\n' >"$toolchain"
+no_channel="$work/sin-channel.toml"
+printf '[toolchain]\nprofile = "minimal"\n' >"$no_channel"
+loose="$work/suelto.toml"
+printf "[toolchain]\n  channel = '1.100.1' # fijo\n" >"$loose"
+
+rustc_ok="$(fake_bin rustc-ok 'rustc 1.100.1 (abc123 2026-11-27)')"
+cargo_ok="$(fake_bin cargo-ok 'cargo 1.100.1 (def456 2026-11-05)')"
+
+# guard TOOLCHAIN RUSTC [CARGO]
+guard() { RUST_TOOLCHAIN_FILE="$1" RUSTC="$2" CARGO="${3:-$cargo_ok}" "$root/scripts/guard.sh"; }
+
+check guard_acepta_version_exacta 0 "" -- guard "$toolchain" "$rustc_ok"
+check guard_rechaza_prefijo 1 "" -- \
+  guard "$toolchain" "$(fake_bin prefijo 'rustc 1.100.10 (abc123 2026-11-27)')"
+check guard_rechaza_otra_version 1 "Falta Rust 1.100.1: rustc es 1.99.1" -- \
+  guard "$toolchain" "$(fake_bin vieja 'rustc 1.99.1 (58cf8f9c3 2026-10-13)')"
+check guard_muestra_donde_esta_rustc 1 "revisa que mise vaya antes que $work en el PATH" -- \
+  guard "$toolchain" "$work/vieja"
+check guard_sin_rustc 1 "no hay rustc" -- guard "$toolchain" "$work/no-existe"
+check guard_rechaza_cargo_de_otra_version 1 "Falta Rust 1.100.1: cargo es 1.99.1" -- \
+  guard "$toolchain" "$rustc_ok" "$(fake_bin cargo-viejo 'cargo 1.99.1 (aaa111 2026-10-01)')"
+check guard_sin_channel 1 "no tiene channel" -- guard "$no_channel" "$rustc_ok"
+check guard_sin_toolchain 1 "no existe" -- guard "$work/no-existe.toml" "$rustc_ok"
+check guard_acepta_channel_suelto 0 "" -- guard "$loose" "$rustc_ok"
+printf '#!/usr/bin/env bash\nif [[ "${RUSTUP_AUTO_INSTALL:-}" == 0 ]]; then echo "rustc 1.100.1 (abc 2026-11-27)"; else echo "rustc instalando"; fi\n' >"$work/rustc-proxy"
+chmod +x "$work/rustc-proxy"
+check guard_llama_sin_auto_install_de_rustup 0 "" -- guard "$toolchain" "$work/rustc-proxy"
+
+gql="$work/graphql"
+mkdir -p "$gql/query" "$gql/parecidos" "$gql/mutation" "$gql/vacio"
+echo 'query Viewer { viewer { login } }' >"$gql/query/a.graphql"
+printf '# no mutation aqui\nquery Repo { repository { mutationCount } }\n' >"$gql/parecidos/b.graphql"
+echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }' >"$gql/mutation/c.graphql"
+mkdir -p "$gql/numeral"
+echo 'query A { search(query: "#x") { issueCount } } mutation B { addStar(input: {}) { clientMutationId } }' \
+  >"$gql/numeral/d.graphql"
+
+check no_mutation_acepta_query 0 "" -- "$root/scripts/no-mutation.sh" "$gql/query"
+check no_mutation_ignora_parecidos 0 "" -- "$root/scripts/no-mutation.sh" "$gql/parecidos"
+check no_mutation_rechaza_mutation 1 "c.graphql" -- "$root/scripts/no-mutation.sh" "$gql/mutation"
+check no_mutation_sin_archivos 0 "" -- "$root/scripts/no-mutation.sh" "$gql/vacio"
+check no_mutation_ve_mutation_tras_numeral_en_string 1 "d.graphql" -- \
+  "$root/scripts/no-mutation.sh" "$gql/numeral"
+mkdir -p "$gql/grande"
+{
+  echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }'
+  for _ in $(seq 20000); do echo 'query Viewer { viewer { login } }'; done
+} >"$gql/grande/e.graphql"
+check no_mutation_ve_mutation_en_archivo_grande 1 "e.graphql" -- \
+  "$root/scripts/no-mutation.sh" "$gql/grande"
+check no_mutation_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-mutation.sh" "$gql/no-existe"
+mkdir -p "$gql/gql" "$gql/rs-inline" "$gql/rs-palabra"
+echo 'mutation AddStar { addStar(input: {}) { clientMutationId } }' >"$gql/gql/f.gql"
+echo 'const Q: &str = "mutation AddStar { addStar(input: {}) { clientMutationId } }";' >"$gql/rs-inline/g.rs"
+printf '// la V1 evita una mutation aqui\nfn mutation_count() {}\n' >"$gql/rs-palabra/h.rs"
+check no_mutation_rechaza_gql 1 "f.gql" -- "$root/scripts/no-mutation.sh" "$gql/gql"
+check no_mutation_rechaza_mutation_inline_en_rs 1 "g.rs" -- "$root/scripts/no-mutation.sh" "$gql/rs-inline"
+check no_mutation_ignora_palabra_en_rs 0 "" -- "$root/scripts/no-mutation.sh" "$gql/rs-palabra"
+mkdir -p "$gql/rs-multilinea" "$gql/rs-raw" "$gql/rs-codigo"
+printf 'const Q: &str = r#"mutation\n  AddStar($id: ID!) { addStar }"#;\n' >"$gql/rs-multilinea/i.rs"
+printf 'const Q: &str = r#"\n  mutation AddStar {\n    addStar\n  }"#;\n' >"$gql/rs-raw/j.rs"
+printf 'fn mutation(input: &str) {}\nlet mutation = Foo {};\nself.mutation(x);\n' >"$gql/rs-codigo/k.rs"
+check no_mutation_rechaza_mutation_multilinea_en_rs 1 "i.rs" -- "$root/scripts/no-mutation.sh" "$gql/rs-multilinea"
+check no_mutation_rechaza_mutation_en_raw_string 1 "j.rs" -- "$root/scripts/no-mutation.sh" "$gql/rs-raw"
+check no_mutation_ignora_codigo_rust_llamado_mutation 0 "" -- "$root/scripts/no-mutation.sh" "$gql/rs-codigo"
+mkdir -p "$gql/raiz/queries" "$gql/raiz/target" "$gql/raiz/.tmp" "$gql/raiz/.worktrees"
+echo 'query Viewer { viewer { login } }' >"$gql/raiz/queries/ok.graphql"
+for d in target .tmp .worktrees; do
+  echo 'mutation AddStar { addStar }' >"$gql/raiz/$d/ignorada.graphql"
+done
+check no_mutation_salta_target_tmp_y_worktrees 0 "" -- "$root/scripts/no-mutation.sh" "$gql/raiz"
+
+lock="$work/Cargo.lock"
+printf '[[package]]\nname = "app"\nversion = "0.1.0"\n\n[[package]]\nname = "ui"\nversion = "0.1.0"\n' >"$lock"
+deny_ok="$work/deny-ok.toml"
+printf '[bans]\ndeny = [\n  { crate = "app", wrappers = ["ui"] },\n  { crate = "x", wrappers = ["app", "ui"] },\n]\n' >"$deny_ok"
+deny_typo="$work/deny-typo.toml"
+printf '[bans]\ndeny = [\n  { crate = "app", wrappers = ["uii"] },\n]\n' >"$deny_typo"
+deny_none="$work/deny-none.toml"
+printf '[bans]\nmultiple-versions = "warn"\n' >"$deny_none"
+check wrappers_acepta_paquetes_del_lock 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_ok" "$lock"
+check wrappers_rechaza_typo 1 "uii" -- "$root/scripts/check-wrappers.sh" "$deny_typo" "$lock"
+check wrappers_sin_wrappers 0 "" -- "$root/scripts/check-wrappers.sh" "$deny_none" "$lock"
+deny_multi="$work/deny-multi.toml"
+printf '[bans]\ndeny = [\n  { crate = "app", wrappers = [\n    "uii",\n  ] },\n]\n' >"$deny_multi"
+check wrappers_rechaza_arreglo_en_varias_lineas 1 "una sola línea" -- "$root/scripts/check-wrappers.sh" "$deny_multi" "$lock"
+
+if ((failures > 0)); then
+  echo "$failures casos fallaron"
+  exit 1
+fi
