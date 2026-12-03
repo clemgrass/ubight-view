@@ -12,9 +12,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # En main no se cancela: cada merge queda con su corrida completa.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Un grupo por PR, que cancela la corrida anterior, y uno por commit en main,
+  # para que ningún merge pierda su corrida.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   ci:

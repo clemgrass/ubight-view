@@ -181,10 +181,21 @@ check lint_workflows_revisa_shell_de_run 1 "jactionlint encontró problemas" -- 
 sin_shellcheck="$work/sin-shellcheck"
 mkdir -p "$sin_shellcheck"
 for tool in bash zizmor jactionlint; do
-  ln -s "$(command -v "$tool")" "$sin_shellcheck/$tool"
+  if tool_path="$(command -v "$tool")"; then
+    ln -s "$tool_path" "$sin_shellcheck/$tool"
+  else
+    echo "FALLA - preparar PATH sin shellcheck: no encuentro $tool (corre con mise run check)"
+    failures=$((failures + 1))
+  fi
 done
 check lint_workflows_falla_sin_shellcheck 1 "falta shellcheck" -- \
   env PATH="$sin_shellcheck" "$root/scripts/lint-workflows.sh" "$limpio"
+# PATH con una entrada relativa: la ruta de shellcheck debe seguir valiendo
+# después de que el script entra a DIR.
+mkdir -p "$work/relativo/bin"
+ln -s "$(command -v shellcheck)" "$work/relativo/bin/shellcheck"
+lint_con_path_relativo() { (cd "$work/relativo" && PATH="bin:$PATH" "$root/scripts/lint-workflows.sh" "$1"); }
+check lint_workflows_acepta_shellcheck_en_path_relativo 0 "" -- lint_con_path_relativo "$limpio"
 check lint_workflows_rechaza_dependabot_sin_cooldown 1 "zizmor encontró problemas" -- lint "$sin_cooldown"
 check lint_workflows_sin_workflows 1 "no hay workflows" -- lint "$vacio"
 check lint_workflows_falla_sin_directorio 1 "no existe" -- lint "$work/wf/no-existe"
@@ -207,6 +218,8 @@ check no_token_env_acepta_entorno_sin_tokens 0 "" -- no_token HOME=/x CI=true
 check no_token_env_rechaza_gh_token 1 "GH_TOKEN" -- no_token GH_TOKEN=valor-secreto-123
 check no_token_env_rechaza_nombre_poco_comun 1 "GITHUB_API_TOKEN" -- no_token GITHUB_API_TOKEN=x
 check no_token_env_rechaza_secret_en_minusculas 1 "my_secret" -- no_token my_secret=x
+# Bash no importa nombres con guion, pero cargo y los build.rs sí los reciben.
+check no_token_env_rechaza_nombre_que_bash_no_lista 1 "npm-token" -- no_token npm-token=x
 if no_token GH_TOKEN=valor-secreto-123 2>&1 | grep -qF valor-secreto-123; then
   echo "FALLA - no_token_env_no_muestra_el_valor: el valor aparece en la salida"
   failures=$((failures + 1))

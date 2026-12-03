@@ -12,7 +12,7 @@
 
 **Stack:** GitHub Actions, mise 2026.11.9, zizmor 1.33.1, jactionlint 2.6.0, shellcheck 0.11.0, bash.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-ci-dependabot-plantillas-design.md`.
+**Spec:** `docs/superpowers/specs/2026-12-03-ci-dependabot-plantillas-design.md`. Sus secciones "Cambios por la revisión final" y "Cambios por /code-review" prevalecen sobre los bloques de este plan: `.github/` y los scripts cambiaron después, con aprobación del dueño.
 
 ## Restricciones globales
 

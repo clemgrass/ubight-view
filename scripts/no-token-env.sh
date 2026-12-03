@@ -5,7 +5,9 @@
 # código no debe ver un token. Muestra solo los nombres, nunca los valores.
 set -euo pipefail
 
-names="$(compgen -e | grep -iE 'TOKEN|SECRET|PASSWORD|CREDENTIAL' || true)"
+# `env -0` lista también los nombres que bash no importa, como `npm-token`, y que
+# igual reciben cargo y los build.rs.
+names="$(env -0 | cut -z -d= -f1 | tr '\0' '\n' | grep -iE 'TOKEN|SECRET|PASSWORD|CREDENTIAL' || true)"
 if [[ -n "$names" ]]; then
   echo "no-token-env: hay credenciales en el entorno y mise run ci no debe verlas:" >&2
   echo "$names" >&2

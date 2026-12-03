@@ -19,6 +19,9 @@ if ! shellcheck_bin="$(command -v shellcheck)"; then
   echo "lint-workflows: falta shellcheck (se instala con mise install)" >&2
   exit 1
 fi
+# Ruta absoluta: el script entra a DIR, y una entrada relativa del PATH dejaría
+# de valer.
+shellcheck_bin="$(realpath "$shellcheck_bin")"
 cd "$dir"
 
 shopt -s nullglob

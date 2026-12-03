@@ -131,3 +131,12 @@ Detalles que no cambian el diseño, decididos por la IA al probar las herramient
   - Test con `default-days: 6`, por si zizmor baja su umbral por defecto.
   - Dependabot suma el ecosistema `rust-toolchain`. Las herramientas de `mise.toml` y la `version` de mise en `ci.yml` no tienen ecosistema en Dependabot: se revisan a mano (AGENTS.md).
   - El release no restaura caché: anotado en el issue #7.
+
+## Cambios por /code-review
+
+- **`concurrency` con un grupo por commit en `main`.** GitHub descarta la corrida que espera en cola cuando llega otra del mismo grupo, aunque `cancel-in-progress` sea `false`. Con `github.sha` en el grupo, ningún merge pierde su corrida.
+- **`no-token-env.sh` lee los nombres con `env -0`.** `compgen -e` no lista nombres que bash no importa, como `npm-token`, pero cargo y los `build.rs` igual los reciben. Test: `no_token_env_rechaza_nombre_que_bash_no_lista`.
+- **lint-workflows usa la ruta absoluta de shellcheck.** Una entrada relativa en el PATH dejaba de valer al entrar a DIR. Test: `lint_workflows_acepta_shellcheck_en_path_relativo`.
+- **test-scripts.sh marca FALLA si falta una herramienta**, en vez de cortarse a mitad de camino.
+- **Descartado:** que mise-action exporte el token a los pasos siguientes. En v5.3.0 (`src/github-token.ts`) solo lo hace con `persist_github_token`, y aquí no está activo. Se confirma en la primera corrida de la CI.
+- **Verificado:** el ecosistema `rust-toolchain` de Dependabot admite `cooldown` (tabla de cooldown en https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference, leída el 2026-12-03).
