@@ -89,7 +89,7 @@ Notas:
 ### Qué pasa sin el permiso
 
 - REST: 403. La respuesta trae `X-Accepted-GitHub-Permissions` con lo que pide el endpoint (F8, F18). El mensaje dice "Resource not accessible by integration" (F18).
-- GraphQL: F8 dice que una petición con permisos insuficientes responde 401. Llama la atención, porque un 401 se confunde con credencial inválida. Cómo se ve de verdad (401, o 200 con `errors`) es (no verificado). Se confirma en G2.
+- GraphQL: F8 dice que una petición con permisos insuficientes responde 401. **G2 lo contradice** (2026-12-04): sin el permiso Pull requests, la consulta de PRs responde 200 con un error `type: FORBIDDEN`, `path: ["repository", "pullRequests"]` y `data.repository: null`. Un 401 queda solo para credencial inválida.
 - Si la org exige SAML SSO: 403 con `X-GitHub-SSO`, que trae una URL para autorizar el token. Con varias orgs, `X-GitHub-SSO: partial-results; organizations=…` (F17). Esa cabecera trae ids y URL de la org: el sondeo solo dice "presente".
 
 ### Instalaciones (pendiente 7)
@@ -290,8 +290,8 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 | Secret scanning desactivado | 404, "Repository is public, or secret scanning is disabled for the repository" (F27) | verificado en G1: 404 en el repo privado y en el de la org |
 | Secret scanning en repo público | F27 dice 404 | **contradice la doc**: en G1 el repo público responde 200 con lista vacía. Hoy viene activo en los públicos |
 | Secret scanning sin ser admin | F27 exige ser admin del repo o de la org; no dice el código | (no verificado), G1 con el repo de la org |
-| Dependabot desactivado | F25 lista 403 y 404 sin explicar la causa | verificado en G1: 403 en el repo de la org, que no tiene Dependabot alerts activo. Mismo código que la falta de permiso: hay que mirar `x-accepted-github-permissions` y el cuerpo (G2) |
-| Al token le falta el permiso | REST: 403, `X-Accepted-GitHub-Permissions` y "Resource not accessible by integration" (F8, F18). GraphQL: 401 según F8 | REST confirmado por doc; GraphQL (no verificado), G2 |
+| Dependabot desactivado | F25 lista 403 y 404 sin explicar la causa | verificado en G1: 403 en el repo de la org, que no tiene Dependabot alerts activo. Mismo código y misma cabecera `x-accepted-github-permissions: vulnerability_alerts=read` que la falta de permiso (G2). Solo los separa el `message` del cuerpo, que el sondeo no imprime (no verificado; el crate `github` lo prueba con fixtures) |
+| Al token le falta el permiso | REST: 403, `X-Accepted-GitHub-Permissions` y "Resource not accessible by integration" (F8, F18). GraphQL: 401 según F8 | verificado en G2: REST 403 con `x-accepted-github-permissions`; GraphQL **200** con error `FORBIDDEN` en el `path` del campo, no 401 |
 | Org con SAML SSO sin sesión | 403 con `X-GitHub-SSO` (F17) | confirmado por doc; no hay corrida (la org de prueba es gratuita, sin SSO) |
 | App no instalada en la org o la cuenta | La app no llega a esos recursos (F14). Para privados, GitHub responde 404 en vez de 403 para no confirmar que existen (F18) | (no verificado), G3 |
 | Repo u org borrado | 404 (F22). No se distingue de "sin acceso" (F18) | (no verificado), G4 |
@@ -308,7 +308,7 @@ Sin correr. Los resultados se anotan aquí, una línea por llamada, sin valores 
 | Corrida | Estado | Qué confirma | Resultado |
 |---|---|---|---|
 | G1 | todo creado, la app con todos sus permisos | caso feliz de cada capacidad, cuota, paginación, `/user/orgs`, `/user/installations`, repo público ajeno | 2026-12-04: ver "Resultado de G1" |
-| G2 | a la app se le quita un permiso (por ejemplo, alertas de Dependabot) y el dueño reaprueba | 403 con `X-Accepted-GitHub-Permissions` | |
+| G2 | a la app se le quita un permiso (por ejemplo, alertas de Dependabot) y el dueño reaprueba | 403 con `X-Accepted-GitHub-Permissions` | 2026-12-04: ver "Resultado de G2" |
 | G3 | la app desinstalada de la org | org sin la app: qué ve el usuario | |
 | G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | |
 | G5 | la autorización de la app revocada por el usuario | el token deja de servir: 401 | |
@@ -341,3 +341,14 @@ Una línea por llamada. Sin cabeceras de cuota (ver sección 4).
 - `x-accepted-github-permissions` llega también en respuestas 200, con los nombres internos: `actions`, `vulnerability_alerts`, `security_events`, `secret_scanning_alerts`, `metadata`.
 - Los nombres de las cabeceras llegan en minúsculas (HTTP/2).
 - Campos reales de las alertas: Dependabot trae `security_advisory.severity`, `dependency.package.*` y `state`, como dice la sección 7, más `reachability`, `epss` y `cvss_severities`. Code scanning trae `rule.security_severity_level` (`high`), `rule.severity` (`error`) y `most_recent_instance.*`.
+
+### Resultado de G2 (2026-12-04)
+
+Estado: a la app se le quitaron Dependabot alerts y Pull requests. Las instalaciones no pidieron aceptar nada, y la pantalla del device flow mostró los permisos sin esos dos.
+
+- Quitar permisos rige de inmediato, sin aprobación de quien instaló.
+- `GET …/dependabot/alerts`: 403 en los tres repos, también en el público, con `x-accepted-github-permissions: vulnerability_alerts=read`. Las alertas piden el permiso aunque el repo sea público.
+- `POST /graphql` PRs en el privado y en el de la org: 200 con error `FORBIDDEN` en `repository.pullRequests`, `data.repository: null`.
+- `POST /graphql` PRs en el público: 200 con datos. Lo público se lee sin el permiso (pendiente 10). Trae un PR de Dependabot con `author.__typename = Bot`.
+- Issues, milestones, Actions, code scanning y secret scanning: igual que en G1.
+- El GET con `If-None-Match` no corrió: el GET previo dio 403 y no hubo `ETag`.

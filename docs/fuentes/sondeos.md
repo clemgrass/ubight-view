@@ -36,7 +36,7 @@ Nombres de prueba: inventados, sin relación con proyectos reales. En esta guía
 Es la app de la V1 (0013): no se borra al final. En GitHub: Settings → Developer settings → GitHub Apps → New GitHub App.
 
 - **Nombre y homepage:** a elección; la homepage puede ser la URL del repo.
-- **Callback URL:** vacía. Que el formulario la deje vacía con solo device flow es (no verificado).
+- **Callback URL:** vacía (así se registró el 2026-12-04).
 - **Expire user authorization tokens:** marcado.
 - **Request user authorization (OAuth) during installation:** sin marcar.
 - **Enable Device Flow:** marcado.
@@ -57,8 +57,8 @@ Anota en la sección 9 de `github.md`:
 
 | Recurso | Qué lleva |
 |---|---|
-| repo privado `sonda-privado`, en tu cuenta | un issue; un milestone con ese issue; un workflow que falla a propósito (`run: exit 1` en `push`); un PR desde otra rama, que hace correr el workflow; Dependabot alerts activo (Settings → Advanced Security) |
-| repo público `sonda-publico`, en tu cuenta | un `package.json` con una dependencia vulnerable a propósito, como `"lodash": "4.17.15"` (sin instalar nada); Dependabot alerts activo; code scanning con la configuración "Default" de CodeQL y un `app.js` con `document.write(location.hash)`. Que CodeQL lo marque es (no verificado) |
+| repo privado `sonda-privado`, en tu cuenta | un issue; un milestone con ese issue; un workflow que falla a propósito (`run: exit 1` en `push`); un PR desde otra rama, que hace correr el workflow; Dependabot alerts activo (Settings → Advanced Security o Code security) |
+| repo público `sonda-publico`, en tu cuenta | un `package.json` con una dependencia vulnerable a propósito, como `"lodash": "4.17.15"` (sin instalar nada; Dependabot lo lee sin `package-lock.json`, visto el 2026-12-04); Dependabot alerts activo; code scanning con la configuración "Default" de CodeQL y un `app.js` con `document.write(location.hash)`. CodeQL lo marca como "client-side cross-site scripting" (visto el 2026-12-04). Las alertas se ven en la pestaña Security and quality |
 | org gratuita `sonda-org-…` | un repo `sonda-interno` con un issue |
 | repo ajeno | `octocat/Hello-World`, el repo público de ejemplo de GitHub, sin la app |
 
@@ -80,7 +80,7 @@ El script muestra una URL y un código: ábrela, escribe el código y autoriza. 
 | Corrida | Antes de correr | Qué se espera (según la documentación) |
 |---|---|---|
 | G1 | nada | 200 en casi todo. Code scanning en `sonda-privado`: 403 (sin Advanced Security). Secret scanning en `sonda-publico`: 404. `rateLimit.cost` cerca de 4. El GET con If-None-Match: 304, sin bajar `X-RateLimit-Remaining`. El repo ajeno y `/user/orgs`: a confirmar |
-| G2 | en la app, Dependabot alerts → "No access", y guardar | Dependabot: 403 con `X-Accepted-GitHub-Permissions: dependabot_alerts=read`. Después, vuelve a dar el permiso y acepta la solicitud en cada instalación (Settings → Applications → Installed GitHub Apps) |
+| G2 | en la app, Dependabot alerts y Pull requests → "No access", y guardar. No pide aprobación | Dependabot: 403 con `X-Accepted-GitHub-Permissions: dependabot_alerts=read`. Después, vuelve a dar el permiso y acepta la solicitud en cada instalación (Settings → Applications → Installed GitHub Apps) |
 | G3 | desinstala la app de la org (org → Settings → GitHub Apps → Configure → Uninstall) | `sonda-interno`: 404; `/user/installations` sin la org |
 | G4 | borra `sonda-privado`, `sonda-publico`, `sonda-interno` y la org | 404 en los repos borrados |
 | G5 | nada; el script hace una llamada, te pide revocar (Settings → Applications → Authorized GitHub Apps → Revoke) y presionar Enter | después de revocar: 401 en todo |
