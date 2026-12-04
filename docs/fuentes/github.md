@@ -82,7 +82,7 @@ Notas:
 
 - F6 lista permisos por endpoint REST. No hay una tabla equivalente para GraphQL. Que las consultas GraphQL de la sección 7 pidan exactamente Issues, Pull requests, Checks y Commit statuses es (no verificado). Se confirma en G1 (la consulta responde sin errores) y en G2 (al quitar un permiso, falla el campo que lo usa).
 - Que `statusCheckRollup` necesite Checks y Commit statuses, y no también Contents, es (no verificado). Se confirma en G1 y G2.
-- Si Metadata queda en "Read-only" sola al elegir cualquier permiso de repo es (no verificado): la página vigente F8 no lo dice. Se confirma cuando el dueño registra la app.
+- Metadata es obligatorio: el formulario exige al menos "Read-only". Verificado por el dueño al registrar la app el 2026-12-04.
 - `GET /user/installations`, `GET /user/orgs` y `GET /rate_limit` no aparecen en F6, pero sí en F7 (disponibles con user access token). Parecen no pedir permiso (no verificado). Se confirma en G1.
 - 0013 nombraba "contents" como posible permiso. Con los endpoints de la sección 7 no hace falta (no verificado). Se confirma en G1: si algo responde 403 con `X-Accepted-GitHub-Permissions: contents=read`, se suma con una decisión nueva.
 
@@ -125,8 +125,7 @@ Queda (no verificado). Se confirma en G1, contra un repo público ajeno sin la a
 - Los pasos de registro (F9) no piden generar una private key. El device flow, la expiración de tokens y el webhook activo son opcionales.
 - F10: la private key se necesita para actuar como la app misma, firmando un JWT para pedir un installation token.
 - F10: si la app tiene una sola key, hay que generar otra antes de borrarla. Las keys no vencen y GitHub guarda solo la parte pública.
-- Ojo con 0013: si GitHub exigiera una key al registrar, 0013 dice "se borra". Según F10 la última key no se puede borrar sin crear otra. Si pasa, no se puede cumplir tal cual (no verificado; lo confirma el dueño al registrar la app).
-- Que GitHub no exija una al registrar queda (no verificado). Lo confirma el dueño al registrar la app.
+- GitHub no exige una private key al registrar la app. Verificado por el dueño al registrarla el 2026-12-04. Así que el "se borra" de 0013 no hace falta: la app no tiene ninguna key.
 
 ### Installation tokens sin el usuario (pendiente 9)
 
@@ -312,7 +311,9 @@ Sin correr. Los resultados se anotan aquí, una línea por llamada, sin valores 
 | G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | |
 | G5 | la autorización de la app revocada por el usuario | el token deja de servir: 401 | |
 
-Al registrar la app, el dueño anota aquí:
+Registro de la app (2026-12-04, el dueño):
 
-- si GitHub exigió una private key (pendiente 8);
-- si Metadata quedó en "Read-only" sola al elegir los permisos de la sección 2.
+- Client ID: `Iv23liJk6YpCQm201Mjs` (público, 0002).
+- GitHub no exigió una private key, y no se generó ninguna (pendiente 8).
+- Metadata es obligatorio, como mínimo "Read-only".
+- La app quedó sin Callback URL, con device flow, tokens que expiran, sin webhook y con los nueve permisos de la sección 2 en "Read-only".
