@@ -262,7 +262,7 @@ El nombre del estado (`status.name`) se guarda siempre para mostrarlo.
 
 ## 8. Capacidad no disponible
 
-Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
+Lo documentado (OpenAPI, 2026-12-04) y lo que mostraron J2 a J5.
 
 | Caso | Qué dice la documentación | Se confirma en |
 |---|---|---|
@@ -270,10 +270,10 @@ Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
 | Falta un scope | 401 o 404 (guía de service accounts) | verificado en J2: 401 solo en la operación sin scope, cuerpo `code` y `message` |
 | Sin licencia de Jira Software | 403 en Agile | no se prueba |
 | Cuenta sin acceso a Jira (sin la app en el sitio) | no documentado | verificado en J3: 403 en las doce plantillas, cuerpo no JSON. Ninguna cae a acceso anónimo |
-| Proyecto sin permiso, en `/search/jql` | los tickets sin permiso no aparecen; un `project = PRB` sin permiso puede dar 400 (no verificado) | J3 |
-| Proyecto sin permiso, en `/versions` | 404 "project is not found or the user does not have permission" | J3 |
-| Board sin permiso, en sprint, epic o version | 404 "board does not exist or the user does not have permission"; en epic y version, además, "no epics will be returned at all" | J3 |
-| Ningún proyecto, en `/project/search` | 404 "if no projects matching the search criteria are found" | J3 |
+| Proyecto sin permiso, en `/search/jql` | los tickets sin permiso no aparecen; un `project = PRB` sin permiso puede dar 400 (no verificado) | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
+| Proyecto sin permiso, en `/versions` | 404 "project is not found or the user does not have permission" | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
+| Board sin permiso, en sprint, epic o version | 404 "board does not exist or the user does not have permission"; en epic y version, además, "no epics will be returned at all" | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
+| Ningún proyecto, en `/project/search` | 404 "if no projects matching the search criteria are found" | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
 | Proyecto en la papelera | `/project/search` tiene un filtro `status` `deleted` ("EXPERIMENTAL"); qué responden las demás, no documentado | verificado en J4: `/search/jql` **200 con `issues = []`**; `/versions` 404; `/board?projectKeyOrId=` 400; `/project/search` deja de listarlo |
 | Board de un proyecto borrado | no documentado | J4 |
 
