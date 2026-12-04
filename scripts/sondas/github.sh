@@ -64,25 +64,48 @@ trap 'exit 143' TERM
 # --- Device flow -----------------------------------------------------------
 
 sleep_cmd="${SONDA_SLEEP:-sleep}"
-resp="$(sonda_login_post https://github.com/login/device/code "client_id=$client_id")"
+resp="$(sonda_login_post https://github.com/login/device/code "client_id=$client_id" || true)"
+if ! printf '%s' "$resp" | jq -e 'type == "object"' >/dev/null 2>&1; then
+  echo "El login no empezó: respuesta inesperada." >&2
+  exit 1
+fi
 device_code="$(printf '%s' "$resp" | jq -r '.device_code // empty')"
 user_code="$(printf '%s' "$resp" | jq -r '.user_code // empty')"
 verification_uri="$(printf '%s' "$resp" | jq -r '.verification_uri // empty')"
 interval="$(printf '%s' "$resp" | jq -r '.interval // 5')"
+expires_in="$(printf '%s' "$resp" | jq -r '.expires_in // 900')"
 if [[ -z "$device_code" ]]; then
   echo "El login no empezó: $(printf '%s' "$resp" | jq -r '.error // "respuesta inesperada"')" >&2
   exit 1
 fi
-echo "Abre $verification_uri y escribe $user_code"
+echo "Abre $verification_uri y escribe $user_code" >&2
 
+# Se pregunta hasta que el código vence: expires_in / interval veces como mucho.
 token=""
+polls=0
+max_polls=$((expires_in / interval))
 while [[ -z "$token" ]]; do
+  if ((polls >= max_polls)); then
+    echo "El código venció. Corre el sondeo de nuevo." >&2
+    exit 1
+  fi
+  polls=$((polls + 1))
   "$sleep_cmd" "$interval"
   resp="$(sonda_login_post https://github.com/login/oauth/access_token \
-    "client_id=$client_id&device_code=$device_code&grant_type=urn:ietf:params:oauth:grant-type:device_code")"
+    "client_id=$client_id&device_code=$device_code&grant_type=urn:ietf:params:oauth:grant-type:device_code" || true)"
+  if ! printf '%s' "$resp" | jq -e 'type == "object"' >/dev/null 2>&1; then
+    echo "Respuesta inesperada del login." >&2
+    exit 1
+  fi
   error="$(printf '%s' "$resp" | jq -r '.error // empty')"
   case "$error" in
-    "") token="$(printf '%s' "$resp" | jq -r '.access_token // empty')" ;;
+    "")
+      token="$(printf '%s' "$resp" | jq -r '.access_token // empty')"
+      if [[ -z "$token" ]]; then
+        echo "Respuesta inesperada del login." >&2
+        exit 1
+      fi
+      ;;
     authorization_pending) ;;
     slow_down) interval=$((interval + 5)) ;;
     expired_token) echo "El código venció. Corre el sondeo de nuevo." >&2; exit 1 ;;

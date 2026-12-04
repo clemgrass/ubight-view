@@ -24,10 +24,11 @@ Si el crate `github` olvida el parámetro, el secreto entra a la memoria de la a
 
 ## Decisión
 
-Opción A. Elegida por el dueño el 2026-12-04 ("lo más completo y seguro").
+Opción A. La recomendó la IA y el dueño la eligió el 2026-12-04 ("lo más completo y seguro"). Queda `proposed` hasta que el dueño la confirme.
 
 - Una plantilla puede llevar parámetros obligatorios con valor fijo. En la V1, solo `GET /repos/{owner}/{repo}/secret-scanning/alerts` exige `hide_secret=true`.
 - Sin ese par exacto, `transport` rechaza la llamada antes de enviarla. Un valor distinto (`false`, vacío o repetido) también se rechaza.
+- Las claves se comparan decodificadas: `hide%5Fsecret=false` cuenta como otro `hide_secret` y se rechaza. El par obligatorio tiene que venir sin codificar.
 - Al seguir el `Link` `rel="next"`, la URL siguiente pasa por la misma regla.
 - Los scripts de sondeo (`scripts/sondas/`) aplican la misma regla, porque guardan el cuerpo en `.tmp/` mientras corren.
 
@@ -40,7 +41,7 @@ Opción A. Elegida por el dueño el 2026-12-04 ("lo más completo y seguro").
 
 ### Confirmación
 
-- Tests de `transport`: un GET a secret scanning sin `hide_secret`, con `hide_secret=false` o con `hide_secret=true&hide_secret=false` se rechaza; con `hide_secret=true` pasa. La URL de `rel="next"` sin el parámetro se rechaza.
+- Tests de `transport`: un GET a secret scanning sin `hide_secret`, con `hide_secret=false`, con `hide_secret=true&hide_secret=false` o con `hide_secret=true&hide%5Fsecret=false` se rechaza; con `hide_secret=true` pasa, también con un cursor codificado (`after=abc%3D`). La URL de `rel="next"` sin el parámetro se rechaza.
 - Test de `scripts/sondas/`: la misma regla, sin red (`sondas_exige_hide_secret`).
 
 ## Pros y contras de las opciones

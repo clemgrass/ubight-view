@@ -28,13 +28,16 @@ _sonda_template_regex() {
 }
 
 # _sonda_query_has_exactly QUERY PAIR: PAIR (clave=valor) está una sola vez y
-# ningún otro parámetro usa esa clave.
+# ningún otro parámetro usa esa clave. Las claves se comparan decodificadas
+# (hide%5Fsecret es hide_secret), y el par tiene que venir tal cual, sin codificar.
 _sonda_query_has_exactly() {
-  local query="$1" pair="$2" key="${2%%=*}" item seen=0
+  local query="$1" pair="$2" key="${2%%=*}" item k seen=0
   local -a items
   IFS='&' read -r -a items <<<"$query"
   for item in "${items[@]}"; do
-    if [[ "${item%%=*}" == "$key" ]]; then
+    k="${item%%=*}"
+    k="$(printf '%b' "${k//%/\\x}")"
+    if [[ "$k" == "$key" ]]; then
       [[ "$item" == "$pair" ]] || return 1
       seen=$((seen + 1))
     fi
@@ -130,8 +133,9 @@ sonda_headers() {
 }
 
 # sonda_graphql_errors: JSON por stdin → type y path de cada error, sin message.
+# Un cuerpo que no es objeto (las listas de Jira) no tiene errores de GraphQL.
 sonda_graphql_errors() {
-  jq -r '.errors[]? | "error type=\(.type // "-") path=\((.path // []) | map(tostring) | join("."))"'
+  jq -r 'if type == "object" then .errors[]? | "error type=\(.type // "-") path=\((.path // []) | map(tostring) | join("."))" else empty end'
 }
 
 # _sonda_auth_config: config de curl con la credencial, para stdin (-K -).
@@ -149,7 +153,7 @@ _sonda_auth_config() {
 sonda_call() {
   local method="$1" label="$2" url="$3" gql="${4:-}" vars="${5:-}"
   sonda_allowed "$method" "$url" || return 2
-  local -a args=(-sS --proto "=https" --max-redirs 0 -X "$method")
+  local -a args=(-s --proto "=https" --max-redirs 0 -X "$method")
   local h
   for h in "${SONDA_HEADERS[@]}"; do args+=(-H "$h"); done
   mkdir -p "$SONDA_TMP_ROOT"
@@ -192,7 +196,7 @@ sonda_call() {
 sonda_fetch() {
   local url="$1" filter="$2" header="${3:-}"
   sonda_allowed GET "$url" || return 2
-  local -a args=(-sS --proto "=https" --max-redirs 0)
+  local -a args=(-s --proto "=https" --max-redirs 0)
   local h
   for h in "${SONDA_HEADERS[@]}"; do args+=(-H "$h"); done
   mkdir -p "$SONDA_TMP_ROOT"
@@ -226,6 +230,6 @@ sonda_cleanup_tmp() {
 sonda_login_post() {
   local url="$1" body="$2"
   sonda_allowed POST "$url" || return 2
-  printf '%s' "$body" | curl -sS --proto "=https" --max-redirs 0 -X POST \
+  printf '%s' "$body" | curl -s --proto "=https" --max-redirs 0 -X POST \
     -H "Accept: application/json" --data-binary @- "$url"
 }

@@ -24,19 +24,25 @@ cat >"$work/bin/curl" <<'EOF'
 printf '%s\n' "$*" >>"$FAKE_LOG/argv"
 env >>"$FAKE_LOG/env"
 cat >>"$FAKE_LOG/stdin"
-hdr="" out="" wfmt="" url=""
+hdr="" out="" wfmt="" url="" showerr=0
 while (($#)); do
   case "$1" in
     -D) hdr="$2"; shift ;;
     -o) out="$2"; shift ;;
     -w) wfmt="$2"; shift ;;
     -H | -X | --proto | --max-redirs | -K) shift ;;
+    -sS | -S) showerr=1 ;;
     --data-binary) [[ "$2" == @- ]] || cat "${2#@}" >>"$FAKE_LOG/bodies"; shift ;;
     -*) ;;
     *) url="$1" ;;
   esac
   shift
 done
+# FAKE_CURL_FAIL=N: falla como curl sin red. Con -S, curl escribe el error con la URL.
+if [[ -n "${FAKE_CURL_FAIL:-}" ]]; then
+  ((showerr)) && echo "curl: ($FAKE_CURL_FAIL) Could not resolve host: $url" >&2
+  exit "$FAKE_CURL_FAIL"
+fi
 status="${FAKE_STATUS:-200}" headers="${FAKE_HEADERS:-/dev/null}" body="${FAKE_BODY:-/dev/null}"
 if [[ -n "${FAKE_ROUTES:-}" ]]; then
   n=0
@@ -155,6 +161,8 @@ expect_code sondas_exige_hide_secret_falta 2 -- allowed GET "$secret?state=open"
 expect_code sondas_exige_hide_secret_false 2 -- allowed GET "$secret?hide_secret=false"
 expect_code sondas_exige_hide_secret_repetido 2 -- allowed GET "$secret?hide_secret=true&hide_secret=false"
 expect_code sondas_exige_hide_secret_presente 0 -- allowed GET "$secret?state=open&hide_secret=true"
+expect_code sondas_exige_hide_secret_clave_codificada 2 -- allowed GET "$secret?hide_secret=true&hide%5Fsecret=false"
+expect_code sondas_hide_secret_con_cursor_codificado 0 -- allowed GET "$secret?hide_secret=true&after=abc%3D"
 
 for path in "repos/a/b/%2e%2e/contents" "repos/a/b%2Fc/dependabot/alerts" "repos/a/../b/dependabot/alerts" "repos/a/b%5Cc/dependabot/alerts"; do
   expect_out "sondas_rechaza_traversal_codificado ($path)" "ruta rechazada" "$path" -- allowed GET "https://api.github.com/$path"
@@ -204,6 +212,9 @@ gql_errors() { (source "$here/lib.sh" && sonda_graphql_errors <"$fx/graphql-erro
 
 expect_out sondas_graphql_error_type "error type=NOT_FOUND path=repository" "" -- gql_errors
 expect_out sondas_graphql_sin_message "" "octo-prueba" -- gql_errors
+gql_errors_array() { (source "$here/lib.sh" && sonda_graphql_errors <"$fx/jira-fields.json"); }
+expect_code sondas_graphql_errors_acepta_arreglo 0 -- gql_errors_array
+expect_out sondas_graphql_errors_arreglo_sin_error_jq "" "jq: error" -- gql_errors_array
 
 # --- Llamada ---------------------------------------------------------------
 
@@ -277,9 +288,9 @@ if curl_called; then fail sondas_fetch_rechazada_sin_curl "se llamó a curl"; el
 # --- github.sh -------------------------------------------------------------
 
 gh_routes() {
-  local access="$1"
+  local access="$1" device="${2:-$fx/device-code.json}"
   {
-    echo "https://github.com/login/device/code|200|/dev/null|$fx/device-code.json"
+    echo "https://github.com/login/device/code|200|/dev/null|$device"
     echo "https://github.com/login/oauth/access_token|200|/dev/null|$access"
     echo "https://api.github.com/user/installations/*/repositories*|200|$fx/headers-github.txt|$fx/issues.json"
     echo "https://api.github.com/user/installations*|200|$fx/headers-github.txt|$fx/installations.json"
@@ -303,12 +314,35 @@ gh_routes "$fx/access-pending.json,$fx/access-token.json"
 fresh
 expect_out sondas_github_espera_pending "== Corrida G1 ==" "" -- gh_ok
 
+# El login no puede quedar esperando para siempre ni morir sin explicar.
+gh_run_limitado() { SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" timeout 20 "$here/github.sh" G1 Iv1.inventado a/b c/d e/f g/h; }
+gh_routes "$fx/access-pending.json" "$fx/device-code-corto.json"
+fresh
+expect_code sondas_github_login_vence 1 -- gh_run_limitado
+gh_routes "$fx/access-raro.json"
+fresh
+expect_code sondas_github_login_respuesta_rara 1 -- gh_run_limitado
+gh_routes "$fx/no-json.txt"
+fresh
+expect_out sondas_github_login_no_json "Respuesta inesperada del login" "" -- gh_run_limitado
+
+# La instrucción del device flow va por stderr: no queda en el archivo de tee.
+gh_routes "$fx/access-token.json"
+fresh
+gh_ok </dev/null 2>/dev/null >"$work/stdout" || true
+if grep -qF "Abre https://github.com" "$work/stdout"; then fail sondas_github_instruccion_por_stderr "la instrucción salió por stdout"; else pass sondas_github_instruccion_por_stderr; fi
+
+# Sin red: el error de curl no muestra la URL.
+gh_curl_falla() { FAKE_CURL_FAIL=6 gh_run_limitado; }
+fresh
+expect_out sondas_github_error_de_curl_sin_url "" "curl: (" -- gh_curl_falla
+
 gh_routes "$fx/access-token.json"
 fresh
 expect_out sondas_github_token_fuera_de_la_salida "" "tok_inventado_123" -- cached gh_ok
 if grep -qF tok_inventado_123 "$work/log/argv"; then fail sondas_github_token_fuera_de_argv "el token está en argv"; else pass sondas_github_token_fuera_de_argv; fi
 if grep -qF tok_inventado_123 "$work/log/env"; then fail sondas_github_token_no_exportado "el token está en el entorno de curl"; else pass sondas_github_token_no_exportado; fi
-if grep -rqF --exclude-dir=log tok_inventado_123 "$root/.tmp"; then
+if grep -rqF tok_inventado_123 "$work/tmp"; then
   fail sondas_github_token_fuera_de_disco "el token quedó en .tmp/"
 else
   pass sondas_github_token_fuera_de_disco
@@ -388,6 +422,8 @@ if grep -qF "Authorization: Basic $basic_b64" "$work/log/stdin"; then pass sonda
 expect_out sondas_jira_sin_sitio "" "octo-prueba" -- cached jira_ok
 expect_out sondas_jira_sin_claves "" "PRB" -- cached jira_ok
 expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- cached jira_ok
+jira_curl_falla() { FAKE_CURL_FAIL=6 jira_ok; }
+expect_out sondas_jira_error_de_curl_sin_sitio "" "octo-prueba" -- jira_curl_falla
 # Los boards de team-managed no son type=scrum (J1, 2026-12-04): se piden todos.
 boards="$(grep -F '/rest/agile/1.0/board?' "$work/log/argv" || true)"
 if [[ -n "$boards" ]] && ! grep -qF 'type=' <<<"$boards"; then pass sondas_jira_boards_de_todo_tipo; else fail sondas_jira_boards_de_todo_tipo "filtra boards por tipo"; fi
