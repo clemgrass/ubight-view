@@ -388,6 +388,9 @@ if grep -qF "Authorization: Basic $basic_b64" "$work/log/stdin"; then pass sonda
 expect_out sondas_jira_sin_sitio "" "octo-prueba" -- cached jira_ok
 expect_out sondas_jira_sin_claves "" "PRB" -- cached jira_ok
 expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- cached jira_ok
+# Los boards de team-managed no son type=scrum (J1, 2026-12-04): se piden todos.
+boards="$(grep -F '/rest/agile/1.0/board?' "$work/log/argv" || true)"
+if [[ -n "$boards" ]] && ! grep -qF 'type=' <<<"$boards"; then pass sondas_jira_boards_de_todo_tipo; else fail sondas_jira_boards_de_todo_tipo "filtra boards por tipo"; fi
 
 # --- Calce de plantillas con la documentación ------------------------------
 

@@ -193,7 +193,7 @@ Plantillas de ruta de la política de `transport` (pendiente 1). Todas las rutas
 
 ### `jira-groupings`
 
-- `GET /ex/jira/{cloudId}/rest/agile/1.0/board` — boards de un proyecto, con `projectKeyOrId` y `type` `scrum`. Scope: `read:board-scope:jira-software` y `read:project:jira`. Campos: `values[].id`, `type`, `location.projectKey`, `location.projectId`, `isLast`.
+- `GET /ex/jira/{cloudId}/rest/agile/1.0/board` — boards de un proyecto, con `projectKeyOrId` y sin filtrar por `type`: en J1 (2026-12-04), `type=scrum` no devolvió el board de team-managed, aunque tenía un sprint activo. Scope: `read:board-scope:jira-software` y `read:project:jira`. Campos: `values[].id`, `type`, `location.projectKey`, `location.projectId`, `isLast`.
 - `GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/sprint` — sprints del board. Scope: `read:sprint:jira-software`. Campos: `values[].id`, `name`, `state` (`future`, `active`, `closed`), `startDate`, `endDate`, `completeDate`, `originBoardId`, `isLast`.
 - `GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/epic` — epics del board. Scope: `read:epic:jira-software`. Campos: `values[].id`, `key`, `name`, `summary`, `done`, `isLast`. En team-managed puede no servir (ver abajo).
 - `GET /ex/jira/{cloudId}/rest/api/3/project/{projectIdOrKey}/versions` — versiones del proyecto; no pide board ni pagina. Scope: `read:jira-work`. Campos: `id`, `name`, `released`, `archived`, `startDate`, `releaseDate`, `overdue`.

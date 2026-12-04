@@ -120,7 +120,7 @@ for label in proyecto-cm proyecto-tm; do
   rest "$label" "/rest/api/3/search/jql" "/rest/api/3/search/jql?jql=project%3D$key&fields=$fields&maxResults=5000"
   rest "$label" "/rest/api/3/search" "/rest/api/3/search?jql=project%3D$key&maxResults=1"
   rest "$label" "/rest/api/3/project/{projectIdOrKey}/versions" "/rest/api/3/project/$key/versions"
-  rest "$label" "/rest/agile/1.0/board" "/rest/agile/1.0/board?projectKeyOrId=$key&type=scrum"
+  rest "$label" "/rest/agile/1.0/board" "/rest/agile/1.0/board?projectKeyOrId=$key"
   n=0
   while read -r board; do
     [[ "$board" =~ ^[0-9]+$ ]] || continue
@@ -128,6 +128,6 @@ for label in proyecto-cm proyecto-tm; do
     for what in sprint epic version; do
       rest "board-$label-$n" "/rest/agile/1.0/board/{boardId}/$what" "/rest/agile/1.0/board/$board/$what?maxResults=100"
     done
-  done < <(sonda_fetch "$base/rest/agile/1.0/board?projectKeyOrId=$key&type=scrum" '.values[]?.id' || true)
+  done < <(sonda_fetch "$base/rest/agile/1.0/board?projectKeyOrId=$key" '.values[]?.id' || true)
   ((n > 0)) || echo "GET $tpl/rest/agile/1.0/board [$label] → sin boards"
 done
