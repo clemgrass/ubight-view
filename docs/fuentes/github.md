@@ -2,11 +2,11 @@
 
 Qué ofrece la API de GitHub a los mods de la V1 (0012): `github-issues`, `github-milestones`, `github-prs`, `github-actions` y `github-security`. La credencial es el user access token de la GitHub App de solo lectura (0013).
 
-Estado: escrito desde la documentación. Lo empírico queda "(no verificado)" hasta las corridas G1 a G5 (sección 9).
+Estado: escrito desde la documentación y contrastado con las corridas G1 a G5 del 2026-12-04 (sección 9). Lo que sigue "(no verificado)" dice por qué no se pudo confirmar.
 
 Lo importante primero:
 
-- Un 304 con `Authorization` no gasta cuota primaria. Con 20 repos y refresco cada 5 minutos, el peor caso es unas 960 de 5.000 puntos por hora en GraphQL y unas 1.000 de 5.000 peticiones por hora en REST (pendiente 2).
+- Un 304 con `Authorization` no gasta cuota primaria. Con 20 repos y refresco cada 5 minutos, el peor caso medido en G1 es unas 1.200 de 5.000 puntos por hora en GraphQL y unas 1.000 de 5.000 peticiones por hora en REST (pendiente 2).
 - La lista de permisos de lectura de la app sale completa de la documentación: Issues, Pull requests, Checks, Commit statuses, Actions, Dependabot alerts, Code scanning alerts, Secret scanning alerts y Metadata (pendiente 5).
 - El listado de alertas de secret scanning devuelve el secreto en claro, salvo que se pida `hide_secret=true`. `transport` exigirá ese parámetro (0014, propuesta). Ver sección 7.
 - Un 404 no distingue "no existe" de "no tienes acceso". Ver sección 8.
@@ -80,11 +80,11 @@ Nombres tal como salen en F6. Todos de repositorio, todos en "Read-only". Ningun
 
 Notas:
 
-- F6 lista permisos por endpoint REST. No hay una tabla equivalente para GraphQL. Que las consultas GraphQL de la sección 7 pidan exactamente Issues, Pull requests, Checks y Commit statuses es (no verificado). Se confirma en G1 (la consulta responde sin errores) y en G2 (al quitar un permiso, falla el campo que lo usa).
-- Que `statusCheckRollup` necesite Checks y Commit statuses, y no también Contents, es (no verificado). Se confirma en G1 y G2.
+- F6 lista permisos por endpoint REST. No hay una tabla equivalente para GraphQL. G1 confirmó que las consultas de la sección 7 responden sin errores con esos permisos. G2 confirmó que sin Pull requests falla `pullRequests`. Que Issues, Checks y Commit statuses sean cada uno necesario es (no verificado): G2 no los quitó, para no alargar las corridas.
+- `statusCheckRollup` no necesita Contents: en G1 llegó sin ese permiso. Que necesite Checks y Commit statuses es (no verificado), por la misma razón.
 - Metadata es obligatorio: el formulario exige al menos "Read-only". Verificado por el dueño al registrar la app el 2026-12-04.
-- `GET /user/installations`, `GET /user/orgs` y `GET /rate_limit` no aparecen en F6, pero sí en F7 (disponibles con user access token). Parecen no pedir permiso (no verificado). Se confirma en G1.
-- 0013 nombraba "contents" como posible permiso. Con los endpoints de la sección 7 no hace falta (no verificado). Se confirma en G1: si algo responde 403 con `X-Accepted-GitHub-Permissions: contents=read`, se suma con una decisión nueva.
+- `GET /user/installations`, `GET /user/orgs` y `GET /rate_limit` no aparecen en F6, pero sí en F7 (disponibles con user access token). Verificado en G1: no piden permiso (`/user/installations` responde con `x-accepted-github-permissions: allows_permissionless_access=true`).
+- 0013 nombraba "contents" como posible permiso. Con los endpoints de la sección 7 no hace falta. Verificado en G1: ninguna llamada pidió `contents=read`.
 
 ### Qué pasa sin el permiso
 
@@ -148,7 +148,7 @@ Esto confirma el riesgo de 0013: quien controla la app y crea una private key le
 - Un token de GitHub App subido a un repo o gist público se revoca solo (F15).
 - F15 no dice qué código HTTP devuelve un token vencido o revocado. F17 dice que credenciales inválidas responden 401 y que, tras varios intentos fallidos seguidos, GitHub responde 403 a todo intento de ese usuario por un rato. Verificado en G5 (2026-12-04): un token revocado da 401 en REST, en GraphQL y en `/rate_limit`. Que uno vencido responda igual es (no verificado).
 - F13 no documenta el error `bad_refresh_token` que usa 0002 (no verificado). Se confirma en el smoke de `auth`, no en este issue.
-- Qué pasa con el token cuando se desinstala la app no está documentado (F16). Se ve en G3.
+- Qué pasa con el token cuando se desinstala la app no está documentado (F16). En G3, con la app desinstalada solo de la org, el token siguió sirviendo para la cuenta y los repos públicos. Los repos de la org dieron 404.
 
 ## 4. Límite de tasa
 
@@ -235,7 +235,7 @@ Supuestos:
 - Si no cambió, responde 304. Un 304 no gasta cuota primaria si la petición fue con `Authorization` correcta (F3).
 - POST, PUT, PATCH y DELETE no aceptan peticiones condicionales, salvo que el endpoint diga lo contrario (F3). GraphQL va por POST, así que no se usan ahí.
 - Si viene `x-poll-interval`, se esperan al menos esos segundos antes de volver a pedir ese endpoint (F3).
-- F19, F20, F25 y F26 listan el 304 entre sus respuestas. F27 no lo lista, y en F21 y F23 no se vio. Que cada GET de la sección 7 devuelva `etag` y responda 304 es (no verificado). Se confirma en G1.
+- F19, F20, F25 y F26 listan el 304 entre sus respuestas. F27 no lo lista, y en F21 y F23 no se vio. En G1 trajeron `etag` todos los GET con 200 de la sección 7, y el de Dependabot respondió 304 con `If-None-Match`. Los 403 y 404 no traen `etag`. Que los otros respondan 304 es lo esperable (no verificado: el sondeo repite solo uno).
 
 ## 7. Endpoints por capacidad
 
@@ -286,10 +286,10 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 | Caso | Qué dice la documentación | Estado |
 |---|---|---|
 | Code scanning sin GitHub Advanced Security (o sin Code Security, en privados) | 403, "Response if GitHub Advanced Security is not enabled for this repository" (F26). En privados hace falta licencia de Code Security (F33) | verificado en G1: 403 en el repo privado y en el de la org; cuerpo con `documentation_url`, `message` y `status` |
-| Code scanning nunca configurado | 404 "Resource not found" (F26); la doc no dice que sea por esto | (no verificado), G1 |
+| Code scanning nunca configurado | 404 "Resource not found" (F26); la doc no dice que sea por esto | (no verificado): ningún repo de prueba lo tenía disponible y sin configurar. Los privados dieron 403 por la licencia |
 | Secret scanning desactivado | 404, "Repository is public, or secret scanning is disabled for the repository" (F27) | verificado en G1: 404 en el repo privado y en el de la org |
 | Secret scanning en repo público | F27 dice 404 | **contradice la doc**: en G1 el repo público responde 200 con lista vacía. Hoy viene activo en los públicos |
-| Secret scanning sin ser admin | F27 exige ser admin del repo o de la org; no dice el código | (no verificado), G1 con el repo de la org |
+| Secret scanning sin ser admin | F27 exige ser admin del repo o de la org; no dice el código | (no verificado): el dueño era admin de todo; probarlo pide una segunda cuenta de GitHub |
 | Dependabot desactivado | F25 lista 403 y 404 sin explicar la causa | verificado en G1: 403 en el repo de la org, que no tiene Dependabot alerts activo. Mismo código y misma cabecera `x-accepted-github-permissions: vulnerability_alerts=read` que la falta de permiso (G2). Solo los separa el `message` del cuerpo, que el sondeo no imprime (no verificado; el crate `github` lo prueba con fixtures) |
 | Al token le falta el permiso | REST: 403, `X-Accepted-GitHub-Permissions` y "Resource not accessible by integration" (F8, F18). GraphQL: 401 según F8 | verificado en G2: REST 403 con `x-accepted-github-permissions`; GraphQL **200** con error `FORBIDDEN` en el `path` del campo, no 401 |
 | Org con SAML SSO sin sesión | 403 con `X-GitHub-SSO` (F17) | confirmado por doc; no hay corrida (la org de prueba es gratuita, sin SSO) |

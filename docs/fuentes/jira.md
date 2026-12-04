@@ -4,13 +4,14 @@ Qué ofrece la API de Jira Cloud a los mods `jira-tickets` y `jira-groupings` (0
 
 Lo importante primero:
 
-- La búsqueda de tickets es `GET /rest/api/3/search/jql`, paginada con `nextPageToken`. La vieja `/rest/api/3/search` está marcada "Currently being removed".
+- La búsqueda de tickets es `GET /rest/api/3/search/jql`, paginada con `nextPageToken`. La vieja `/rest/api/3/search` ya responde 410 (J1).
 - Con un API token con scopes, todo va a `api.atlassian.com/ex/jira/{cloudId}/…`, con Basic. El `cloudId` sale de `/_edge/tenant_info`.
 - Los endpoints de Agile que listan tickets (`/board/{boardId}/issue`, `/sprint/{sprintId}/issue`, `/epic/{epicIdOrKey}/issue`) están deprecados y movidos a `/rest/software/1.0/`. No los usamos: los tickets salen de la búsqueda JQL.
 - Los de agrupaciones que usamos (`/board`, `/board/{boardId}/sprint`, `/board/{boardId}/epic`) no están deprecados.
 - Listar boards pide un scope de plataforma además del de Jira Software: `read:project:jira`.
 - El vencimiento del token no se lee con el mismo token. Lo escribe el usuario, como dice 0013.
-- La documentación no promete `ETag` ni 304.
+- Jira no manda `ETag` (J1): no hay peticiones condicionales.
+- Casos silenciosos que dan 200 sin error: el board team-managed no es `type=scrum` (J1), la resolución puede venir vacía en un ticket terminado (J1) y un proyecto borrado devuelve una búsqueda vacía (J4).
 
 ## 1. Fuentes
 
@@ -275,12 +276,12 @@ Lo documentado (OpenAPI, 2026-12-04) y lo que mostraron J2 a J5.
 | Board sin permiso, en sprint, epic o version | 404 "board does not exist or the user does not have permission"; en epic y version, además, "no epics will be returned at all" | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
 | Ningún proyecto, en `/project/search` | 404 "if no projects matching the search criteria are found" | no se pudo probar en Free (J3 probó la cuenta sin Jira) |
 | Proyecto en la papelera | `/project/search` tiene un filtro `status` `deleted` ("EXPERIMENTAL"); qué responden las demás, no documentado | verificado en J4: `/search/jql` **200 con `issues = []`**; `/versions` 404; `/board?projectKeyOrId=` 400; `/project/search` deja de listarlo |
-| Board de un proyecto borrado | no documentado | J4 |
+| Board de un proyecto borrado | no documentado | verificado en J4: `/board?projectKeyOrId=` responde 400; el board ya no se puede buscar |
 
 Lo que la documentación no dice:
 
-- Cómo distinguir "no existe" de "no tienes acceso": Jira usa el mismo 404 para los dos. La app los mostraría igual (no verificado; J3 y J4).
-- Si un `jql` con un proyecto sin permiso da 400 o una lista vacía (no verificado; J3).
+- Cómo distinguir "no existe" de "no tienes acceso": según la documentación, Jira usa el mismo 404 para los dos. J4 vio el 404 de "no existe". El de "sin acceso" a un solo proyecto no se pudo probar en Free (no verificado).
+- Si un `jql` con un proyecto sin permiso da 400 o una lista vacía (no verificado: no se pudo probar en Free). Con un proyecto borrado da 200 vacío (J4), así que lo más probable es lo mismo.
 
 ## 9. Sondeos
 
