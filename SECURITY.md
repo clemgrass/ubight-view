@@ -13,5 +13,5 @@ Solo la última versión 0.x recibe arreglos de seguridad.
 ## Qué cuida el proyecto
 
 - Las credenciales de cada servicio (GitHub, Jira) viven solo en el llavero del sistema (Secret Service). Nunca se guardan en archivos, logs ni caché.
-- Hasta la V3 no escribe en ningún servicio. Solo lee, y las credenciales piden solo lectura.
+- Hasta la V3 no escribe en ningún servicio. La app lo impide en su capa de red. Donde el servicio lo permite, la credencial además pide solo lectura.
 - El contenido que viene de los servicios se muestra como texto, sin HTML ni imágenes remotas.

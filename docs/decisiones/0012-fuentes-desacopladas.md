@@ -9,7 +9,7 @@ decision-makers: dueño del repo
 Reemplaza:
 
 - de 0003, el Contexto (notificaciones y "menos de 200 puntos por hora"), la opción "Notificaciones: REST", "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
-- de 0004, el Contexto "el token se toca solo en `auth` y `github`", la lista de crates, las dependencias permitidas y la regla de ureq;
+- de 0004, el Contexto "el token se toca solo en `auth` y `github`" (ahora: el valor se lee solo en `auth` y `transport`, y las credenciales pasan por `app`, `github` y `jira` como tipos opacos), la lista de crates, las dependencias permitidas y la regla de ureq;
 - de 0007, la regla por ruta, que pasa a cubrir también `crates/jira/**` y `crates/transport/**`;
 - de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira);
 - de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio.
@@ -87,8 +87,9 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 - Sumar un servicio suma una política en `transport`. No toca los demás servicios.
 - `transport` apaga las redirecciones automáticas de ureq. Sigue una redirección solo si el destino cumple la misma política, y la cabecera de credencial nunca va a otro host. Si no, devuelve error.
 - `transport` define un trait `Sender`. Lo implementan `Transport` (ureq) y `FakeSender`, que solo existe con la feature `fake` y se usa como dev-dependency. Cada servicio prueba su política sobre `FakeSender`.
+- `--demo` (0008) carga una caché sintética directo en `app`, sin pasar por `github` ni `jira`. Así el release no lleva `FakeSender`.
 - En el código de producción, solo `app` tiene un `Sender` real. Cada crate recibe solo su política: `auth` recibe `GithubLogin`, `github` recibe `GithubApi` y `jira` recibe las de Jira. Las firmas de los constructores lo fijan.
-- `Secret` guarda el valor de una credencial, sin `Debug` ni `Display`. Los tipos de `auth` (0013) lo envuelven. Solo `transport` lo lee, para armar la cabecera.
+- `Secret` guarda el valor de una credencial, sin `Debug` ni `Display`. Los tipos de `auth` (0013) lo envuelven. Su valor lo leen solo dos crates: `transport`, para la cabecera y el cuerpo del refresh de GitHub, y `auth`, para guardarlo en el llavero. `app`, `github` y `jira` solo lo mueven, sin leerlo.
 - El crate se llama `transport` y no `http`, porque ureq ya depende de un crate `http` de crates.io y la regla de `deny.toml` los confundiría.
 - GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions, alertas de seguridad y las instalaciones de la GitHub App (`GET /user/installations`, 0013).
 - La estimación de cuota de 0003 se rehace en #12, sumando las llamadas REST por repo.
@@ -106,7 +107,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
   - `jira` solo en `app`;
   - `domain` suma a `jira`.
 - Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
-- Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**` y `crates/transport/**`.
+- Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**`, `crates/transport/**` y `crates/app/**`. Todos tocan credenciales: `app` las mueve del llavero a cada servicio.
 - La descripción del repo en GitHub pasa al texto nuevo de 0010.
 - En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales".
 
@@ -126,6 +127,8 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - Un doctest `compile_fail` prueba que `Secret` no implementa `Debug`.
 - Tests de `transport`: una redirección a otro host no se sigue y no lleva la cabecera de credencial. `JiraTenant` rechaza un sitio que no termina en `.atlassian.net`.
 - Revisión: fuera de `app` y de los tests, nadie crea un `Sender`.
+- Un script de `mise run ci` falla si el valor de un `Secret` se lee fuera de `crates/auth` y `crates/transport`.
+- El modo demo no depende de la feature `fake` (test del build de release).
 - Tests de `app`: con un mod apagado, el fake del transporte registra cero llamadas de ese mod.
 - Tests de contrato por capacidad, iguales para todo servicio, con fixtures sintéticos (los define #12).
 - `mise run ci` sigue fallando si un `.graphql` tiene `mutation`.

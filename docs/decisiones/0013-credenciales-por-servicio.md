@@ -15,7 +15,7 @@ Reemplaza de 0002:
 - el Contexto, que nombra las notificaciones;
 - las Consecuencias "el token puede escribir aunque la V1 no escriba", "la GitHub App de escritura de la V2" y "en orgs con restricción, el usuario debe pedir aprobación al owner";
 - el contra de la GitHub App ("`/notifications` no acepta sus tokens"), que ya no aplica;
-- de 0006, la lista de lo que guarda la config: suma el sitio, el email, el `cloudId` y el vencimiento del token de Jira, y la agrupación elegida por proyecto. El email es un dato personal, no un secreto, y no sale de la máquina;
+- de 0006, la lista de lo que guarda la config: suma el sitio, el email, el `cloudId` y el vencimiento del token de Jira, y la agrupación elegida por proyecto. El email es un dato personal, no un secreto, y solo sale hacia Atlassian, en la cabecera Basic;
 - "`read:org` se suma solo si una función lo necesita": una GitHub App no tiene scopes, así que un permiso nuevo se suma con una decisión nueva.
 
 El resto de 0002 sigue igual:
@@ -114,6 +114,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - Buena: en GitHub el servidor limita la lectura. En Jira también, si hace cumplir los scopes con Basic (no verificado). En los dos, `transport` vuelve a limitarla.
 - Buena: el token de Jira vence solo; un token olvidado no queda vivo para siempre.
 - Mala: la GitHub App hay que instalarla en cada cuenta y org. En una org depende del owner.
+- Mala: los repos privados de una cuenta u org sin la app no se ven, aunque el usuario tenga acceso. Un PR que espera tu revisión ahí no aparece en "Te necesita". Los repos públicos sin la app probablemente sí se leen (no verificado; se confirma en #12). La app avisa qué orgs no tienen la app instalada (#13).
 - Mala: hay que registrar una GitHub App nueva y cambiar el `client_id`. La OAuth App de 0002 queda sin uso.
 - Mala: el token de Jira se pega a mano y se renueva al menos una vez al año.
 - Mala: el flujo de Jira va contra lo que Atlassian recomienda para apps distribuidas. Si un día lo bloquean, toca Jira 3.
