@@ -93,7 +93,7 @@ Contra: `read:jira-work` es amplio. Lee también comentarios, adjuntos y worklog
 ### Sin el scope o sin la credencial
 
 - Credencial incorrecta o ausente: 401 en todas las operaciones de la sección 7 ("Returned if the authentication credentials are incorrect or missing", OpenAPI, 2026-12-04).
-- Falta un scope: la guía de service accounts dice que puede dar "401 Unauthorized" o "404 Not Found" (2026-12-04). El KB de 401 nombra "The token lacks the scope required" como causa de un 401 (2026-12-04). Qué código da cada endpoint no está verificado; se confirma en J2.
+- Falta un scope: la guía de service accounts dice que puede dar "401 Unauthorized" o "404 Not Found" (2026-12-04). El KB de 401 nombra "The token lacks the scope required" como causa de un 401 (2026-12-04). Verificado con sondeo el 2026-12-04 (J2): sin `read:sprint:jira-software`, `/board/{boardId}/sprint` responde **401** con cuerpo `code` y `message`, no `errorMessages`. Lo demás sigue en 200.
 - Las operaciones de Agile responden 403 si "the user does not have a valid license" (OpenAPI de Jira Software, 2026-12-04). Es la falta de licencia de Jira Software, no de scope.
 - Cuerpo de error de la plataforma: `errorMessages` (arreglo de texto), `errors` (objeto) y `status` (introducción a la REST v3, 2026-12-04). El texto no se muestra al usuario tal cual: puede traer nombres.
 - Varias operaciones "can be accessed anonymously" (`/search/jql`, `/project/search`, `/project/{projectIdOrKey}/versions`, `/field`). Riesgo: que una credencial rechazada caiga a acceso anónimo y devuelva 200 con una lista vacía en vez de 401. La documentación dice que una credencial incorrecta da 401 (no verificado contra `api.atlassian.com`; se confirma en J5).
@@ -103,7 +103,8 @@ Contra: `read:jira-work` es amplio. Lee también comentarios, adjuntos y worklog
 
 - La página de API tokens dice: "API token scopes control what your API token can do when it directly calls Jira or Confluence APIs" (2026-12-04). Sus ejemplos usan Basic.
 - La guía de service accounts acepta Basic o Bearer contra `api.atlassian.com` y atribuye a la falta de scope un 401 o 404 (2026-12-04).
-- Ninguna página dice explícitamente "con Basic, el servidor rechaza una operación fuera de los scopes". Queda no verificado; se confirma en J2, con un token sin `read:sprint:jira-software`. Si `/board/{boardId}/sprint` da 401 o 403 y lo demás da 200, el servidor los hace cumplir.
+- Ninguna página dice explícitamente "con Basic, el servidor rechaza una operación fuera de los scopes". Verificado con sondeo el 2026-12-04 (J2): **sí los hace cumplir**. Con un token sin `read:sprint:jira-software`, `/board/{boardId}/sprint` da 401 en los dos tipos de proyecto y el resto da 200.
+- El scope limita la operación, no el dato: con el mismo token, `/search/jql` sigue trayendo el campo Sprint de cada ticket con su sprint activo (J2).
 
 ## 3. Vencimiento de la credencial
 
@@ -266,7 +267,7 @@ Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
 | Caso | Qué dice la documentación | Se confirma en |
 |---|---|---|
 | Credencial revocada o incorrecta | 401 en todas las operaciones | J5 |
-| Falta un scope | 401 o 404 (guía de service accounts) | J2 |
+| Falta un scope | 401 o 404 (guía de service accounts) | verificado en J2: 401 solo en la operación sin scope, cuerpo `code` y `message` |
 | Sin licencia de Jira Software | 403 en Agile | no se prueba |
 | Proyecto sin permiso, en `/search/jql` | los tickets sin permiso no aparecen; un `project = PRB` sin permiso puede dar 400 (no verificado) | J3 |
 | Proyecto sin permiso, en `/versions` | 404 "project is not found or the user does not have permission" | J3 |
@@ -287,7 +288,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 | Corrida | Estado | Qué confirma | Resultado |
 |---|---|---|---|
 | J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | 2026-12-04: ver "Resultado de J1" |
-| J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | |
+| J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | 2026-12-04: ver "Resultado de J2" |
 | J3 | al usuario se le quita el acceso a cada proyecto | qué responde un proyecto sin permiso | |
 | J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | |
 | J5 | los dos tokens revocados | el token deja de servir: 401 | |
@@ -321,3 +322,12 @@ Estado: sitio Free; segunda cuenta sin admin del sitio; token con los seis scope
 - Sin `ETag`. Cabeceras de límite: `X-RateLimit-Limit: 350` y `X-RateLimit-Remaining`.
 - Hallazgo para #13: en company-managed, la resolución puede venir vacía en un ticket terminado.
 - Formulario del token: vencimiento mínimo, si hay opción sin vencimiento y nombres de los scopes en el buscador (pendiente; lo cuenta el dueño).
+
+### Resultado de J2 (2026-12-04)
+
+Estado: igual que J1, con un token sin `read:sprint:jira-software`.
+
+- `/board/{boardId}/sprint`: 401 en los dos boards. El cuerpo trae `code` y `message`, no el `errorMessages` de Jira, y no trae cabeceras de límite. Parece venir del gateway de `api.atlassian.com` y no de Jira (no verificado).
+- Las otras once plantillas: igual que en J1.
+- `/search/jql` sigue trayendo el campo Sprint, con `state = active`.
+- Para #13: un 401 en una sola operación, cuando `/myself` responde 200, es un scope que falta, no una credencial muerta. La app no debería pedir el token de nuevo por eso. Debe decir qué scope falta. Que un token revocado dé el mismo cuerpo se ve en J5.
