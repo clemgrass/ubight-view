@@ -66,6 +66,7 @@ Lo que un proyecto de software tiene y sirve ver en la bandeja:
 Tres paneles. El prototipo vigente es "Prototipo · salvia, claro y oscuro" en un lienzo privado de claude.ai; los demás del lienzo son exploraciones descartadas. Sus valores se copian al repo en la tarea del tema.
 
 - **Izquierda:** "Todo", "Te necesita" y mis vistas.
+  - "Te necesita" reemplaza a las notificaciones. En la V1 junta: revisión pedida a mí, mi PR con CI fallido o con cambios pedidos, ticket asignado a mí en curso y alerta de seguridad nueva.
   - Una vista tiene un nombre libre y de 0 a n proyectos, de cualquier servicio: un repo de GitHub, un proyecto de Jira. Un proyecto puede estar en varias.
   - Se abre como carpeta y muestra sus proyectos.
   - Se crea, se renombra y se borra. Se le agregan y quitan proyectos.
@@ -132,6 +133,5 @@ gh-dash es lo más cercano, pero no tiene vistas propias, ni orden manual, ni mi
 
 ## Preguntas abiertas
 
-- ¿Qué entra en "Te necesita" en la V1? Ahora reemplaza a las notificaciones, así que se define antes del código de `app`. Propuesta: revisión pedida a mí, mi PR con CI fallido o con cambios pedidos, ticket asignado a mí en curso y alerta de seguridad nueva.
 - ¿Cómo se vincula un PR de GitHub con un ticket de Jira? Lo usual es la clave del ticket en el título o la rama (no verificado). Se responde en #12.
 - ¿Se publica en AUR? Se decide después de la V1, cuando haya usuarios.
