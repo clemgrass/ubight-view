@@ -114,7 +114,7 @@ Cada capacidad de cada servicio es un módulo incluido en el build que se prende
 ## Login
 
 - Cada servicio tiene su propio login y su propia credencial, siempre en el llavero del sistema.
-- GitHub: sin client secret, con tokens que expiran. Funciona con orgs que restringen las OAuth Apps, previa aprobación del owner de la org.
+- GitHub: una GitHub App de solo lectura, sin client secret, con tokens que expiran (0013). En una org la instala el owner; un miembro puede pedirla.
 - Jira Cloud: un API token con scopes de solo lectura, que vence y se renueva a mano (0013).
 
 ## Ideas para copiar
