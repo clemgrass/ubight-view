@@ -1,0 +1,24 @@
+# Sondeo de github-issues (docs/fuentes/github.md, sección 7). Solo lectura.
+query SondaIssues($owner: String!, $name: String!) {
+  rateLimit { cost remaining limit used resetAt }
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    issues(first: 100, states: OPEN) {
+      nodes {
+        number
+        title
+        url
+        state
+        stateReason
+        updatedAt
+        closedAt
+        author { login }
+        assignees(first: 5) { nodes { login } }
+        labels(first: 10) { nodes { name } }
+        milestone { number }
+        parent { number }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

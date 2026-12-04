@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# y no-token-env.sh.
+# y no-token-env.sh. Al final corre los de scripts/sondas/ (test-sondas.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -225,6 +225,13 @@ if no_token GH_TOKEN=valor-secreto-123 2>&1 | grep -qF valor-secreto-123; then
   failures=$((failures + 1))
 else
   echo "ok - no_token_env_no_muestra_el_valor"
+fi
+
+if "$root/scripts/sondas/test-sondas.sh"; then
+  echo "ok - sondas"
+else
+  echo "FALLA - sondas"
+  failures=$((failures + 1))
 fi
 
 if ((failures > 0)); then

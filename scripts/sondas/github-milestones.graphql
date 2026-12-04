@@ -1,0 +1,21 @@
+# Sondeo de github-milestones (docs/fuentes/github.md, sección 7). Solo lectura.
+query SondaMilestones($owner: String!, $name: String!) {
+  rateLimit { cost remaining limit used resetAt }
+  repository(owner: $owner, name: $name) {
+    milestones(first: 20, states: OPEN) {
+      nodes {
+        number
+        title
+        state
+        dueOn
+        closedAt
+        url
+        issues(first: 100) {
+          nodes { number state stateReason }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

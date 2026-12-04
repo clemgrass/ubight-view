@@ -1,0 +1,3 @@
+query Issues($owner: String!) {
+  rateLimit { cost }
+}
