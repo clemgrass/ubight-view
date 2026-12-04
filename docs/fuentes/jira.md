@@ -75,7 +75,7 @@ Notas:
 - `read:issue:jira-software`, que nombra 0013 entre los hechos, no lo pide ninguna operación de la sección 7. 0013 dejó la lista exacta para este issue, así que no hace falta otra decisión: la lista vigente es la de abajo.
 - La ficha de `/board` dice: "The required OAuth 2.0 scopes will be updated on February 15, 2024". Lo de arriba es lo vigente en la OpenAPI.
 - Esos scopes están escritos para OAuth 2.0 (3LO) y Forge. Que un API token con scopes pida exactamente los mismos es lo esperable, pero la documentación no lo dice operación por operación. Verificado con sondeo el 2026-12-04 (J1): con los seis scopes de abajo, las doce plantillas responden 200.
-- La página de API tokens no dice si al crear un token con scopes se eligen classic, granulares o los dos (no verificado; el dueño lo ve al crear los tokens de J1).
+- La página de API tokens no dice si al crear un token con scopes se eligen classic, granulares o los dos. En J1 (2026-12-04) el formulario dejó marcar de los dos tipos en el mismo token.
 
 Lista mínima propuesta para el token de J1, la más corta que cubre la sección 7:
 
@@ -322,7 +322,11 @@ Estado: sitio Free; segunda cuenta sin admin del sitio; token con los seis scope
 - Agile pagina de a 50 aunque se pidan 100.
 - Sin `ETag`. Cabeceras de límite: `X-RateLimit-Limit: 350` y `X-RateLimit-Remaining`.
 - Hallazgo para #13: en company-managed, la resolución puede venir vacía en un ticket terminado.
-- Formulario del token: vencimiento mínimo, si hay opción sin vencimiento y nombres de los scopes en el buscador (pendiente; lo cuenta el dueño).
+- Formulario del token, según lo que recuerda el dueño:
+  - el formulario propuso una semana;
+  - se pudo poner un vencimiento para el mismo día;
+  - si hay opción sin vencimiento quedó (no verificado);
+  - los seis scopes se encontraron en el buscador con esos nombres.
 
 ### Resultado de J2 (2026-12-04)
 
