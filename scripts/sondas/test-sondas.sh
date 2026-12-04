@@ -55,6 +55,12 @@ if [[ -n "${FAKE_ROUTES:-}" ]]; then
   done <"$FAKE_ROUTES"
 fi
 if [[ -n "$hdr" ]]; then cat "$headers" >"$hdr"; fi
+# FAKE_KILL_AT=N: en la llamada N, después de escribir las cabeceras, manda TERM
+# al script que corre la prueba (FAKE_KILL_PID), como un Ctrl-C a mitad de camino.
+if [[ -n "${FAKE_KILL_AT:-}" ]]; then
+  calls=$(wc -l <"$FAKE_LOG/argv")
+  if ((calls == FAKE_KILL_AT)); then kill -TERM "$(cat "$FAKE_KILL_PID")"; fi
+fi
 if [[ -n "$out" && "$out" != - ]]; then cat "$body" >"$out"; else cat "$body"; fi
 if [[ -n "$wfmt" ]]; then printf '%s' "$status"; fi
 EOF
@@ -102,6 +108,20 @@ expect_out() {
 }
 
 curl_called() { [[ -s "$work/log/argv" ]]; }
+
+# cached FN: corre FN una sola vez (stdin vacío) y guarda su salida; las
+# siguientes veces la repite. Para no correr el sondeo completo por cada
+# verificación del mismo caso feliz. El registro del curl falso queda el de esa
+# primera corrida.
+declare -A cache=()
+cached() {
+  local fn="$1"
+  if [[ -z "${cache[$fn]:-}" ]]; then
+    "$fn" </dev/null >"$work/cache-$fn" 2>&1 || true
+    cache[$fn]=1
+  fi
+  cat "$work/cache-$fn"
+}
 
 # --- Lista cerrada ---------------------------------------------------------
 
@@ -285,7 +305,7 @@ expect_out sondas_github_espera_pending "== Corrida G1 ==" "" -- gh_ok
 
 gh_routes "$fx/access-token.json"
 fresh
-expect_out sondas_github_token_fuera_de_la_salida "" "tok_inventado_123" -- gh_ok
+expect_out sondas_github_token_fuera_de_la_salida "" "tok_inventado_123" -- cached gh_ok
 if grep -qF tok_inventado_123 "$work/log/argv"; then fail sondas_github_token_fuera_de_argv "el token está en argv"; else pass sondas_github_token_fuera_de_argv; fi
 if grep -qF tok_inventado_123 "$work/log/env"; then fail sondas_github_token_no_exportado "el token está en el entorno de curl"; else pass sondas_github_token_no_exportado; fi
 if grep -rqF --exclude-dir=log tok_inventado_123 "$root/.tmp"; then
@@ -297,12 +317,9 @@ if grep -qF "Authorization: Bearer tok_inventado_123" "$work/log/stdin"; then pa
 if grep -qE 'secret-scanning/alerts\?[^ ]*hide_secret=true' "$work/log/argv"; then pass sondas_github_hide_secret; else fail sondas_github_hide_secret "secret scanning sin hide_secret=true"; fi
 if grep -qF "/rate_limit" "$work/log/argv" && grep -qF "/user/orgs" "$work/log/argv"; then pass sondas_github_llama_solo_sondeo; else fail sondas_github_llama_solo_sondeo "faltan /rate_limit o /user/orgs"; fi
 
-fresh
-expect_out sondas_github_sin_nombres_owner "" "octo-prueba" -- gh_ok
-fresh
-expect_out sondas_github_sin_nombres_repo "" "secreto" -- gh_ok
-fresh
-expect_out sondas_github_sin_nombres_ajeno "" "otra-org" -- gh_ok
+expect_out sondas_github_sin_nombres_owner "" "octo-prueba" -- cached gh_ok
+expect_out sondas_github_sin_nombres_repo "" "secreto" -- cached gh_ok
+expect_out sondas_github_sin_nombres_ajeno "" "otra-org" -- cached gh_ok
 
 gh_routes "$fx/access-denied.json"
 fresh
@@ -361,21 +378,16 @@ if grep -qF Authorization "$work/log/stdin"; then fail sondas_jira_tenant_sin_ba
 
 jira_routes "$fx/tenant-info.json"
 fresh
-expect_out sondas_jira_corrida "== Corrida J1 ==" "" -- jira_ok
-expect_out sondas_jira_plantilla_en_salida "GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/sprint [board-proyecto-cm-1]" "" -- jira_ok
-fresh
-expect_out sondas_jira_token_fuera_de_la_salida "" "tok_inventado_123" -- jira_ok
-fresh
-expect_out sondas_jira_basic_fuera_de_la_salida "" "$basic_b64" -- jira_ok
+expect_out sondas_jira_corrida "== Corrida J1 ==" "" -- cached jira_ok
+expect_out sondas_jira_plantilla_en_salida "GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/sprint [board-proyecto-cm-1]" "" -- cached jira_ok
+expect_out sondas_jira_token_fuera_de_la_salida "" "tok_inventado_123" -- cached jira_ok
+expect_out sondas_jira_basic_fuera_de_la_salida "" "$basic_b64" -- cached jira_ok
 if grep -qF -e tok_inventado_123 -e "$basic_b64" "$work/log/argv"; then fail sondas_jira_basic_fuera_de_argv "credencial en argv"; else pass sondas_jira_basic_fuera_de_argv; fi
 if grep -qF -e tok_inventado_123 -e "$basic_b64" "$work/log/env"; then fail sondas_jira_basic_no_exportado "credencial en el entorno"; else pass sondas_jira_basic_no_exportado; fi
 if grep -qF "Authorization: Basic $basic_b64" "$work/log/stdin"; then pass sondas_jira_basic_por_stdin; else fail sondas_jira_basic_por_stdin "Basic no llegó por stdin"; fi
-fresh
-expect_out sondas_jira_sin_sitio "" "octo-prueba" -- jira_ok
-fresh
-expect_out sondas_jira_sin_claves "" "PRB" -- jira_ok
-fresh
-expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- jira_ok
+expect_out sondas_jira_sin_sitio "" "octo-prueba" -- cached jira_ok
+expect_out sondas_jira_sin_claves "" "PRB" -- cached jira_ok
+expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- cached jira_ok
 
 # --- Calce de plantillas con la documentación ------------------------------
 
@@ -417,17 +429,32 @@ expect_code sondas_plantillas_calce_detecta_extra 1 -- calce "$work/github-extra
 gh_routes "$fx/access-token.json"
 gh_g5() { printf '\n' | SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" "$here/github.sh" G5 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto; }
 fresh
-expect_out sondas_github_g5_pide_revocar "Revoca la autorización" "" -- gh_g5
-expect_out sondas_github_g5_marca_revocada "-- después de revocar --" "" -- gh_g5
+expect_out sondas_github_g5_pide_revocar "Revoca la autorización" "" -- cached gh_g5
+expect_out sondas_github_g5_marca_revocada "-- después de revocar --" "" -- cached gh_g5
 gh_g1_sin_pausa() { printf '\n' | SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" "$here/github.sh" G1 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto; }
-expect_out sondas_github_g1_sin_pausa "" "Revoca" -- gh_g1_sin_pausa
+expect_out sondas_github_g1_sin_pausa "" "Revoca" -- cached gh_g1_sin_pausa
 
 jira_routes "$fx/tenant-info.json"
 jira_j5() { printf 'tok_inventado_123\n\n' | FAKE_ROUTES="$work/routes-jira" "$here/jira.sh" J5 octo-prueba.atlassian.net ana@prueba.test PRB TMP; }
 fresh
-expect_out sondas_jira_j5_pide_revocar "Revoca el token" "" -- jira_j5
-expect_out sondas_jira_j5_marca_revocada "-- después de revocar --" "" -- jira_j5
-expect_out sondas_jira_j1_sin_pausa "" "Revoca" -- jira_ok
+expect_out sondas_jira_j5_pide_revocar "Revoca el token" "" -- cached jira_j5
+expect_out sondas_jira_j5_marca_revocada "-- después de revocar --" "" -- cached jira_j5
+expect_out sondas_jira_j1_sin_pausa "" "Revoca" -- cached jira_ok
+
+# --- Interrupción ------------------------------------------------------------
+
+gh_routes "$fx/access-token.json"
+gh_interrumpido() {
+  local tmp="$work/tmp-int"
+  rm -rf "$tmp"
+  mkdir -p "$tmp"
+  SONDA_TMP_ROOT="$tmp" SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" FAKE_KILL_AT=5 FAKE_KILL_PID="$work/pid" \
+    bash -c 'echo $$ >"$0"; exec "$1" G1 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto' \
+    "$work/pid" "$here/github.sh" || true
+  [[ -z "$(find "$tmp" -mindepth 1)" ]]
+}
+fresh
+expect_code sondas_github_interrumpido_borra_temporales 0 -- gh_interrumpido
 
 if ((failures > 0)); then
   echo "$failures casos de sondas fallaron"

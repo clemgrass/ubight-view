@@ -53,8 +53,13 @@ SONDA_VALUE_PATHS=(
 )
 SONDA_HEADERS=("Accept: application/vnd.github+json")
 
-cleanup() { unset SONDA_AUTH_HEADER token resp; }
+cleanup() {
+  unset SONDA_AUTH_HEADER token resp
+  sonda_cleanup_tmp
+}
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # --- Device flow -----------------------------------------------------------
 

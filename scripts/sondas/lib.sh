@@ -154,7 +154,7 @@ sonda_call() {
   for h in "${SONDA_HEADERS[@]}"; do args+=(-H "$h"); done
   mkdir -p "$SONDA_TMP_ROOT"
   local dir
-  dir="$(mktemp -d "$SONDA_TMP_ROOT/sonda.XXXXXX")"
+  dir="$(mktemp -d "$SONDA_TMP_ROOT/sonda.$$.XXXXXX")"
   if [[ -n "$gql" ]]; then
     if grep -qwE 'mutation|subscription' "$gql"; then
       echo "sonda: $gql trae mutation o subscription" >&2
@@ -197,7 +197,7 @@ sonda_fetch() {
   for h in "${SONDA_HEADERS[@]}"; do args+=(-H "$h"); done
   mkdir -p "$SONDA_TMP_ROOT"
   local dir status rc=0
-  dir="$(mktemp -d "$SONDA_TMP_ROOT/sonda.XXXXXX")"
+  dir="$(mktemp -d "$SONDA_TMP_ROOT/sonda.$$.XXXXXX")"
   status="$(_sonda_auth_config | curl "${args[@]}" -K - -D "$dir/headers" -o "$dir/body" -w '%{http_code}' "$url")" || rc=1
   if ((rc == 0)) && [[ "$status" == 2?? ]]; then
     if [[ -n "$header" ]]; then
@@ -212,6 +212,13 @@ sonda_fetch() {
   fi
   rm -rf "$dir"
   return "$rc"
+}
+
+# sonda_cleanup_tmp: borra los temporales de este proceso. Los scripts la llaman
+# en su trap de EXIT, para que un Ctrl-C a mitad de una llamada no deje cuerpos
+# en .tmp/. En un subshell, $$ sigue siendo el PID del script.
+sonda_cleanup_tmp() {
+  rm -rf "$SONDA_TMP_ROOT"/sonda."$$".*
 }
 
 # sonda_login_post URL BODY: solo para el login de GitHub. El cuerpo va por stdin

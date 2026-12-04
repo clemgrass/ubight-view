@@ -30,8 +30,13 @@ for clave in "$4" "$5"; do
 done
 declare -A claves=([proyecto-cm]="$4" [proyecto-tm]="$5")
 
-cleanup() { unset SONDA_AUTH_HEADER token basic; }
+cleanup() {
+  unset SONDA_AUTH_HEADER token basic
+  sonda_cleanup_tmp
+}
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 read -rs -p "Token de Jira: " token || true
 echo >&2
