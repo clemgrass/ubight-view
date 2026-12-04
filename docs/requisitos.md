@@ -77,7 +77,7 @@ Tres paneles. El prototipo vigente es "Prototipo · salvia, claro y oscuro" en u
 ## Agrupaciones
 
 - Un ticket puede estar en varias agrupaciones (en Jira, un sprint, un epic y una versión a la vez). La que llena la barra se elige por proyecto en la configuración.
-- El % lo calculamos nosotros: tickets cerrados sobre el total.
+- El % lo calculamos nosotros: tickets cerrados sobre el total. Un ticket descartado (en GitHub, "closed as not planned") cuenta como cerrado.
 - El avance se ve como una barra de bloques, uno por ticket:
   - lleno: cerrado;
   - solo borde: abierto con un PR abierto;

@@ -11,7 +11,7 @@ Reemplaza:
 - de 0003, el Contexto (notificaciones y "menos de 200 puntos por hora"), la opción "Notificaciones: REST", "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
 - de 0004, el Contexto "el token se toca solo en `auth` y `github`" (ahora: el valor de un `Secret` se lee solo en `auth` y `transport`, y pasa por `app`, `github` y `jira` como tipo opaco; la excepción es el token de Jira pegado, que va como texto de `ui` a `app` antes de ser `Secret`), la lista de crates, las dependencias permitidas y la regla de ureq;
 - de 0007, la regla por ruta, que pasa a cubrir los crates de "Cambios en los controles de la IA";
-- de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira);
+- de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira), y la lista de `mise run ci`, que suma el script que vigila la lectura de `Secret`;
 - de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio. La política de marca de Atlassian para nombrar Jira no se revisó (no verificado).
 
 El resto de esas decisiones sigue igual. Las credenciales de cada servicio están en 0013.
@@ -49,6 +49,7 @@ Opción A.
 
 - `domain` define los tipos neutrales: `Ticket`, `Grouping`, `PullRequest`, `Check`, `SecurityAlert`. Lo propio de un servicio no entra al modelo común.
 - El estado de un ticket es neutral: pendiente, en curso, hecho o descartado. Guarda además el nombre original del servicio para mostrarlo.
+- Para el % y la barra, un ticket está cerrado si está hecho o descartado, como en 0003 (en GitHub, "closed as not planned" cuenta como cerrado). Los dos llenan su bloque.
 - Un ticket está en 0 a n agrupaciones. Cada agrupación tiene un tipo: milestone, sprint, epic, versión, cycle, module. La que llena la barra se elige por proyecto en la config.
 - Los vínculos son referencias opcionales (servicio e id), nunca dependencias. Si el destino no está cargado, el vínculo no se muestra.
 - Las métricas (categoría 7) las calcula `domain` con los datos ya traídos.
@@ -79,11 +80,12 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 
 ### Transporte
 
-- Cada política permite una lista cerrada de métodos y rutas de lectura. Por defecto es solo GET. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
+- Cada política permite una lista cerrada de métodos y prefijos de ruta de lectura. Ningún método queda abierto a todo un host, tampoco GET. La lista exacta de prefijos sale de #12. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
 - `transport` expone una política por uso, con hosts, métodos y rutas fijos en su código. Ningún servicio declara sus propios hosts:
-  - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`. En ese POST, `transport` rechaza un documento que contenga una operación `mutation` o `subscription`;
+  - `GithubApi`: GET a los prefijos de Actions, alertas de seguridad e instalaciones en `api.github.com`, y POST solo a `https://api.github.com/graphql`. En ese POST, `transport` rechaza un documento que contenga una operación `mutation` o `subscription`;
   - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
-  - `JiraApi` y `JiraTenant`: solo GET, con los hosts de 0013.
+  - `JiraApi`: GET solo bajo `https://api.atlassian.com/ex/jira/{cloudId}/` del `cloudId` configurado, con los prefijos de la REST v3 y Agile 1.0. Nunca otros productos del mismo host, como `/ex/confluence/`;
+  - `JiraTenant`: GET solo a `/_edge/tenant_info` del sitio (0013).
 - Un host que viene de la config (el sitio de Jira; en la V2, la instancia de Plane) lo valida `transport` al crear la política, con la regla de esa política. Después no cambia.
 - Sumar un servicio suma una política en `transport`. No toca los demás servicios.
 - `transport` apaga las redirecciones automáticas de ureq. Sigue una redirección solo si el destino cumple la misma política, y la cabecera de credencial nunca va a otro host. Si no, devuelve error.
@@ -111,7 +113,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
 - Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**`, `crates/transport/**`, `crates/app/**` y `crates/ui/**`. Todos tocan credenciales: `app` las mueve del llavero a cada servicio, y `ui` recibe el token de Jira pegado.
 - La descripción del repo en GitHub pasa al texto nuevo de 0010.
-- En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales".
+- En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales", y `[tasks.ci]` corre el script que vigila la lectura de `Secret`. Va en el mismo PR que crea los crates.
 
 ### Consecuencias
 

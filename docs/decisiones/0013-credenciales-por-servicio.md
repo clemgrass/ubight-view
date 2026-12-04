@@ -84,7 +84,7 @@ GitHub 1 y Jira 1.
 
 - Una GitHub App pública con device flow activo y tokens que expiran.
 - Se registra sin webhook activo y sin private key guardada. Si GitHub exige una al registrarla, se borra (no verificado; se confirma en #12).
-- El `client_id` se puede cambiar en la config (0002), así que una persona u org puede registrar su propia GitHub App y no depender de la del repo.
+- El `client_id` se puede cambiar en la config (0002), así que una persona u org puede registrar su propia GitHub App y no depender de la del repo. Es lo recomendado para una org que no quiera confiar en la app del repo; la configuración lo explica (#13).
 - Pide solo permisos de lectura. La lista exacta sale de #12. Ningún permiso es de escritura hasta la V4.
 - El tipo es `Token<Read>`, que envuelve un `transport::Secret` (0012). `Token<Write>` llega en la V4, con permisos nuevos que el usuario vuelve a aceptar.
 - La app ve solo los repos donde está instalada. Para saber cuáles son, se usa `GET /user/installations` (lo usa #13; que acepte un user access token se confirma en #12).
