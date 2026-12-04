@@ -108,7 +108,7 @@ Cada capacidad de cada servicio es un módulo incluido en el build que se prende
 
 ## Configuración y alertas
 
-- Se configura una vez y no se vuelve a tocar (#13).
+- Se configura una vez y no se vuelve a tocar (#13). La única excepción es renovar una credencial que vence, como el token de Jira, y la app avisa antes.
 - La app avisa lo que importa: una credencial por vencer, un servicio que falla, una cuota agotada. Estas alertas son de la app, no notificaciones de los servicios.
 
 ## Login

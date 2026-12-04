@@ -6,7 +6,14 @@ decision-makers: dueño del repo
 
 # Fuentes desacopladas: modelo neutral, capacidades como mods y un solo transporte
 
-Reemplaza de 0004 la lista de crates, las dependencias permitidas y la regla de ureq. Reemplaza de 0003 "REST solo para `/notifications`". El resto de 0003 y 0004 sigue igual. Las credenciales de cada servicio van en otra decisión.
+Reemplaza:
+
+- de 0003, "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
+- de 0004, el Contexto "el token se toca solo en `auth` y `github`", la lista de crates, las dependencias permitidas y la regla de ureq;
+- de 0007, la regla por ruta, que pasa a cubrir también `crates/jira/**` y `crates/transport/**`;
+- de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira).
+
+El resto de esas decisiones sigue igual. Las credenciales de cada servicio están en 0013.
 
 ## Contexto y problema
 
@@ -24,12 +31,12 @@ Hechos verificados el 2026-12-04:
 - Actions, alertas de Dependabot, code scanning y secret scanning tienen API REST de GitHub. El equivalente en GraphQL no se verificó.
 - Code scanning responde 403 si el repo no tiene GitHub Advanced Security. Secret scanning exige ser admin del repo y responde 404 en repos públicos.
 - Jira Cloud usa REST: la plataforma v3 y la API Agile 1.0 para sprints, boards y epics.
-- Los estados de Plane tienen un grupo fijo: backlog, unstarted, started, completed, cancelled y triage (código de Plane v1.5.1, `db/models/state.py`).
+- Los estados de Plane tienen un grupo fijo: backlog, unstarted, started, completed, cancelled y triage (código de Plane v1.5.1, `apps/api/plane/db/models/state.py`).
 - Los estados de Jira tienen una categoría fija: por hacer, en curso y hecho (no verificado; se confirma en #12).
 
 ## Opciones consideradas
 
-- **A.** Un crate por servicio y un crate `http` compartido, único con ureq.
+- **A.** Un crate por servicio y un crate `transport` compartido, único con ureq.
 - **B.** Un crate por servicio, cada uno con su propio ureq.
 - **C.** Un crate por capacidad (`tickets`, `code`, `checks`), con los servicios adentro.
 
@@ -49,7 +56,9 @@ Opción A.
 ### Capacidades y mods
 
 - `domain` define un trait por capacidad: tickets, agrupaciones, código, checks, alertas de seguridad. Son traits sin IO; los implementa cada crate de servicio.
-- Cada servicio expone un mod por capacidad. En la V1: `github-issues` (con milestones), `github-prs`, `github-actions`, `github-security` y `jira` (tickets y agrupaciones).
+- Cada servicio expone un mod por capacidad. En la V1: `github-issues`, `github-milestones`, `github-prs`, `github-actions`, `github-security`, `jira-tickets` y `jira-groupings`.
+- Un mod de agrupaciones funciona sin el de tickets: muestra nombre y fechas, sin barra. La barra aparece cuando también está el de tickets.
+- Con `jira-groupings` apagado no se llama a la API Agile.
 - `app` construye solo los mods prendidos en la config. Un mod apagado no existe en memoria y no puede pedir nada.
 - Si una capacidad no está disponible en un proyecto (por ejemplo, code scanning sin Advanced Security), la pestaña lo dice. No es un error de la app.
 
@@ -58,19 +67,22 @@ Opción A.
 | Crate | Qué hace |
 |---|---|
 | `domain` | modelo neutral, traits por capacidad y reglas puras. Sin IO. |
-| `http` | el único con ureq. Impone qué método y qué ruta puede usar cada servicio. |
-| `auth` | llavero, device flow de GitHub y tipos de credencial. |
+| `transport` | el único con ureq. Impone qué método y qué ruta puede usar cada servicio. |
+| `auth` | llavero, login de GitHub (device flow y refresh) y tipos de credencial. |
 | `github`, `jira` | consultas y parseo de cada servicio. Implementan los traits de `domain`. |
 | `store` | config, caché y estado en disco. |
 | `app` | estado de la bandeja, ciclo de refresco y registro de mods. Sin GUI. |
 | `ui` | binario. Es el único con el framework de GUI. |
 
-Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, http}` y `auth → http`. Un servicio nuevo es un crate nuevo con las mismas flechas que `jira`.
+Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport` y `app → transport`. `app` crea el transporte real y se lo pasa a cada servicio; en los tests de `app` va un fake. Un servicio nuevo es un crate nuevo con las mismas flechas que `jira`.
 
 ### Transporte
 
-- `http` solo permite GET. La única excepción es POST a `https://api.github.com/graphql`.
-- Cada servicio declara sus hosts. `http` rechaza un host que no esté en la lista de ese servicio.
+- `transport` solo permite GET. Hay dos excepciones con POST:
+  - `https://api.github.com/graphql`, para `github`;
+  - `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`, solo para `auth` (login y refresh).
+- Cada servicio declara sus hosts. `transport` rechaza un host que no esté en la lista de ese servicio.
+- El crate se llama `transport` y no `http`, porque ureq ya depende de un crate `http` de crates.io y la regla de `deny.toml` los confundiría.
 - GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions y alertas de seguridad.
 - Jira: REST v3 y Agile 1.0, solo GET.
 - `/notifications` sale del roadmap. Las notificaciones no se piden a ningún servicio.
@@ -80,37 +92,39 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 Los hace el dueño, porque la IA no edita sus propios controles (0007):
 
 - `deny.toml`:
-  - `ureq` solo en `http`;
-  - `http` solo en `auth`, `github` y `jira`;
+  - `ureq` solo en `transport`;
+  - `transport` solo en `auth`, `github`, `jira` y `app`;
   - `auth` solo en `github` y `jira`;
   - `jira` solo en `app`;
   - `domain` suma a `jira`.
-- `.claude/rules/token.md` también cubre `crates/jira/**` y `crates/http/**`.
+- Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
+- `.claude/rules/token.md` también cubre `crates/jira/**` y `crates/transport/**`.
+- En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales".
 
 ### Consecuencias
 
 - Buena: la regla de solo lectura vive en un solo crate, y `deny.toml` impide saltarla.
 - Buena: sumar un servicio no toca los demás.
 - Buena: apagar una capacidad no rompe otra.
-- Mala: un crate más que hoy (`http`) y un `Cargo.toml` más por servicio.
+- Mala: un crate más que hoy (`transport`) y un `Cargo.toml` más por servicio.
 - Mala: el modelo común deja fuera lo propio de cada servicio, como los campos custom de Jira.
 - Mala: GitHub pasa a usar REST para Actions y seguridad, con más llamadas que una sola consulta GraphQL.
 
 ### Confirmación
 
 - `cargo deny check` hace cumplir las dependencias de arriba.
-- Tests de `http`: rechaza métodos distintos de GET, POST fuera de `/graphql` y hosts que no son del servicio.
+- Tests de `transport`: rechaza métodos distintos de GET, POST fuera de las dos excepciones, los POST de login pedidos por otro crate que no sea `auth`, y hosts que no son del servicio.
 - Tests de `app`: con un mod apagado, el fake del transporte registra cero llamadas de ese mod.
 - Tests de contrato por capacidad, iguales para todo servicio, con fixtures sintéticos (los define #12).
 - `mise run ci` sigue fallando si un `.graphql` tiene `mutation`.
 
 ## Pros y contras de las opciones
 
-### A. Crate por servicio y `http` compartido
+### A. Crate por servicio y `transport` compartido
 
 - Bueno: un solo lugar para la regla de solo lectura y para ureq.
 - Bueno: cada servicio queda aislado en su crate.
-- Malo: `auth` y los servicios dependen de `http`, un crate más que mantener.
+- Malo: `auth` y los servicios dependen de `transport`, un crate más que mantener.
 
 ### B. Crate por servicio, cada uno con ureq
 

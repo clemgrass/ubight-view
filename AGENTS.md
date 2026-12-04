@@ -62,8 +62,8 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo lo apruebo yo: el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
 
 ## Arquitectura
-- Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `http` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con el framework de GUI). Ver 0012.
-- Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, http}` y `auth → http`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `http` y el framework de GUI.
+- Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `transport` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con el framework de GUI). Ver 0012.
+- Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport` y `app → transport`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `transport` y el framework de GUI.
 - HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL de GitHub escrito a mano en `.graphql` + structs serde con solo los campos usados. REST para Actions, seguridad y Jira.
 - Todo desacoplado: cada capacidad de cada servicio es un mod, y ninguna depende de otra. Los vínculos entre piezas son opcionales.
 - Un mod apagado no se construye y no pide nada a ningún servicio.
@@ -73,7 +73,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 ## Token (cuidado alto)
 - Vive solo en el llavero (Secret Service). Nunca en config, caché, logs, tests, fixtures ni salida de comandos.
 - Una credencial por servicio (0013), con tipos por capacidad: `Token<Read>` de GitHub y `JiraToken<Read>`. Los de escritura no existen hasta la V4. Ninguno implementa `Debug` ni `Display`.
-- De la V1 a la V3 no se escribe: `http` solo permite GET, y POST solo a la GraphQL de GitHub. La CI falla si un `.graphql` tiene `mutation`.
+- De la V1 a la V3 no se escribe: `transport` solo permite GET. Los únicos POST son a la GraphQL de GitHub y, solo desde `auth`, al login de GitHub. La CI falla si un `.graphql` tiene `mutation`.
 - El contenido de los servicios no es confiable: se muestra como texto, sin HTML ni imágenes remotas.
 
 ## Testing
