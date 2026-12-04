@@ -269,6 +269,7 @@ Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
 | Credencial revocada o incorrecta | 401 en todas las operaciones | J5 |
 | Falta un scope | 401 o 404 (guía de service accounts) | verificado en J2: 401 solo en la operación sin scope, cuerpo `code` y `message` |
 | Sin licencia de Jira Software | 403 en Agile | no se prueba |
+| Cuenta sin acceso a Jira (sin la app en el sitio) | no documentado | verificado en J3: 403 en las doce plantillas, cuerpo no JSON. Ninguna cae a acceso anónimo |
 | Proyecto sin permiso, en `/search/jql` | los tickets sin permiso no aparecen; un `project = PRB` sin permiso puede dar 400 (no verificado) | J3 |
 | Proyecto sin permiso, en `/versions` | 404 "project is not found or the user does not have permission" | J3 |
 | Board sin permiso, en sprint, epic o version | 404 "board does not exist or the user does not have permission"; en epic y version, además, "no epics will be returned at all" | J3 |
@@ -289,7 +290,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 |---|---|---|---|
 | J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | 2026-12-04: ver "Resultado de J1" |
 | J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | 2026-12-04: ver "Resultado de J2" |
-| J3 | a la segunda cuenta se le quita el acceso a Jira entero. Decidido por el dueño el 2026-12-04: en Free no se puede quitar el acceso a un solo proyecto ("Space permissions, roles, and work-level security aren't customizable in Jira Free", https://support.atlassian.com/jira-cloud-administration/docs/what-is-the-free-jira-cloud-plan/, 2026-12-04). El caso por proyecto queda en la sección 8 desde la documentación | qué responde una cuenta sin acceso a Jira | |
+| J3 | a la segunda cuenta se le quita el acceso a Jira entero. Decidido por el dueño el 2026-12-04: en Free no se puede quitar el acceso a un solo proyecto ("Space permissions, roles, and work-level security aren't customizable in Jira Free", https://support.atlassian.com/jira-cloud-administration/docs/what-is-the-free-jira-cloud-plan/, 2026-12-04). El caso por proyecto queda en la sección 8 desde la documentación | qué responde una cuenta sin acceso a Jira | 2026-12-04: ver "Resultado de J3" |
 | J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | |
 | J5 | los dos tokens revocados | el token deja de servir: 401 | |
 
@@ -331,3 +332,17 @@ Estado: igual que J1, con un token sin `read:sprint:jira-software`.
 - Las otras once plantillas: igual que en J1.
 - `/search/jql` sigue trayendo el campo Sprint, con `state = active`.
 - Para #13: un 401 en una sola operación, cuando `/myself` responde 200, es un scope que falta, no una credencial muerta. La app no debería pedir el token de nuevo por eso. Debe decir qué scope falta. Que un token revocado dé el mismo cuerpo se ve en J5.
+
+### Resultado de J3 (2026-12-04)
+
+Estado: a la segunda cuenta se le quitó Jira con "Remove access" en admin.atlassian.com. La cuenta y el token siguen vivos. La corrida se hizo cerca de un minuto después.
+
+- 403 en las doce plantillas, también en `/myself`, `/statuscategory` y `/field`. El cuerpo no es JSON.
+- Ninguna operación de las que permiten acceso anónimo devolvió 200 con una lista vacía. El riesgo de la sección 2 no apareció.
+- El cambio se aplicó en menos de un minuto.
+- Para #13 hay tres casos distintos:
+  - 401 en todo: credencial muerta (J5);
+  - 401 en una operación con `/myself` en 200: falta un scope (J2);
+  - 403 en todo, incluido `/myself`: la cuenta no tiene Jira en ese sitio.
+- La app no debe intentar leer un JSON en el 403.
+- Sin acceso por proyecto (no se puede en Free): queda lo documentado en la sección 8 (no verificado).
