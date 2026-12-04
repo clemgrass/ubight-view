@@ -74,7 +74,7 @@ Notas:
 - Listar boards (`/rest/agile/1.0/board`) pide también `read:project:jira`, un scope de la plataforma. 0013 no lo nombraba.
 - `read:issue:jira-software`, que nombra 0013 entre los hechos, no lo pide ninguna operación de la sección 7. 0013 dejó la lista exacta para este issue, así que no hace falta otra decisión: la lista vigente es la de abajo.
 - La ficha de `/board` dice: "The required OAuth 2.0 scopes will be updated on February 15, 2024". Lo de arriba es lo vigente en la OpenAPI.
-- Esos scopes están escritos para OAuth 2.0 (3LO) y Forge. Que un API token con scopes pida exactamente los mismos es lo esperable, pero la documentación no lo dice operación por operación (no verificado; se confirma en J1).
+- Esos scopes están escritos para OAuth 2.0 (3LO) y Forge. Que un API token con scopes pida exactamente los mismos es lo esperable, pero la documentación no lo dice operación por operación. Verificado con sondeo el 2026-12-04 (J1): con los seis scopes de abajo, las doce plantillas responden 200.
 - La página de API tokens no dice si al crear un token con scopes se eligen classic, granulares o los dos (no verificado; el dueño lo ve al crear los tokens de J1).
 
 Lista mínima propuesta para el token de J1, la más corta que cubre la sección 7:
@@ -86,7 +86,7 @@ Lista mínima propuesta para el token de J1, la más corta que cubre la sección
 - `read:sprint:jira-software`;
 - `read:epic:jira-software`.
 
-Son seis. Mezcla classic y granulares. Si el formulario no deja mezclarlos, la alternativa es la unión de los granulares de la tabla (17 scopes). Que la mezcla funcione no está verificado; se confirma en J1.
+Son seis. Mezcla classic y granulares. Si el formulario no deja mezclarlos, la alternativa es la unión de los granulares de la tabla (17 scopes). Verificado con sondeo el 2026-12-04 (J1): la mezcla funciona y la lista mínima alcanza.
 
 Contra: `read:jira-work` es amplio. Lee también comentarios, adjuntos y worklogs. Sigue siendo solo lectura.
 
@@ -127,7 +127,7 @@ Fuente: límite de tasa (2026-12-04).
 - Hay tres sistemas: cuota por puntos por hora, límites de ráfaga por segundo y límites de escritura por ticket.
 - La cuota por puntos rige desde el 2 de marzo de 2026 para Forge, Connect y OAuth 2.0 (3LO). "API token-based traffic is not affected by this change": el tráfico con API token solo tiene los límites de ráfaga. Confirma lo de 0013.
 - Ráfaga por defecto: 100 peticiones por segundo para GET, por tenant y por endpoint, con token bucket. Algunos endpoints tienen límites propios.
-- Que esto aplique igual a un token con scopes que pasa por `api.atlassian.com` no está verificado; la página no distingue el host. J1 muestra las cabeceras que lleguen.
+- En J1 (2026-12-04), `api.atlassian.com` mandó `X-RateLimit-Limit: 350` y `X-RateLimit-Remaining` en cada respuesta, sin `RateLimit-Reason` ni `Retry-After`. El 350 no calza con las 100 por segundo de la página. Qué ventana mide es (no verificado).
 - Al pasarse: 429.
 
 Cabeceras:
@@ -162,15 +162,16 @@ Para la app: las llamadas van una por una desde un hilo de trabajo (0012). Un re
 Detalles (OpenAPI e introducciones, 2026-12-04):
 
 - `/search/jql`: la primera página va sin `nextPageToken`. En la última, el campo "is not included in the response". El token "will expire in 7 days". La respuesta no trae `total`.
-- `/search/jql`: `maxResults` dice "It returns max 5000 issues" y que la API "may return fewer items per page where a large number of fields or properties are requested". El tope real con los campos de la sección 7 no está documentado (no verificado; J1 pide un `maxResults` alto y anota cuántos llegan).
+- `/search/jql`: `maxResults` dice "It returns max 5000 issues" y que la API "may return fewer items per page where a large number of fields or properties are requested". El tope real con los campos de la sección 7 no está documentado. J1 no lo pudo medir: la respuesta no trae `maxResults` y los proyectos tienen pocos tickets (no verificado).
 - `/search/jql`: por defecto devuelve solo `id`. Hay que pedir los campos con `fields`.
 - Plataforma: "Each operation can have a different limit … and these limits may change without notice". Para saber el máximo, se pide un `maxResults` alto y se mira el `maxResults` que vuelve. `total` e `isLast` "not returned for all operations". Una página puede venir vacía.
+- Agile: en J1 se pidió `maxResults=100` y board, sprint, epic y version devolvieron `maxResults = 50`. El tope real es 50.
 - Agile: `total` "may not be included in the response, if it is too expensive to calculate". La app pagina hasta `isLast: true` o una página vacía, sin confiar en `total`.
 
 ## 6. Peticiones condicionales
 
 - Ni las OpenAPI ni las introducciones nombran `ETag`, `If-None-Match` ni 304 (búsqueda en las dos OpenAPI y en las introducciones, 2026-12-04).
-- Que Jira mande `ETag` o responda 304 no está verificado. J1 imprime si llega `ETag`. Si no llega, la app refresca sin peticiones condicionales.
+- Verificado con sondeo el 2026-12-04 (J1): ninguna respuesta trae `ETag`. La app refresca sin peticiones condicionales.
 - Cuota: con API token no hay cuota por puntos (sección 4), así que un 304 no ahorraría cuota, solo bytes.
 
 ## 7. Endpoints por capacidad
@@ -215,7 +216,7 @@ Plantillas de ruta de la política de `transport` (pendiente 1). Todas las rutas
 
 - La búsqueda nueva, `/rest/api/3/search/jql`, está vigente ("Search for issues using JQL enhanced search", `deprecated: false`, OpenAPI del 2026-12-04).
 - La vieja, `/rest/api/3/search`, está `deprecated: true` y su resumen dice "Currently being removed". Apunta a CHANGE-2046 del changelog (OpenAPI del 2026-12-04).
-- La fecha de retiro no se encontró en una fuente primaria (no verificado). Fuentes secundarias hablan de aviso el 2024-10-31, retiro desde el 2025-05-01 y respuesta 410. J1 llama a la vieja y anota el código.
+- La fecha de retiro no se encontró en una fuente primaria (no verificado). Fuentes secundarias hablan de aviso el 2024-10-31, retiro desde el 2025-05-01 y respuesta 410. Verificado con sondeo el 2026-12-04 (J1): la vieja responde **410** con `errorMessages` en los dos tipos de proyecto. Ya no existe.
 - Diferencias que importan: la nueva no trae `total`, pagina con token y por defecto devuelve solo `id`.
 - `reconcileIssues` da lectura después de escritura. La V1 no escribe, así que no se usa.
 
@@ -223,11 +224,12 @@ Plantillas de ruta de la política de `transport` (pendiente 1). Todas las rutas
 
 - El tipo se lee en `/project/search`: `style` `classic` es company-managed y `next-gen` es team-managed (OpenAPI, 2026-12-04). La interfaz de Jira hoy dice "space" en vez de "project"; la API sigue diciendo `project`.
 - Epic: en los dos tipos, el ticket apunta a su epic con `parent`. "As of February 2024, Epic link function has been retired in favor of Parent" (campos de JQL, 2026-12-04). La introducción de Jira Software todavía describe "Epic link" como campo; está desactualizada.
-- Que `fields.parent` venga igual en los dos tipos para un ticket bajo un epic no está verificado; se confirma en J1.
-- `parent` también apunta al padre de un subtask. Para distinguir: el nivel del tipo. En un proyecto next-gen el epic es nivel 1, los tickets normales 0 y los subtasks -1 (OpenAPI, `/project/{projectId}/hierarchy`, 2026-12-04). En company-managed, igual (no verificado; J1 mira `issuetype.hierarchyLevel`).
-- Sprint: es un campo custom, "The Sprint custom field contains a list of sprints for a given issue" (introducción de Jira Software, 2026-12-04). Su id cambia por sitio, así que se busca en `/field` por `schema.custom`. Que el valor sea `com.pyxis.greenhopper.jira:gh-sprint` y que los dos tipos usen el mismo campo no está verificado; se confirma en J1.
-- Epics por Agile: varias operaciones de epic dicen "If you are querying a next-gen project, do not use this operation" o "does not work for epics in next-gen projects". `/board/{boardId}/epic` no trae esa nota. Que devuelva los epics de un board team-managed no está verificado; se confirma en J1. Si no sirve, el plan B es la búsqueda JQL de los epics del proyecto (misma plantilla `/search/jql`, sin rutas nuevas).
-- Sprints por Agile en un board team-managed: no hay nota en contra (no verificado; J1).
+- Verificado con sondeo el 2026-12-04 (J1): `fields.parent` llega igual en los dos tipos, con `id`, `key` y los `fields` del padre.
+- `parent` también apunta al padre de un subtask. Para distinguir: el nivel del tipo. En un proyecto next-gen el epic es nivel 1, los tickets normales 0 y los subtasks -1 (OpenAPI, `/project/{projectId}/hierarchy`, 2026-12-04). En company-managed, igual. Verificado con sondeo el 2026-12-04 (J1): subtasks -1, tickets 0 y epics 1 en los dos tipos; el subtask trae además `issuetype.subtask = true`.
+- Sprint: es un campo custom, "The Sprint custom field contains a list of sprints for a given issue" (introducción de Jira Software, 2026-12-04). Su id cambia por sitio, así que se busca en `/field` por `schema.custom`. Verificado con sondeo el 2026-12-04 (J1): el campo se encontró por `com.pyxis.greenhopper.jira:gh-sprint`, es el mismo en los dos tipos y su valor es un arreglo de sprints con `id`, `name`, `state`, `boardId`, `startDate`, `endDate` y `goal`.
+- Epics por Agile: varias operaciones de epic dicen "If you are querying a next-gen project, do not use this operation" o "does not work for epics in next-gen projects". `/board/{boardId}/epic` no trae esa nota. Verificado con sondeo el 2026-12-04 (J1): devuelve los epics también en el board team-managed. Si un día no sirve, el plan B es la búsqueda JQL de los epics del proyecto (misma plantilla `/search/jql`, sin rutas nuevas).
+- Sprints por Agile en un board team-managed: Verificado con sondeo el 2026-12-04 (J1), sirven.
+- El board de un proyecto team-managed es `type = simple`, no `scrum` (J1). Por eso `/board` se pide sin filtrar por `type`.
 
 ### Categorías de estado (pendiente 4)
 
@@ -236,7 +238,7 @@ Lo confirmado por documentación:
 - Todo estado, también uno creado por el admin, pertenece a una de tres categorías: To do, In progress y Done, en gris, azul y verde ("All statuses, even custom statuses you create yourself, must belong to one of three status categories", estados de flujo, 2026-12-04).
 - Las claves en la API: la documentación de Jira Server 6.1 lista `undefined` (id 1), `new` (2), `done` (3) e `indeterminate` (4) (2026-12-04). La referencia de Jira expressions de Cloud da los mismos cuatro valores, `'new', 'indeterminate', 'done', 'undefined'`, pero para el tipo de solicitudes de servicio (2026-12-04).
 - El ejemplo de la OpenAPI de `/statuscategory` trae claves `in-flight` y `completed` (2026-12-04). Parece un ejemplo inventado, no una lista.
-- Que Cloud devuelva exactamente esas cuatro claves no está verificado; se confirma en J1 con `/statuscategory` (el valor de `key` entra en la lista fija del sondeo).
+- Verificado con sondeo el 2026-12-04 (J1): `/statuscategory` devuelve exactamente `new`, `indeterminate`, `done` y `undefined`.
 
 Mapeo propuesto al modelo neutral (0012):
 
@@ -254,7 +256,7 @@ El nombre del estado (`status.name`) se guarda siempre para mostrarlo.
 
 - Lo que separa "hecho" de "no se hará" es la resolución. Las de fábrica son "Done", "Won't do" y "Duplicate", más "Cannot reproduce"; el admin puede cambiarlas (estados, prioridades y resoluciones, 2026-12-04).
 - El nombre de la resolución es texto de cada sitio. No sirve como enum.
-- La resolución no existe en los proyectos de servicio team-managed (campos de JQL, 2026-12-04). En proyectos de software team-managed no está verificado; J1 mira si llega `fields.resolution`.
+- La resolución no existe en los proyectos de servicio team-managed (campos de JQL, 2026-12-04). Verificado con sondeo el 2026-12-04 (J1): en el proyecto de software team-managed, el ticket en Done trae resolución. En el company-managed, ningún ticket la trae, ni el que está en Done. Confirma que "hecho" sale de la categoría y no de la resolución.
 - Decidido por el dueño el 2026-12-04: la categoría `done` es "hecho" por defecto. La config de cada proyecto Jira puede listar nombres de resolución que cuentan como "descartado" (#13); vacía por defecto. Para el % da igual, porque los dos cuentan como cerrados (0012).
 
 ## 8. Capacidad no disponible
@@ -284,7 +286,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 
 | Corrida | Estado | Qué confirma | Resultado |
 |---|---|---|---|
-| J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | |
+| J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | 2026-12-04: ver "Resultado de J1" |
 | J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | |
 | J3 | al usuario se le quita el acceso a cada proyecto | qué responde un proyecto sin permiso | |
 | J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | |
@@ -306,3 +308,16 @@ Hallazgos para el pendiente 15, que se escribe en la matriz:
 - Eso exige que un admin conecte GitHub al sitio y que el proyecto tenga activa la función de desarrollo (misma página, 2026-12-04).
 - No se encontró una operación pública de lectura del panel de desarrollo. La API de "development information" de Jira Software es para que las herramientas escriban en Jira. Lo que circula en foros (`/rest/dev-status/…`) no está en las OpenAPI del 2026-12-04 (no verificado como API soportada; no se sondea, porque no entra a la política).
 - Consecuencia probable: el vínculo se arma del lado de GitHub, buscando una clave de Jira en el título y la rama del PR, sin llamar a Jira. Funciona aunque el sitio no tenga GitHub conectado. La forma exacta de una clave de proyecto (letras, dígitos, largo) no está verificada; se busca en la documentación al escribir la matriz.
+
+### Resultado de J1 (2026-12-04)
+
+Estado: sitio Free; segunda cuenta sin admin del sitio; token con los seis scopes mínimos; un proyecto Scrum company-managed y uno team-managed, cada uno con sprint activo, epic, versión, tickets y un subtask.
+
+- 200 en las doce plantillas, en los dos proyectos. Sirven la plataforma (`/rest/api/3`) y Agile (`/rest/agile/1.0`) con el mismo token.
+- La vieja `/rest/api/3/search`: 410.
+- `/project/search`: `style = classic` y `simplified = false` en company-managed; `simplified = true` en team-managed.
+- Boards: `type = scrum` en company-managed y `type = simple` en team-managed. La primera corrida filtraba `type=scrum` y no vio el de team-managed; se arregló el script (`c1f5383`) y se repitió.
+- Agile pagina de a 50 aunque se pidan 100.
+- Sin `ETag`. Cabeceras de límite: `X-RateLimit-Limit: 350` y `X-RateLimit-Remaining`.
+- Hallazgo para #13: en company-managed, la resolución puede venir vacía en un ticket terminado.
+- Formulario del token: vencimiento mínimo, si hay opción sin vencimiento y nombres de los scopes en el buscador (pendiente; lo cuenta el dueño).
