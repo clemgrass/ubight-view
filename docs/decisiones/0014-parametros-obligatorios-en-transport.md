@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-04
 decision-makers: dueño del repo
 ---
@@ -24,7 +24,7 @@ Si el crate `github` olvida el parámetro, el secreto entra a la memoria de la a
 
 ## Decisión
 
-Opción A. La recomendó la IA y el dueño la eligió el 2026-12-04 ("lo más completo y seguro"). Queda `proposed` hasta que el dueño la confirme.
+Opción A. La recomendó la IA y el dueño la eligió el 2026-12-04 ("lo más completo y seguro"). El dueño la confirmó el 2026-12-04, al revisar el PR del #12.
 
 - Una plantilla puede llevar parámetros obligatorios con valor fijo. En la V1, solo `GET /repos/{owner}/{repo}/secret-scanning/alerts` exige `hide_secret=true`.
 - Sin ese par exacto, `transport` rechaza la llamada antes de enviarla. Un valor distinto (`false`, vacío o repetido) también se rechaza.
