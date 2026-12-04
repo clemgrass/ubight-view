@@ -377,6 +377,58 @@ expect_out sondas_jira_sin_claves "" "PRB" -- jira_ok
 fresh
 expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- jira_ok
 
+# --- Calce de plantillas con la documentación ------------------------------
+
+# doc_templates DOC: los GET de la sección 7 ("- `GET …`"), sin host de API.
+# shellcheck disable=SC2016 # los backticks del sed son Markdown literal
+doc_templates() {
+  awk '/^## 7\./ { on = 1; next } /^## / { on = 0 } on' "$1" |
+    sed -nE 's/^- `GET ([^`]+)`.*/\1/p' | sort -u
+}
+
+# script_templates SCRIPT VAR PREFIX: los GET de SONDA_RULES que usan $VAR, con
+# $VAR cambiado por PREFIX y sin query; más los que van con URL completa.
+script_templates() {
+  {
+    sed -nE "s|^[[:space:]]*\"GET \\\$$2([^\"?]*)(\\?[^\"]*)?\"\$|$3\\1|p" "$1"
+    sed -nE 's/^[[:space:]]*"GET (https:[^"?]*)"$/\1/p' "$1"
+  } | sed 's|^https://api.github.com||' | sort -u
+}
+
+# calce SCRIPT DOC VAR PREFIX: falla si las dos listas no son iguales.
+calce() {
+  local diff_out
+  diff_out="$(diff <(script_templates "$1" "$3" "$4") <(doc_templates "$2"))" || {
+    echo "$diff_out" >&2
+    return 1
+  }
+}
+
+expect_code sondas_plantillas_calzan_con_docs_github 0 -- calce "$here/github.sh" "$root/docs/fuentes/github.md" api ""
+expect_code sondas_plantillas_calzan_con_docs_jira 0 -- calce "$here/jira.sh" "$root/docs/fuentes/jira.md" J "/ex/jira/{cloudId}"
+
+# El test muerde: una plantilla de más en una copia del script lo hace fallar.
+# shellcheck disable=SC2016 # $api es texto literal del script copiado
+sed 's|^  "GET $api/rate_limit"$|  "GET $api/rate_limit"\n  "GET $api/repos/{owner}/{repo}/contents/{path}"|' "$here/github.sh" >"$work/github-extra.sh"
+expect_code sondas_plantillas_calce_detecta_extra 1 -- calce "$work/github-extra.sh" "$root/docs/fuentes/github.md" api ""
+
+# --- Pausa para revocar (G5 y J5) ------------------------------------------
+
+gh_routes "$fx/access-token.json"
+gh_g5() { printf '\n' | SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" "$here/github.sh" G5 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto; }
+fresh
+expect_out sondas_github_g5_pide_revocar "Revoca la autorización" "" -- gh_g5
+expect_out sondas_github_g5_marca_revocada "-- después de revocar --" "" -- gh_g5
+gh_g1_sin_pausa() { printf '\n' | SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" "$here/github.sh" G1 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto; }
+expect_out sondas_github_g1_sin_pausa "" "Revoca" -- gh_g1_sin_pausa
+
+jira_routes "$fx/tenant-info.json"
+jira_j5() { printf 'tok_inventado_123\n\n' | FAKE_ROUTES="$work/routes-jira" "$here/jira.sh" J5 octo-prueba.atlassian.net ana@prueba.test PRB TMP; }
+fresh
+expect_out sondas_jira_j5_pide_revocar "Revoca el token" "" -- jira_j5
+expect_out sondas_jira_j5_marca_revocada "-- después de revocar --" "" -- jira_j5
+expect_out sondas_jira_j1_sin_pausa "" "Revoca" -- jira_ok
+
 if ((failures > 0)); then
   echo "$failures casos de sondas fallaron"
   exit 1

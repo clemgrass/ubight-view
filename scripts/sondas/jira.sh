@@ -84,6 +84,15 @@ rest() {
   sonda_call GET "$tpl$template [$label]" "$base$path" || true
 }
 
+# J5: una llamada con el token vivo, pausa para revocarlo y el resto con el
+# token ya revocado.
+if [[ "$corrida" == J5 ]]; then
+  rest "antes de revocar" "/rest/api/3/myself" "/rest/api/3/myself"
+  echo "Revoca el token en id.atlassian.com y presiona Enter." >&2
+  read -r _ || true
+  echo "-- después de revocar --"
+fi
+
 rest usuario "/rest/api/3/myself" "/rest/api/3/myself"
 rest usuario "/rest/api/3/project/search" "/rest/api/3/project/search?maxResults=100"
 rest usuario "/rest/api/3/statuscategory" "/rest/api/3/statuscategory"

@@ -93,6 +93,15 @@ token=""
 
 echo "== Corrida $corrida =="
 
+# G5: una llamada con el token vivo, pausa para revocarlo y el resto con el
+# token ya revocado. Sin esto, el login nuevo de cada corrida daría otro token.
+if [[ "$corrida" == G5 ]]; then
+  sonda_call GET "/rate_limit [antes de revocar]" "$api/rate_limit" || true
+  echo "Revoca la autorización de la app (Settings → Applications → Authorized GitHub Apps) y presiona Enter." >&2
+  read -r _ || true
+  echo "-- después de revocar --"
+fi
+
 graphql() {
   local label="$1" slug="$2" file="$3"
   local vars
