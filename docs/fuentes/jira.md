@@ -274,7 +274,7 @@ Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
 | Proyecto sin permiso, en `/versions` | 404 "project is not found or the user does not have permission" | J3 |
 | Board sin permiso, en sprint, epic o version | 404 "board does not exist or the user does not have permission"; en epic y version, además, "no epics will be returned at all" | J3 |
 | Ningún proyecto, en `/project/search` | 404 "if no projects matching the search criteria are found" | J3 |
-| Proyecto en la papelera | `/project/search` tiene un filtro `status` `deleted` ("EXPERIMENTAL"); qué responden las demás, no documentado | J4 |
+| Proyecto en la papelera | `/project/search` tiene un filtro `status` `deleted` ("EXPERIMENTAL"); qué responden las demás, no documentado | verificado en J4: `/search/jql` **200 con `issues = []`**; `/versions` 404; `/board?projectKeyOrId=` 400; `/project/search` deja de listarlo |
 | Board de un proyecto borrado | no documentado | J4 |
 
 Lo que la documentación no dice:
@@ -291,7 +291,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 | J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | 2026-12-04: ver "Resultado de J1" |
 | J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | 2026-12-04: ver "Resultado de J2" |
 | J3 | a la segunda cuenta se le quita el acceso a Jira entero. Decidido por el dueño el 2026-12-04: en Free no se puede quitar el acceso a un solo proyecto ("Space permissions, roles, and work-level security aren't customizable in Jira Free", https://support.atlassian.com/jira-cloud-administration/docs/what-is-the-free-jira-cloud-plan/, 2026-12-04). El caso por proyecto queda en la sección 8 desde la documentación | qué responde una cuenta sin acceso a Jira | 2026-12-04: ver "Resultado de J3" |
-| J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | |
+| J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | 2026-12-04: ver "Resultado de J4" |
 | J5 | los dos tokens revocados | el token deja de servir: 401 | |
 
 Lo que J1 debe anotar además del caso feliz:
@@ -346,3 +346,19 @@ Estado: a la segunda cuenta se le quitó Jira con "Remove access" en admin.atlas
   - 403 en todo, incluido `/myself`: la cuenta no tiene Jira en ese sitio.
 - La app no debe intentar leer un JSON en el 403.
 - Sin acceso por proyecto (no se puede en Free): queda lo documentado en la sección 8 (no verificado).
+
+### Resultado de J4 (2026-12-04)
+
+Estado: la segunda cuenta recuperó Jira ("Grant access", rol de usuario) y los dos proyectos se mandaron a la papelera.
+
+- `/myself`, `/statuscategory` y `/field`: 200. El acceso volvió en menos de un minuto.
+- `/project/search`: 200, ya sin los dos proyectos.
+- `/search/jql` con `project = <clave>`: **200 con `issues = []`**, sin error. Un proyecto borrado se ve igual que uno vacío.
+- `/project/{clave}/versions`: 404 con `errorMessages`.
+- `/board?projectKeyOrId=<clave>`: 400 con `errorMessages`.
+- La vieja `/search`: 410, como siempre.
+- `/field` ya no trae el campo Sprint. Sin proyectos Scrum en el sitio, el campo no aparece. Por qué es (no verificado).
+- Para #13:
+  - la búsqueda sola no sirve para saber si un proyecto existe;
+  - el mod de tickets confirma el proyecto con `/project/search` o `/versions` antes de mostrar "0 tickets";
+  - la búsqueda del campo Sprint tiene que aceptar que no exista.
