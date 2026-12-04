@@ -80,11 +80,12 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 
 ### Transporte
 
-- Cada política permite una lista cerrada de métodos y prefijos de ruta de lectura. Ningún método queda abierto a todo un host, tampoco GET. La lista exacta de prefijos sale de #12. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
+- Cada política permite una lista cerrada de métodos y plantillas de ruta de lectura. Una plantilla tiene segmentos fijos y segmentos variables; un segmento variable no lleva `/` ni `..`. Ningún método queda abierto a todo un host, tampoco GET. La lista exacta sale de #12.
+- Antes de comparar, `transport` rechaza una ruta con `..`, `%2e`, `%2f` o `%5c`. El `cloudId` de Jira debe ser un UUID. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
 - `transport` expone una política por uso, con hosts, métodos y rutas fijos en su código. Ningún servicio declara sus propios hosts:
-  - `GithubApi`: GET a los prefijos de Actions, alertas de seguridad e instalaciones en `api.github.com`, y POST solo a `https://api.github.com/graphql`. En ese POST, `transport` rechaza un documento que contenga una operación `mutation` o `subscription`;
+  - `GithubApi`: GET a las plantillas de Actions, alertas de seguridad e instalaciones en `api.github.com` (por ejemplo `/repos/{owner}/{repo}/dependabot/alerts`), y POST solo a `https://api.github.com/graphql`. En ese POST, `transport` rechaza un documento que contenga una operación `mutation` o `subscription`;
   - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
-  - `JiraApi`: GET solo bajo `https://api.atlassian.com/ex/jira/{cloudId}/` del `cloudId` configurado, con los prefijos de la REST v3 y Agile 1.0. Nunca otros productos del mismo host, como `/ex/confluence/`;
+  - `JiraApi`: GET solo bajo `https://api.atlassian.com/ex/jira/{cloudId}/` del `cloudId` configurado, con las plantillas de la REST v3 y Agile 1.0. Nunca otros productos del mismo host, como `/ex/confluence/`;
   - `JiraTenant`: GET solo a `/_edge/tenant_info` del sitio (0013).
 - Un host que viene de la config (el sitio de Jira; en la V2, la instancia de Plane) lo valida `transport` al crear la política, con la regla de esa política. Después no cambia.
 - Sumar un servicio suma una política en `transport`. No toca los demás servicios.
@@ -132,6 +133,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - El evento que lleva el token pegado de `ui` a `app` no implementa `Debug` (doctest `compile_fail`) y no aparece en logs (test).
 - Tests de `transport`: un POST a `/graphql` con `mutation` o `subscription` se rechaza.
 - Tests de `transport`: una redirección a otro host no se sigue y no lleva la cabecera de credencial. `JiraTenant` rechaza un sitio que no termina en `.atlassian.net`.
+- Tests de `transport`: `GithubApi` rechaza un GET fuera de sus plantillas, como `/repos/{owner}/{repo}/contents/x`. `JiraApi` rechaza `/ex/confluence/…`, `/ex/jira/{cloudId}/../../confluence/…`, sus variantes codificadas y un `cloudId` que no es UUID.
 - Revisión: fuera de `app` y de los tests, nadie crea un `Sender`.
 - Un script de `mise run ci` falla si el valor de un `Secret` se lee fuera de `crates/auth` y `crates/transport`.
 - El modo demo no depende de la feature `fake` (test del build de release).

@@ -40,7 +40,7 @@ Hechos verificados el 2026-12-04:
 - **GitHub, GitHub App:**
   - Soporta device flow si se activa en los ajustes de la app. Generar el token con device flow no pide `client_secret`. Para refrescarlo, la página de refresh dice: "`client_secret` … Required unless the user access token was generated using the device flow".
   - El user access token dura 8 horas y el refresh token 6 meses. Cada refresh invalida el par anterior.
-  - El token solo tiene los permisos que tienen a la vez la app y el usuario, y solo ve los repos donde la app está instalada.
+  - El token solo tiene los permisos que tienen a la vez la app y el usuario. De los repos privados, solo ve aquellos donde la app está instalada. Los públicos sin la app se tratan en Consecuencias (no verificado).
   - En una cuenta personal la instala el usuario. En una org la instala el owner; un miembro puede pedirla.
   - Los permisos son de lectura o escritura, por repo u org. Un 403 trae `X-Accepted-GitHub-Permissions` con lo que faltó.
   - Los user access tokens sirven para REST y GraphQL.
@@ -98,6 +98,7 @@ GitHub 1 y Jira 1.
   - el sitio (`<sitio>.atlassian.net`) y el email, que no son secretos;
   - el `cloudId`, que pide una vez a `/_edge/tenant_info`;
   - la fecha de vencimiento del token, que escribe el usuario.
+- La V1 admite varios sitios de Jira. Cada uno tiene en la config su sitio, email, `cloudId` y vencimiento, y `app` crea su propio `JiraApi` y `JiraTenant`.
 - El token vive solo en el llavero, en una entrada por sitio. Su tipo es `JiraToken<Read>`, que envuelve un `transport::Secret`. `transport` arma la cabecera Basic; `jira` nunca ve el token como texto.
 - `transport` deja a Jira dos hosts, siempre con GET:
   - `api.atlassian.com`, con Basic, para todas las llamadas (`/ex/jira/{cloudId}/…`);

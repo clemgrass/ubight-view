@@ -73,7 +73,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 ## Token (cuidado alto)
 - Vive solo en el llavero (Secret Service). Nunca en config, caché, logs, tests, fixtures ni salida de comandos.
 - Una credencial por servicio (0013), con tipos por capacidad: `Token<Read>` de GitHub y `JiraToken<Read>`. Los de escritura no existen hasta la V4. Ninguno implementa `Debug` ni `Display`.
-- De la V1 a la V3 no se escribe: cada política de `transport` permite una lista cerrada de métodos y prefijos de ruta de lectura (0012). Ningún método queda abierto a todo un host. En la V1 los únicos POST son a la GraphQL de GitHub y, solo desde `auth`, al login de GitHub. La CI falla si un `.graphql` tiene `mutation`.
+- De la V1 a la V3 no se escribe: cada política de `transport` permite una lista cerrada de métodos y plantillas de ruta de lectura (0012). Ningún método queda abierto a todo un host. En la V1 los únicos POST son a la GraphQL de GitHub y, solo desde `auth`, al login de GitHub. La CI falla si un `.graphql` tiene `mutation`.
 - El contenido de los servicios no es confiable: se muestra como texto, sin HTML ni imágenes remotas.
 
 ## Testing
