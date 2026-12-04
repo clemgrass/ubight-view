@@ -98,15 +98,17 @@ Lista 1, Alerta 1, Datos 1 y Diagnóstico 1.
    El asistente lista los scopes que el token necesita (`jira.md` §2).
 2. Pedir el `cloudId` a `/_edge/tenant_info` y probar el token con `/myself`:
    - 200: sigue;
-   - 401: "El token no sirve. Revisa que esté bien copiado y que no esté vencido.";
+   - 401: "El token no sirve. Revisa que esté bien copiado, que no esté vencido y que tenga el scope `read:jira-user`." `/myself` pide ese scope (`jira.md` §2), así que su falta también da 401;
    - 403: "Tu cuenta no tiene Jira en este sitio."
+
+   Sin un 200 en `/myself`, el asistente no guarda nada.
 3. Listar los proyectos con `/project/search`. El usuario marca los que quiere.
 4. Por proyecto, elegir:
    - la agrupación que llena la barra (0013);
    - los nombres de resolución que cuentan como "descartado", vacía por defecto (decidido en #12).
 5. Guardar el token en el llavero antes de escribir la config. La config guarda solo sitio, email, `cloudId`, vencimiento y proyectos.
 
-Renovar el token es repetir el paso 1 en el mismo sitio. Los proyectos elegidos no se pierden.
+Renovar el token repite los pasos 1, 2 y 5 en el mismo sitio. El token nuevo reemplaza al viejo en el llavero solo si `/myself` responde 200; si no, queda el viejo. Los proyectos elegidos no se pierden.
 
 ### Pantalla de salud
 
@@ -126,16 +128,20 @@ Los textos son cortos y en español. El texto del servicio no se muestra tal cua
 Sigue la tabla de `matriz.md` §4. Lo que agrega:
 
 - **Jira, 401 en una operación:** la app pide `/myself`.
-  - 401: credencial muerta.
+  - 401: credencial muerta. Vale porque el asistente solo guarda un token con `/myself` en 200, y los scopes de un token no cambian después de crearlo (`jira.md` §2).
   - 200: falta el scope de esa operación. La app lo nombra con la tabla de `jira.md` §2.
 - **Jira, 403 también en `/myself`:** sin acceso al sitio.
 - **Jira, búsqueda vacía:** antes de mostrar "0 tickets", la app confirma el proyecto con `/project/{key}/versions`. Un 404 es "ya no existe o perdiste acceso".
 - **GitHub, 404 o `NOT_FOUND` en un repo:** se cruza con las instalaciones.
-  - El dueño del repo no tiene instalación: "instala la app en <cuenta>".
-  - La tiene y el repo no está en su lista: "ya no existe o perdiste acceso".
-  - Un repo público agregado sin la app que da 404: "ya no existe o perdiste acceso".
-- **GitHub, 401:** se intenta un refresh. Si falla con `bad_refresh_token` (0002), la credencial está muerta.
-- **GitHub, falta un permiso:** REST 403 con `X-Accepted-GitHub-Permissions`, o GraphQL con `FORBIDDEN`. La app nombra el permiso.
+  - El dueño del repo no tiene instalación: "No se encuentra. Si es privado, instala la app en <cuenta>; si no, ya no existe." La config no guarda si el repo se agregó desde una instalación o a mano, así que un solo mensaje cubre los dos casos.
+  - La tiene con `repository_selection: selected` y el repo no está en su lista: "agrega el repo a la app en <cuenta>, o ya no existe".
+  - La tiene con `repository_selection: all` y el repo no está en su lista: "ya no existe o perdiste acceso".
+- **GitHub, 401:** se intenta un refresh. Si GitHub lo rechaza, la credencial está muerta. 0002 nombra `bad_refresh_token`, pero F13 no lo documenta (no verificado; se confirma en el smoke de `auth`). Por eso cuenta cualquier rechazo del refresh, no solo ese código. Un error de red no cuenta.
+- **GitHub, 403:** se revisa en este orden:
+  1. `x-ratelimit-remaining: 0` o `retry-after`: cuota agotada. Un límite secundario sin `retry-after` pausa al menos un minuto, con espera exponencial (`github.md` §4).
+  2. `X-GitHub-SSO`: "abre tu sesión de SSO en la org". La cabecera trae el enlace (`github.md` §2).
+  3. `X-Accepted-GitHub-Permissions`: falta un permiso, o la función está desactivada (ver Dependabot abajo). La app nombra el permiso.
+- **GitHub, GraphQL con `FORBIDDEN`:** falta un permiso. La app lo nombra.
 - **GitHub, Dependabot desactivado:** da el mismo 403 que la falta de permiso. Solo los separa el `message` (no verificado; `github.md` §8). Desactivado es "no disponible", no una alerta.
 
 `domain` define el resultado neutral de esta tabla, sin IO. Cada crate de servicio traduce sus respuestas a ese resultado.
@@ -146,20 +152,24 @@ Sigue la tabla de `matriz.md` §4. Lo que agrega:
 |---|---|---|---|
 | Credencial por vencer | Jira con fecha, 14 días antes | ámbar; rojo a 1 día | se renueva el token y su fecha |
 | Credencial vencida | Jira con fecha, desde el día de vencimiento | rojo | se renueva el token |
+| Fecha pasada, token vivo | Jira, la fecha escrita pasó y `/myself` responde 200 | ámbar | el usuario corrige la fecha |
 | Credencial muerta | según "Diagnóstico" | rojo | se vuelve a conectar |
 | Sin acceso al sitio | Jira, 403 también en `/myself` | rojo | `/myself` responde 200 |
 | Falta un permiso | según "Diagnóstico" | ámbar | la operación responde bien |
-| Repo o proyecto no disponible | "instala la app" o "ya no existe" | ámbar | responde bien o el usuario lo quita |
-| Servicio caído | 3 refrescos seguidos de ese servicio fallan por red, timeout o 5xx | ámbar | un refresco funciona |
+| Repo o proyecto no disponible | "instala la app", "agrega el repo a la app", "abre tu sesión de SSO" o "ya no existe" | ámbar | responde bien o el usuario lo quita |
+| Servicio caído | 3 refrescos seguidos de esa credencial fallan por red, timeout o 5xx | ámbar | un refresco funciona |
 | Cuota agotada | GitHub con `x-ratelimit-remaining: 0` o límite secundario; Jira con 429 | ámbar | llega la hora de reset |
 
+- La unidad de "servicio caído" y de la pausa es la credencial: la cuenta de GitHub y cada sitio de Jira. En GitHub la cuota además va por balde, según `x-ratelimit-resource`: si se agota `graphql`, las llamadas REST de `core` siguen, y al revés.
+- Una causa, una alerta. Si el diagnóstico dice "credencial muerta", no se muestran a la vez "vencida", "por vencer" ni "falta un permiso" de esa credencial. Si la fecha escrita ya pasó, el texto dice "El token de Jira venció".
+- Con la credencial muerta, la app deja de llamar con ella, también a `/myself` y al refresh, hasta que el usuario vuelve a conectar. GitHub responde 403 a todo tras varios intentos fallidos (`github.md` §3) y Jira nombra un CAPTCHA (`jira.md` §2).
 - El contador del ícono cuenta las alertas activas. Sin alertas, el ícono sigue ahí, sin número, para llegar a la pantalla de salud.
 - El color del ícono es el de la alerta más grave.
 - Los umbrales de 14, 7 y 1 día marcan la alerta como nueva. Una alerta nueva pone un punto en el ícono hasta que se abre la pantalla de salud. El texto dice cuántos días quedan (propuesta de la IA).
 - Una alerta se va sola cuando su causa se resuelve. No se pospone.
 - "Sin vencimiento" nunca avisa.
 - GitHub no tiene alerta de "por vencer". Su refresh token se renueva en cada refresh, cada 8 horas de uso. Solo vence si la app no se abre en 6 meses, y en ese caso no hay quién vea la alerta. Al abrir, aparece como "credencial muerta". La fecha se ve igual en la pantalla de salud.
-- Con la cuota agotada, la app no llama a ese servicio hasta la hora de reset y retoma sola. Los demás servicios siguen.
+- Con la cuota agotada, la app no llama con esa credencial (en GitHub, a ese balde) hasta la hora de reset y retoma sola. Las demás credenciales siguen.
 - Un 401 o un 403 no cuentan como "servicio caído".
 - Lo que no está activo en un repo (code scanning sin licencia, secret scanning apagado) no es alerta: la pestaña dice "no disponible" (0012).
 - Ninguna alerta sale de la ventana: ni notificación del escritorio ni sonido.
@@ -167,10 +177,13 @@ Sigue la tabla de `matriz.md` §4. Lo que agrega:
 ### Dónde vive cada dato
 
 - **Config** (`$XDG_CONFIG_HOME`, 0006): lo que el usuario elige una vez. Son los repos y proyectos agregados y, por sitio de Jira, el sitio, el email, el `cloudId` y el vencimiento. Por proyecto de Jira, la agrupación de la barra y las resoluciones "descartado".
-- **Estado** (`$XDG_STATE_HOME`, con los permisos de 0006): lo que cambia solo. Por credencial, guarda el último uso exitoso, el vencimiento del refresh token de GitHub, los refrescos fallidos seguidos y la hora hasta la que está pausada por cuota. Por alerta, guarda el último umbral visto.
-  - Si el estado se pierde o es de otra versión, se descarta como la caché. Las fechas vuelven en el próximo refresco exitoso.
+- **Estado** (`$XDG_STATE_HOME`, con los permisos de 0006): lo que cambia solo. Guarda:
+  - por credencial: el último uso exitoso, el vencimiento del refresh token de GitHub, los refrescos fallidos seguidos, la hora hasta la que está pausada por cuota (por balde en GitHub) y el último diagnóstico;
+  - por repo o proyecto agregado y por mod: el último diagnóstico;
+  - por alerta de vencimiento: el último umbral visto.
+  - Si el estado se pierde o es de otra versión, se descarta como la caché. Los datos vuelven en el próximo refresco.
 - **Llavero:** la credencial y nada más (0013).
-- Las alertas no se guardan: `app` las calcula desde el estado, con el reloj inyectado.
+- Las alertas no se guardan como tales: `app` las calcula desde el estado, con el reloj inyectado. Así, al reabrir la app, las alertas del último refresco se ven antes del primer refresco nuevo.
 
 ### Crates
 
@@ -192,18 +205,28 @@ Sigue la tabla de `matriz.md` §4. Lo que agrega:
 - Mala: el ícono se puede pasar por alto. Lo mitigan el rojo y el punto de alerta nueva.
 - Mala: la app no puede avisar de orgs sin la GitHub App, porque no las puede listar. Solo avisa en repos ya agregados.
 - Mala: un 401 de Jira cuesta una llamada más (`/myself`), y una búsqueda vacía cuesta otra (`/versions`).
+- Mala: con la credencial muerta, la app no reintenta sola. Si el 401 fue un error pasajero del servicio, hay que volver a conectar igual.
+- Mala: un repo sin instalación que da 404 recibe un mensaje doble ("si es privado, instala la app; si no, ya no existe"). La config no guarda de dónde vino el repo.
 
 ### Confirmación
 
 - Tests de `app` con el reloj inyectado:
   - por vencer: nada a 15 días; ámbar y nueva a 14; sin marca nueva a 8; nueva a 7; roja y nueva a 1; "vencida" desde el día 0;
   - "sin vencimiento" nunca avisa;
-  - servicio caído: 2 fallos no alertan, 3 sí; un éxito la quita; un 401 no cuenta;
-  - cuota: con reset en T, ningún pedido a ese servicio antes de T, y el otro servicio sigue pidiendo.
+  - fecha pasada con `/myself` en 200: "fecha pasada, token vivo", no "vencida";
+  - credencial muerta con la fecha pasada: una sola alerta, roja;
+  - servicio caído: 2 fallos no alertan, 3 sí; un éxito la quita; un 401 no cuenta; el sitio A caído no alerta por el sitio B;
+  - cuota: con reset en T, ningún pedido con esa credencial antes de T; otro sitio de Jira sigue pidiendo; en GitHub, `graphql` agotado no frena `core`;
+  - límite secundario de GitHub sin `retry-after`: pausa de al menos un minuto, y más larga si se repite;
+  - el estado guardado de una credencial muerta muestra su alerta al abrir, antes de cualquier refresco.
 - Tests de `app` con `transport` fake:
   - Jira: 401 y `/myself` 401 dan credencial muerta. 401 y `/myself` 200 dan "falta el scope" con su nombre. 403 en `/myself` da sin acceso al sitio;
+  - Jira, asistente: `/myself` en 401 nombra `read:jira-user` y no guarda nada. Al renovar, un token con `/myself` en 401 no reemplaza al viejo en el llavero;
+  - credencial muerta: después del diagnóstico, el fake no recibe más pedidos con ella, ni `/myself` ni refresh;
   - Jira: búsqueda vacía con `/versions` 404 da "ya no existe"; con `/versions` 200, "0 tickets";
-  - GitHub: 404 con la cuenta sin instalación da "instala la app"; con instalación y el repo fuera de la lista, "ya no existe";
+  - GitHub: 404 con la cuenta sin instalación da "si es privado, instala la app; si no, ya no existe". Con instalación `selected` y el repo fuera de la lista, "agrega el repo a la app". Con instalación `all` y el repo fuera, "ya no existe";
+  - GitHub, 403: con `x-ratelimit-remaining: 0` es cuota aunque traiga `X-Accepted-GitHub-Permissions`; con `X-GitHub-SSO` es SSO; solo con `X-Accepted-GitHub-Permissions` es permiso;
+  - GitHub: cualquier rechazo del refresh da credencial muerta; un error de red no;
   - solo lo agregado: con una instalación de 5 repos y 2 agregados, el fake registra pedidos de datos solo de esos 2.
 - Tests de `store`:
   - un refresco no cambia la config, byte a byte. El estado sí cambia;
