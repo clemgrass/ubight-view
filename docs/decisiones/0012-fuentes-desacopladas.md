@@ -10,7 +10,7 @@ Reemplaza:
 
 - de 0003, el Contexto (notificaciones y "menos de 200 puntos por hora"), la opción "Notificaciones: REST", "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
 - de 0004, el Contexto "el token se toca solo en `auth` y `github`" (ahora: el valor se lee solo en `auth` y `transport`, y las credenciales pasan por `app`, `github` y `jira` como tipos opacos), la lista de crates, las dependencias permitidas y la regla de ureq;
-- de 0007, la regla por ruta, que pasa a cubrir también `crates/jira/**` y `crates/transport/**`;
+- de 0007, la regla por ruta, que pasa a cubrir los crates de "Cambios en los controles de la IA";
 - de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira);
 - de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio.
 
@@ -79,7 +79,8 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 
 ### Transporte
 
-- `transport` expone una política por uso, con hosts y métodos fijos en su código. Ningún servicio declara sus propios hosts:
+- Cada política permite una lista cerrada de métodos y rutas de lectura. Por defecto es solo GET. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
+- `transport` expone una política por uso, con hosts, métodos y rutas fijos en su código. Ningún servicio declara sus propios hosts:
   - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`;
   - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
   - `JiraApi` y `JiraTenant`: solo GET, con los hosts de 0013.
@@ -90,6 +91,7 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 - `--demo` (0008) carga una caché sintética directo en `app`, sin pasar por `github` ni `jira`. Así el release no lleva `FakeSender`.
 - En el código de producción, solo `app` tiene un `Sender` real. Cada crate recibe solo su política: `auth` recibe `GithubLogin`, `github` recibe `GithubApi` y `jira` recibe las de Jira. Las firmas de los constructores lo fijan.
 - `Secret` guarda el valor de una credencial, sin `Debug` ni `Display`. Los tipos de `auth` (0013) lo envuelven. Su valor lo leen solo dos crates: `transport`, para la cabecera y el cuerpo del refresh de GitHub, y `auth`, para guardarlo en el llavero. `app`, `github` y `jira` solo lo mueven, sin leerlo.
+- Un token pegado a mano (Jira) entra como texto en `ui`. `ui` lo entrega a `app` en el mismo evento y borra el campo, que nunca se persiste ni se loguea. `app` lo pasa de inmediato a `auth`, que lo convierte en `Secret` y lo guarda en el llavero.
 - El crate se llama `transport` y no `http`, porque ureq ya depende de un crate `http` de crates.io y la regla de `deny.toml` los confundiría.
 - GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions, alertas de seguridad y las instalaciones de la GitHub App (`GET /user/installations`, 0013).
 - La estimación de cuota de 0003 se rehace en #12, sumando las llamadas REST por repo.
@@ -107,7 +109,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
   - `jira` solo en `app`;
   - `domain` suma a `jira`.
 - Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
-- Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**`, `crates/transport/**` y `crates/app/**`. Todos tocan credenciales: `app` las mueve del llavero a cada servicio.
+- Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**`, `crates/transport/**`, `crates/app/**` y `crates/ui/**`. Todos tocan credenciales: `app` las mueve del llavero a cada servicio, y `ui` recibe el token de Jira pegado.
 - La descripción del repo en GitHub pasa al texto nuevo de 0010.
 - En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales".
 

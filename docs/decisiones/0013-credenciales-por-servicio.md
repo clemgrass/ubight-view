@@ -114,7 +114,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - Buena: en GitHub el servidor limita la lectura. En Jira también, si hace cumplir los scopes con Basic (no verificado). En los dos, `transport` vuelve a limitarla.
 - Buena: el token de Jira vence solo; un token olvidado no queda vivo para siempre.
 - Mala: la GitHub App hay que instalarla en cada cuenta y org. En una org depende del owner.
-- Mala: los repos privados de una cuenta u org sin la app no se ven, aunque el usuario tenga acceso. Un PR que espera tu revisión ahí no aparece en "Te necesita". Los repos públicos sin la app probablemente sí se leen (no verificado; se confirma en #12). La app avisa qué orgs no tienen la app instalada (#13).
+- Mala: los repos privados de una cuenta u org sin la app no se ven, aunque el usuario tenga acceso. Un PR que espera tu revisión ahí no aparece en "Te necesita". Los repos públicos sin la app probablemente sí se leen (no verificado; se confirma en #12). Avisar qué orgs no tienen la app instalada necesitaría listar las orgs del usuario (`GET /user/orgs`), y eso podría pedir un permiso de org (no verificado; se confirma en #12). Un permiso nuevo pide una decisión nueva.
 - Mala: hay que registrar una GitHub App nueva y cambiar el `client_id`. La OAuth App de 0002 queda sin uso.
 - Mala: el token de Jira se pega a mano y se renueva al menos una vez al año.
 - Mala: el flujo de Jira va contra lo que Atlassian recomienda para apps distribuidas. Si un día lo bloquean, toca Jira 3.
@@ -129,7 +129,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - El smoke manual:
   - con la GitHub App, lee issues, milestones, PRs, Actions y alertas de un repo de prueba;
   - con un token de Jira de solo lectura, lee issues, sprints, epics y versiones.
-- Cuando #4 cree `.claude/rules/token.md`, cubre también `crates/jira/**` y `crates/transport/**` (cambio del dueño, ver 0012).
+- Cuando #4 cree `.claude/rules/token.md`, cubre los crates que lista 0012 (cambio del dueño).
 
 ## Pros y contras de las opciones
 
