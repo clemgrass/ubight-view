@@ -8,10 +8,11 @@ decision-makers: dueño del repo
 
 Reemplaza:
 
-- de 0003, "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
+- de 0003, el Contexto (notificaciones y "menos de 200 puntos por hora"), la opción "Notificaciones: REST", "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
 - de 0004, el Contexto "el token se toca solo en `auth` y `github`", la lista de crates, las dependencias permitidas y la regla de ureq;
 - de 0007, la regla por ruta, que pasa a cubrir también `crates/jira/**` y `crates/transport/**`;
-- de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira).
+- de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira);
+- de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio.
 
 El resto de esas decisiones sigue igual. Las credenciales de cada servicio están en 0013.
 
@@ -67,7 +68,7 @@ Opción A.
 | Crate | Qué hace |
 |---|---|
 | `domain` | modelo neutral, traits por capacidad y reglas puras. Sin IO. |
-| `transport` | el único con ureq. Impone qué método y qué ruta puede usar cada servicio. |
+| `transport` | el único con ureq. Define las políticas fijas de cada servicio y el tipo opaco `Secret`. |
 | `auth` | llavero, login de GitHub (device flow y refresh) y tipos de credencial. |
 | `github`, `jira` | consultas y parseo de cada servicio. Implementan los traits de `domain`. |
 | `store` | config, caché y estado en disco. |
@@ -78,18 +79,21 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 
 ### Transporte
 
-- `transport` solo permite GET. Hay dos excepciones con POST:
-  - `https://api.github.com/graphql`, para `github`;
-  - `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`, solo para `auth` (login y refresh).
-- Cada servicio declara sus hosts. `transport` rechaza un host que no esté en la lista de ese servicio.
+- `transport` expone una política por uso, con hosts y métodos fijos en su código. Ningún servicio declara sus propios hosts:
+  - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`;
+  - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
+  - `JiraApi` y `JiraTenant`: solo GET, con los hosts de 0013.
+- El cliente con ureq (`Transport`) lo crea `app` y no sale de `app`. Cada crate recibe solo su política: `auth` recibe `GithubLogin`, `github` recibe `GithubApi` y `jira` recibe las de Jira. Las firmas de los constructores lo fijan.
+- `Secret` guarda el valor de una credencial, sin `Debug` ni `Display`. Los tipos de `auth` (0013) lo envuelven. Solo `transport` lo lee, para armar la cabecera.
 - El crate se llama `transport` y no `http`, porque ureq ya depende de un crate `http` de crates.io y la regla de `deny.toml` los confundiría.
-- GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions y alertas de seguridad.
+- GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions, alertas de seguridad y `GET /user/installations`.
+- La estimación de cuota de 0003 se rehace en #12, sumando las llamadas REST por repo.
 - Jira: REST v3 y Agile 1.0, solo GET.
 - `/notifications` sale del roadmap. Las notificaciones no se piden a ningún servicio.
 
 ### Cambios en los controles de la IA
 
-Los hace el dueño, porque la IA no edita sus propios controles (0007):
+Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.toml` cambia en el mismo PR que crea `transport` y `jira`: antes, `scripts/check-wrappers.sh` falla porque esos crates no están en `Cargo.lock`.
 
 - `deny.toml`:
   - `ureq` solo en `transport`;
@@ -98,7 +102,8 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007):
   - `jira` solo en `app`;
   - `domain` suma a `jira`.
 - Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
-- `.claude/rules/token.md` también cubre `crates/jira/**` y `crates/transport/**`.
+- Cuando #4 cree `.claude/rules/token.md`, cubre `crates/auth/**`, `crates/github/**`, `crates/jira/**` y `crates/transport/**`.
+- La descripción del repo en GitHub pasa al texto nuevo de 0010.
 - En `mise.toml`, la descripción de `smoke` dice "contra GitHub y Jira reales".
 
 ### Consecuencias
@@ -113,7 +118,9 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007):
 ### Confirmación
 
 - `cargo deny check` hace cumplir las dependencias de arriba.
-- Tests de `transport`: rechaza métodos distintos de GET, POST fuera de las dos excepciones, los POST de login pedidos por otro crate que no sea `auth`, y hosts que no son del servicio.
+- Tests de `transport`: cada política rechaza los métodos y hosts que no son suyos. `GithubApi` no hace POST fuera de `/graphql` y `GithubLogin` no llega a `api.github.com`.
+- Un doctest `compile_fail` prueba que `Secret` no implementa `Debug`.
+- Revisión: ningún constructor fuera de `app` recibe `Transport`.
 - Tests de `app`: con un mod apagado, el fake del transporte registra cero llamadas de ese mod.
 - Tests de contrato por capacidad, iguales para todo servicio, con fixtures sintéticos (los define #12).
 - `mise run ci` sigue fallando si un `.graphql` tiene `mutation`.

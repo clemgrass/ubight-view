@@ -108,7 +108,10 @@ Cada capacidad de cada servicio es un módulo incluido en el build que se prende
 
 ## Configuración y alertas
 
-- Se configura una vez y no se vuelve a tocar (#13). La única excepción es renovar una credencial que vence, como el token de Jira, y la app avisa antes.
+- Se configura una vez y no se vuelve a tocar (#13). Las excepciones son pocas y la app avisa cuando puede:
+  - renovar una credencial que vence, como el token de Jira;
+  - volver a iniciar sesión en GitHub tras 6 meses sin uso;
+  - instalar la GitHub App en una org nueva.
 - La app avisa lo que importa: una credencial por vencer, un servicio que falla, una cuota agotada. Estas alertas son de la app, no notificaciones de los servicios.
 
 ## Login

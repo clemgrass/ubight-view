@@ -14,7 +14,8 @@ Reemplaza de 0002:
 - la regla del transporte, que ahora está en 0012;
 - el Contexto, que nombra las notificaciones;
 - las Consecuencias "el token puede escribir aunque la V1 no escriba", "la GitHub App de escritura de la V2" y "en orgs con restricción, el usuario debe pedir aprobación al owner";
-- el contra de la GitHub App ("`/notifications` no acepta sus tokens"), que ya no aplica.
+- el contra de la GitHub App ("`/notifications` no acepta sus tokens"), que ya no aplica;
+- "`read:org` se suma solo si una función lo necesita": una GitHub App no tiene scopes, así que un permiso nuevo se suma con una decisión nueva.
 
 El resto de 0002 sigue igual:
 
@@ -70,6 +71,7 @@ No verificado:
 - **GitHub 1.** GitHub App de solo lectura con device flow.
 - **GitHub 2.** Seguir con la OAuth App y sumar `security_events`.
 - **GitHub 3.** Seguir con la OAuth App sin `security_events` y dejar fuera Dependabot y code scanning.
+- **GitHub 4.** Fine-grained PAT de solo lectura que pega el usuario (no discutida).
 - **Jira 1.** API token con scopes de solo lectura.
 - **Jira 2.** API token clásico.
 - **Jira 3.** OAuth (3LO) con una app propia de cada usuario.
@@ -82,7 +84,7 @@ GitHub 1 y Jira 1.
 
 - Una GitHub App pública con device flow activo y tokens que expiran.
 - Pide solo permisos de lectura. La lista exacta sale de #12. Ningún permiso es de escritura hasta la V4.
-- El tipo es `Token<Read>`. `Token<Write>` llega en la V4, con permisos nuevos que el usuario vuelve a aceptar.
+- El tipo es `Token<Read>`, que envuelve un `transport::Secret` (0012). `Token<Write>` llega en la V4, con permisos nuevos que el usuario vuelve a aceptar.
 - La app ve solo los repos donde está instalada. Para saber cuáles son, se usa `GET /user/installations` (lo usa #13).
 - Si algo no está disponible (la app no está instalada en una org, el repo no tiene Advanced Security o el usuario no puede ver las alertas), la pestaña lo dice y cómo resolverlo. No es un error.
 - La lectura tiene dos barreras: los permisos en GitHub y `transport` en la app.
@@ -94,7 +96,7 @@ GitHub 1 y Jira 1.
   - el sitio (`<sitio>.atlassian.net`) y el email, que no son secretos;
   - el `cloudId`, que pide una vez a `/_edge/tenant_info`;
   - la fecha de vencimiento del token, que escribe el usuario.
-- El token vive solo en el llavero, en una entrada por sitio. Su tipo es `JiraToken<Read>`.
+- El token vive solo en el llavero, en una entrada por sitio. Su tipo es `JiraToken<Read>`, que envuelve un `transport::Secret`. `transport` arma la cabecera Basic; `jira` nunca ve el token como texto.
 - `transport` deja a Jira dos hosts, siempre con GET:
   - `api.atlassian.com`, con Basic, para todas las llamadas (`/ex/jira/{cloudId}/…`);
   - `<sitio>.atlassian.net`, sin credenciales, solo para `/_edge/tenant_info`.
@@ -118,7 +120,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 
 ### Confirmación
 
-- Doctests `compile_fail` prueban que `Token` y `JiraToken` no implementan `Debug`.
+- Doctests `compile_fail` prueban que `Token`, `JiraToken` y `transport::Secret` no implementan `Debug`.
 - Tests de `transport`: para Jira rechaza todo lo que no sea GET, cualquier host fuera de los dos permitidos y Basic hacia `<sitio>.atlassian.net`.
 - Tests de `store`: un sitio que no termina en `.atlassian.net` se rechaza al configurar.
 - El test de 0002 que busca el token en config, caché y logs cubre también el token de Jira.
@@ -126,7 +128,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - El smoke manual:
   - con la GitHub App, lee issues, milestones, PRs, Actions y alertas de un repo de prueba;
   - con un token de Jira de solo lectura, lee issues, sprints, epics y versiones.
-- `.claude/rules/token.md` cubre `crates/jira/**` y `crates/transport/**` (cambio del dueño, ver 0012).
+- Cuando #4 cree `.claude/rules/token.md`, cubre también `crates/jira/**` y `crates/transport/**` (cambio del dueño, ver 0012).
 
 ## Pros y contras de las opciones
 
@@ -145,6 +147,11 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 
 - Bueno: el token no puede tocar alertas.
 - Malo: sin Dependabot ni code scanning, que están en la V1. `repo` sigue dando escritura.
+
+### GitHub 4. Fine-grained PAT de solo lectura (no discutida)
+
+- Bueno: GitHub impone la lectura y el token vence.
+- Malo: el usuario lo crea, lo pega y lo renueva a mano. Una org puede exigir aprobar cada PAT.
 
 ### Jira 1. API token con scopes
 

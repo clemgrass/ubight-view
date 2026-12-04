@@ -49,7 +49,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - `main` entra a la rama con merge, no con rebase. El merge del PR lo hago yo, con squash. Después se borran el worktree y la rama local.
 - superpowers se usa, pero este archivo manda: nunca merge local a `main`, siempre PR.
 - Issues: título en español; cuerpo con Qué, Por qué y Criterio de aceptación.
-- El repo es público: ningún issue, commit, PR ni fixture nombra repos privados ni trae datos reales de una cuenta.
+- El repo es público: ningún issue, commit, PR ni fixture nombra repos, proyectos ni sitios privados, ni trae datos reales de una cuenta.
 
 ## Stack y comandos
 - Rust con la versión exacta de `rust-toolchain.toml`. mise la instala y corre las tareas.
