@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-04
 decision-makers: dueño del repo
 ---
@@ -67,6 +67,7 @@ Lista 1, Alerta 1, Datos 1 y Diagnóstico 1.
 
 - El dueño eligió Lista 1 y Alerta 1 el 2026-12-04 (comentarios en #13).
 - La IA propuso Datos 1 y Diagnóstico 1. El dueño aprobó el diseño completo el 2026-12-04.
+- El dueño la confirmó el 2026-12-04, después de la revisión con `/code-review`.
 
 ### Conectar y agregar
 
