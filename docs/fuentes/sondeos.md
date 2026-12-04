@@ -92,7 +92,7 @@ Después de G5 no queda ningún recurso de prueba en GitHub. La app registrada q
 ### 1. Sitio y cuentas
 
 - Crea un sitio gratuito de Jira con nombre inventado (`<nombre>.atlassian.net`).
-- Recomendado: una segunda cuenta de Atlassian, sin permisos de admin, para crear los tokens y correr los sondeos. Así en J3 le quitas el acceso sin tocar tu cuenta de admin. Si un admin puede quitarse a sí mismo el permiso de ver un proyecto es (no verificado).
+- Recomendado: una segunda cuenta de Atlassian, sin permisos de admin del sitio, para crear los tokens y correr los sondeos. Así en J3 le quitas el acceso sin tocar tu cuenta de admin. En el plan Free esa cuenta igual es admin de todos los espacios, así que no hace falta agregarla a los proyectos.
 
 ### 2. Proyectos
 
@@ -109,7 +109,6 @@ Cada uno con:
 - cuatro tickets: uno dentro del epic, uno en el sprint, uno terminado y uno con la versión;
 - un subtask.
 
-Agrega la segunda cuenta a los dos proyectos.
 
 ### 3. Tokens
 
@@ -130,7 +129,7 @@ scripts/sondas/jira.sh J1 SITIO.atlassian.net EMAIL PRB TMP | tee .tmp/sondas/J1
 |---|---|---|
 | J1 | nada, token 1 | 200 en todo, en los dos proyectos. A confirmar: claves de `/statuscategory`, código de la vieja `/search`, epics y sprints en team-managed, `parent`, resolución, campo Sprint, `ETag` y cabeceras de límite |
 | J2 | token 2 | sprints: 401 o 403 si Atlassian hace cumplir los scopes; lo demás, 200 |
-| J3 | quita a la segunda cuenta de los dos proyectos | versiones y boards: 404; búsqueda: lista vacía o 400 |
+| J3 | quita a la segunda cuenta el acceso a Jira entero. En Free no se puede quitarlo por proyecto | a confirmar |
 | J4 | devuelve el acceso y manda los dos proyectos a la papelera | a confirmar |
 | J5 | nada; el script hace una llamada, te pide revocar los dos tokens y presionar Enter | después de revocar: 401 en todo |
 

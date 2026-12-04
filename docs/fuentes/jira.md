@@ -289,7 +289,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 |---|---|---|---|
 | J1 | token mínimo, los dos proyectos | caso feliz de tickets y agrupaciones en ambos tipos | 2026-12-04: ver "Resultado de J1" |
 | J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | 2026-12-04: ver "Resultado de J2" |
-| J3 | al usuario se le quita el acceso a cada proyecto | qué responde un proyecto sin permiso | |
+| J3 | a la segunda cuenta se le quita el acceso a Jira entero. Decidido por el dueño el 2026-12-04: en Free no se puede quitar el acceso a un solo proyecto ("Space permissions, roles, and work-level security aren't customizable in Jira Free", https://support.atlassian.com/jira-cloud-administration/docs/what-is-the-free-jira-cloud-plan/, 2026-12-04). El caso por proyecto queda en la sección 8 desde la documentación | qué responde una cuenta sin acceso a Jira | |
 | J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | |
 | J5 | los dos tokens revocados | el token deja de servir: 401 | |
 
