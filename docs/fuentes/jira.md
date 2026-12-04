@@ -72,7 +72,7 @@ Salen del campo `x-atlassian-oauth2-scopes` y `security` de cada operación en l
 Notas:
 
 - Listar boards (`/rest/agile/1.0/board`) pide también `read:project:jira`, un scope de la plataforma. 0013 no lo nombraba.
-- `read:issue:jira-software`, que nombra 0013, no lo pide ninguna operación de la sección 7.
+- `read:issue:jira-software`, que nombra 0013 entre los hechos, no lo pide ninguna operación de la sección 7. 0013 dejó la lista exacta para este issue, así que no hace falta otra decisión: la lista vigente es la de abajo.
 - La ficha de `/board` dice: "The required OAuth 2.0 scopes will be updated on February 15, 2024". Lo de arriba es lo vigente en la OpenAPI.
 - Esos scopes están escritos para OAuth 2.0 (3LO) y Forge. Que un API token con scopes pida exactamente los mismos es lo esperable, pero la documentación no lo dice operación por operación (no verificado; se confirma en J1).
 - La página de API tokens no dice si al crear un token con scopes se eligen classic, granulares o los dos (no verificado; el dueño lo ve al crear los tokens de J1).
@@ -118,7 +118,7 @@ No, no con el mismo token. Confirmado por documentación:
 
 - La página de API tokens solo describe la interfaz web. No hay operación de la REST de Jira que devuelva el vencimiento del token que hace la llamada.
 - La API de administración tiene `GET https://api.atlassian.com/users/{account_id}/manage/api-tokens`, que devuelve `expiry` de cada token (API de administración, 2026-12-04). Usa Bearer con una credencial de admin, y "Forge and OAuth2 apps cannot access this REST resource". Queda fuera de `/ex/jira/{cloudId}/` y de la política `JiraApi`.
-- Conclusión: el usuario escribe la fecha al configurar, como decidió 0013. #13 debe aceptar "sin vencimiento", por las políticas de arriba.
+- Conclusión: el usuario escribe la fecha al configurar, como decidió 0013. #13 debe aceptar "sin vencimiento", por las políticas de arriba (anotado en #13 el 2026-12-04).
 
 ## 4. Límite de tasa
 
@@ -255,7 +255,7 @@ El nombre del estado (`status.name`) se guarda siempre para mostrarlo.
 - Lo que separa "hecho" de "no se hará" es la resolución. Las de fábrica son "Done", "Won't do" y "Duplicate", más "Cannot reproduce"; el admin puede cambiarlas (estados, prioridades y resoluciones, 2026-12-04).
 - El nombre de la resolución es texto de cada sitio. No sirve como enum.
 - La resolución no existe en los proyectos de servicio team-managed (campos de JQL, 2026-12-04). En proyectos de software team-managed no está verificado; J1 mira si llega `fields.resolution`.
-- Propuesta: en la V1, la categoría `done` es siempre "hecho". "Descartado" no se deriva en Jira. Para el % da igual, porque los dos cuentan como cerrados (0012). Si después se quiere, una lista de resoluciones por proyecto en la config. Lo decide el dueño en la matriz.
+- Decidido por el dueño el 2026-12-04: la categoría `done` es "hecho" por defecto. La config de cada proyecto Jira puede listar nombres de resolución que cuentan como "descartado" (#13); vacía por defecto. Para el % da igual, porque los dos cuentan como cerrados (0012).
 
 ## 8. Capacidad no disponible
 

@@ -8,7 +8,7 @@ Lo importante primero:
 
 - Un 304 con `Authorization` no gasta cuota primaria. Con 20 repos y refresco cada 5 minutos, el peor caso es unas 960 de 5.000 puntos por hora en GraphQL y unas 1.000 de 5.000 peticiones por hora en REST (pendiente 2).
 - La lista de permisos de lectura de la app sale completa de la documentación: Issues, Pull requests, Checks, Commit statuses, Actions, Dependabot alerts, Code scanning alerts, Secret scanning alerts y Metadata (pendiente 5).
-- El listado de alertas de secret scanning devuelve el secreto en claro, salvo que se pida `hide_secret=true`. Ver sección 7.
+- El listado de alertas de secret scanning devuelve el secreto en claro, salvo que se pida `hide_secret=true`. `transport` exigirá ese parámetro (0014, propuesta). Ver sección 7.
 - Un 404 no distingue "no existe" de "no tienes acceso". Ver sección 8.
 
 ## 1. Fuentes
@@ -239,7 +239,7 @@ Supuestos:
 
 ## 7. Endpoints por capacidad
 
-Lista de plantillas para la política `GithubApi` de `transport` (pendiente 1). Host: `api.github.com`, con HTTPS. Las plantillas van sin query string; los parámetros de cada llamada (`state`, `per_page`, `hide_secret`) los pone el crate `github`. Las líneas "(solo sondeo)" no van a la política de `transport`.
+Lista de plantillas para la política `GithubApi` de `transport` (pendiente 1). Host: `api.github.com`, con HTTPS. Las plantillas van sin query string; los parámetros de cada llamada (`state`, `per_page`) los pone el crate `github`. La excepción es `hide_secret=true`, obligatorio en secret scanning (0014). Las líneas "(solo sondeo)" no van a la política de `transport`.
 
 ### GraphQL (compartido por `github-issues`, `github-milestones` y `github-prs`)
 
@@ -268,7 +268,7 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 
 - `GET /repos/{owner}/{repo}/dependabot/alerts` — alertas de dependencias, con `state=open`. Permiso Dependabot alerts (read) (F6, F25). Campos: `number`, `state` (`open`, `fixed`, `dismissed`, `auto_dismissed`), `dependency.package.ecosystem`, `dependency.package.name`, `dependency.manifest_path`, `security_advisory.ghsa_id`, `security_advisory.severity` (`low`, `medium`, `high`, `critical`), `created_at`, `updated_at`, `html_url`.
 - `GET /repos/{owner}/{repo}/code-scanning/alerts` — alertas de code scanning, con `state=open`. Permiso Code scanning alerts (read) (F6, F26). Campos: `number`, `state` (`open`, `dismissed`, `fixed`), `rule.id`, `rule.severity` (`none`, `note`, `warning`, `error`), `rule.security_severity_level` (`low`, `medium`, `high`, `critical`), `tool.name`, `most_recent_instance.ref`, `created_at`, `html_url`.
-- `GET /repos/{owner}/{repo}/secret-scanning/alerts` — alertas de secretos, con `state=open` y siempre `hide_secret=true`. Permiso Secret scanning alerts (read) (F6, F27). Campos: `number`, `state` (`open`, `resolved`), `secret_type`, `secret_type_display_name`, `resolution`, `validity` (`active`, `inactive`, `unknown`), `created_at`, `html_url`. Nunca `secret`: sin `hide_secret=true` el cuerpo trae el secreto en claro (F27).
+- `GET /repos/{owner}/{repo}/secret-scanning/alerts` — alertas de secretos, con `state=open` y siempre `hide_secret=true`. Permiso Secret scanning alerts (read) (F6, F27). Campos: `number`, `state` (`open`, `resolved`), `secret_type`, `secret_type_display_name`, `resolution`, `validity` (`active`, `inactive`, `unknown`), `created_at`, `html_url`. Nunca `secret`: sin `hide_secret=true` el cuerpo trae el secreto en claro (F27). `transport` exige `hide_secret=true` en esta plantilla y rechaza la llamada sin ese par (0014, propuesta).
 
 ### Instalaciones (las usa `app` para la configuración, #13)
 

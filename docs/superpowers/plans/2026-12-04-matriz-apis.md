@@ -92,7 +92,7 @@ Decisión de la IA: los tests van en `test-sondas.sh` y `test-scripts.sh` lo lla
 
 **Interfaces:**
 - Produces (todas en `lib.sh`):
-  - `SONDA_RULES`: arreglo que define cada script, con entradas `"METHOD URL_TEMPLATE"`, por ejemplo `"GET https://api.github.com/repos/{owner}/{repo}/dependabot/alerts"`.
+  - `SONDA_RULES`: arreglo que define cada script, con entradas `"METHOD URL_TEMPLATE"`, por ejemplo `"GET https://api.github.com/repos/{owner}/{repo}/dependabot/alerts"`. Una plantilla puede terminar en `?clave=valor&…`: esos pares son obligatorios (0014). La URL debe traer cada par exactamente una vez y con ese valor; los demás parámetros se permiten.
   - `SONDA_VALUE_PATHS`: arreglo de sufijos de ruta colapsada cuyo valor se imprime, por ejemplo `rateLimit.cost`, `statusCategory.key`.
   - `sonda_allowed METHOD URL`: sale con 0 si calza con alguna regla; si no, escribe "sonda: METHOD URL no está permitido" en stderr y sale con 2. Sin `URL` en la salida si trae `..` o codificados: escribe "sonda: ruta rechazada".
   - `sonda_shape`: lee JSON por stdin y escribe una línea por hoja, ordenadas y sin repetir: `ruta` o `ruta = valor`. Índices como `[]`. Valor solo si el sufijo está en `SONDA_VALUE_PATHS` y el valor es número, booleano, `null` o calza con `^[A-Za-z_]{1,40}$`. Objeto o arreglo vacío en la raíz: `(vacío)`.
@@ -106,6 +106,7 @@ Decisión de la IA: los tests van en `test-sondas.sh` y `test-scripts.sh` lo lla
   - `sondas_rechaza_delete_patch_put`: los tres salen con 2 y el curl falso no se llamó (no existe `$work/argv`).
   - `sondas_rechaza_post_fuera_de_las_tres_urls`: `POST https://api.github.com/repos/octo-prueba/demo/issues` sale con 2.
   - `sondas_rechaza_get_fuera_de_plantillas`: `GET https://api.github.com/repos/octo-prueba/demo/contents/x` sale con 2.
+  - `sondas_exige_hide_secret` (0014): con la regla `GET …/secret-scanning/alerts?hide_secret=true`, la URL sin el parámetro, con `hide_secret=false` y con `hide_secret=true&hide_secret=false` sale con 2 sin llamar a curl; con `?state=open&hide_secret=true` sale con 0.
   - `sondas_rechaza_traversal_codificado`: `/repos/a/b/%2e%2e/contents`, `%2F` y `..` salen con 2 y stderr dice "ruta rechazada" sin la ruta.
   - `sondas_forma_solo_claves`: un fixture con `"title":"Arreglar login de octo-prueba"` imprime `data.repository.issues.nodes[].title` y no "octo-prueba".
   - `sondas_forma_imprime_enum_de_la_lista`: `stateReason: NOT_PLANNED` con `stateReason` en la lista imprime `... .stateReason = NOT_PLANNED`.
