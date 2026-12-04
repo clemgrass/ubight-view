@@ -18,25 +18,45 @@ mkdir -p "$work/bin"
 cat >"$work/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 # curl falso: registra la llamada y responde desde los fixtures.
+# Con FAKE_ROUTES, cada línea "GLOB|STATUS|HEADERS|BODY[,BODY…]" responde a las
+# URLs que calzan con GLOB; con varios BODY, uno por llamada, en orden.
+# Sin FAKE_ROUTES responde FAKE_STATUS, FAKE_HEADERS y FAKE_BODY.
 printf '%s\n' "$*" >>"$FAKE_LOG/argv"
+env >>"$FAKE_LOG/env"
 cat >>"$FAKE_LOG/stdin"
-hdr="" out="" wfmt=""
+hdr="" out="" wfmt="" url=""
 while (($#)); do
   case "$1" in
     -D) hdr="$2"; shift ;;
     -o) out="$2"; shift ;;
     -w) wfmt="$2"; shift ;;
+    -H | -X | --proto | --max-redirs | -K) shift ;;
     --data-binary) [[ "$2" == @- ]] || cat "${2#@}" >>"$FAKE_LOG/bodies"; shift ;;
+    -*) ;;
+    *) url="$1" ;;
   esac
   shift
 done
-if [[ -n "$hdr" ]]; then cat "${FAKE_HEADERS:-/dev/null}" >"$hdr"; fi
-if [[ -n "$out" && "$out" != - ]]; then
-  cat "${FAKE_BODY:-/dev/null}" >"$out"
-else
-  cat "${FAKE_BODY:-/dev/null}"
+status="${FAKE_STATUS:-200}" headers="${FAKE_HEADERS:-/dev/null}" body="${FAKE_BODY:-/dev/null}"
+if [[ -n "${FAKE_ROUTES:-}" ]]; then
+  n=0
+  while IFS='|' read -r glob st hd bd; do
+    n=$((n + 1))
+    # shellcheck disable=SC2053 # GLOB es un patrón a propósito
+    if [[ "$url" == $glob ]]; then
+      status="$st" headers="$hd"
+      IFS=',' read -r -a bodies <<<"$bd"
+      i=$(cat "$FAKE_LOG/count.$n" 2>/dev/null || echo 0)
+      ((i < ${#bodies[@]})) || i=$((${#bodies[@]} - 1))
+      body="${bodies[$i]}"
+      echo $((i + 1)) >"$FAKE_LOG/count.$n"
+      break
+    fi
+  done <"$FAKE_ROUTES"
 fi
-if [[ -n "$wfmt" ]]; then printf '%s' "${FAKE_STATUS:-200}"; fi
+if [[ -n "$hdr" ]]; then cat "$headers" >"$hdr"; fi
+if [[ -n "$out" && "$out" != - ]]; then cat "$body" >"$out"; else cat "$body"; fi
+if [[ -n "$wfmt" ]]; then printf '%s' "$status"; fi
 EOF
 chmod +x "$work/bin/curl"
 
@@ -210,6 +230,86 @@ if grep -qF client_id "$work/log/argv"; then fail sondas_login_cuerpo_fuera_de_a
 login_bad() { (rules && sonda_login_post https://api.github.com/user "x=1"); }
 fresh
 expect_code sondas_login_rechaza_otra_url 2 -- login_bad
+
+# --- sonda_fetch -----------------------------------------------------------
+
+inst_routes="$work/routes-inst"
+printf '%s\n' "https://api.github.com/*|200|$fx/headers-github.txt|$fx/installations.json" >"$inst_routes"
+fetch_ids() { (
+  rules
+  # shellcheck disable=SC2031 # cada caso corre en su propio subshell a propósito
+  SONDA_RULES+=("GET https://api.github.com/user/installations")
+  FAKE_ROUTES="$inst_routes" sonda_fetch "https://api.github.com/user/installations?per_page=10" '.installations[].id'
+); }
+fresh
+expect_out sondas_fetch_devuelve_filtro "42" "octo-prueba" -- fetch_ids
+fetch_etag() { (
+  rules
+  FAKE_ROUTES="$inst_routes" sonda_fetch "https://api.github.com/repos/octo-prueba/demo/dependabot/alerts" "" etag
+); }
+fresh
+expect_out sondas_fetch_header 'W/"abc123"' "" -- fetch_etag
+fetch_bad() { (rules && sonda_fetch "https://api.github.com/repos/octo-prueba/demo/contents/x" '.'); }
+fresh
+expect_code sondas_fetch_respeta_lista 2 -- fetch_bad
+if curl_called; then fail sondas_fetch_rechazada_sin_curl "se llamó a curl"; else pass sondas_fetch_rechazada_sin_curl; fi
+
+# --- github.sh -------------------------------------------------------------
+
+gh_routes() {
+  local access="$1"
+  {
+    echo "https://github.com/login/device/code|200|/dev/null|$fx/device-code.json"
+    echo "https://github.com/login/oauth/access_token|200|/dev/null|$access"
+    echo "https://api.github.com/user/installations/*/repositories*|200|$fx/headers-github.txt|$fx/issues.json"
+    echo "https://api.github.com/user/installations*|200|$fx/headers-github.txt|$fx/installations.json"
+    echo "https://api.github.com/*|200|$fx/headers-github.txt|$fx/issues.json"
+  } >"$work/routes-gh"
+}
+
+gh_run() { SONDA_SLEEP=true FAKE_ROUTES="$work/routes-gh" "$here/github.sh" "$@"; }
+gh_ok() { gh_run G1 Iv1.inventado octo-prueba/secreto octo-prueba/publico octo-prueba-org/interno otra-org/abierto; }
+
+fresh
+expect_code sondas_github_uso_sin_argumentos 1 -- "$here/github.sh"
+expect_code sondas_github_uso_corrida_invalida 1 -- gh_run G9 Iv1.inventado a/b c/d e/f g/h
+expect_code sondas_github_rechaza_repo_invalido 1 -- gh_run G1 Iv1.inventado "a/../b" c/d e/f g/h
+
+gh_routes "$fx/access-token.json"
+fresh
+expect_out sondas_github_device_flow "Abre https://github.com/login/device y escribe ABCD-1234" "devcode_inventado_456" -- gh_ok
+
+gh_routes "$fx/access-pending.json,$fx/access-token.json"
+fresh
+expect_out sondas_github_espera_pending "== Corrida G1 ==" "" -- gh_ok
+
+gh_routes "$fx/access-token.json"
+fresh
+expect_out sondas_github_token_fuera_de_la_salida "" "tok_inventado_123" -- gh_ok
+if grep -qF tok_inventado_123 "$work/log/argv"; then fail sondas_github_token_fuera_de_argv "el token está en argv"; else pass sondas_github_token_fuera_de_argv; fi
+if grep -qF tok_inventado_123 "$work/log/env"; then fail sondas_github_token_no_exportado "el token está en el entorno de curl"; else pass sondas_github_token_no_exportado; fi
+if grep -rqF --exclude-dir=log tok_inventado_123 "$root/.tmp"; then
+  fail sondas_github_token_fuera_de_disco "el token quedó en .tmp/"
+else
+  pass sondas_github_token_fuera_de_disco
+fi
+if grep -qF "Authorization: Bearer tok_inventado_123" "$work/log/stdin"; then pass sondas_github_token_por_stdin; else fail sondas_github_token_por_stdin "el token no llegó por stdin"; fi
+if grep -qE 'secret-scanning/alerts\?[^ ]*hide_secret=true' "$work/log/argv"; then pass sondas_github_hide_secret; else fail sondas_github_hide_secret "secret scanning sin hide_secret=true"; fi
+if grep -qF "/rate_limit" "$work/log/argv" && grep -qF "/user/orgs" "$work/log/argv"; then pass sondas_github_llama_solo_sondeo; else fail sondas_github_llama_solo_sondeo "faltan /rate_limit o /user/orgs"; fi
+
+fresh
+expect_out sondas_github_sin_nombres_owner "" "octo-prueba" -- gh_ok
+fresh
+expect_out sondas_github_sin_nombres_repo "" "secreto" -- gh_ok
+fresh
+expect_out sondas_github_sin_nombres_ajeno "" "otra-org" -- gh_ok
+
+gh_routes "$fx/access-denied.json"
+fresh
+expect_code sondas_github_acceso_denegado 1 -- gh_ok
+if grep -qF api.github.com "$work/log/argv"; then fail sondas_github_denegado_sin_api "llamó a api.github.com"; else pass sondas_github_denegado_sin_api; fi
+
+expect_code sondas_github_graphql_sin_mutation 0 -- "$root/scripts/no-mutation.sh" "$here"
 
 if ((failures > 0)); then
   echo "$failures casos de sondas fallaron"

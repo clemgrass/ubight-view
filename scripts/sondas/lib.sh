@@ -183,6 +183,35 @@ sonda_call() {
   rm -rf "$dir"
 }
 
+# sonda_fetch URL FILTER [HEADER]: GET que no imprime nada del intercambio.
+# Escribe por stdout el resultado de FILTER (jq) sobre el cuerpo o, con HEADER,
+# el valor de esa cabecera, para guardarlo en una variable: ids, cursores, ETag.
+# Sale con 1 si curl falla o la respuesta no es 2xx.
+sonda_fetch() {
+  local url="$1" filter="$2" header="${3:-}"
+  sonda_allowed GET "$url" || return 2
+  local -a args=(-sS --proto "=https" --max-redirs 0)
+  local h
+  for h in "${SONDA_HEADERS[@]}"; do args+=(-H "$h"); done
+  mkdir -p "$SONDA_TMP_ROOT"
+  local dir status rc=0
+  dir="$(mktemp -d "$SONDA_TMP_ROOT/sonda.XXXXXX")"
+  status="$(_sonda_auth_config | curl "${args[@]}" -K - -D "$dir/headers" -o "$dir/body" -w '%{http_code}' "$url")" || rc=1
+  if ((rc == 0)) && [[ "$status" == 2?? ]]; then
+    if [[ -n "$header" ]]; then
+      awk -v want="${header,,}" '{ sub(/\r$/, "") }
+        tolower(substr($0, 1, index($0, ":") - 1)) == want {
+          v = substr($0, index($0, ":") + 1); sub(/^[ \t]+/, "", v); print v }' "$dir/headers"
+    else
+      jq -r "$filter" "$dir/body" || rc=1
+    fi
+  else
+    rc=1
+  fi
+  rm -rf "$dir"
+  return "$rc"
+}
+
 # sonda_login_post URL BODY: solo para el login de GitHub. El cuerpo va por stdin
 # y la respuesta sale por stdout, para guardarla en una variable. Nunca a disco.
 sonda_login_post() {
