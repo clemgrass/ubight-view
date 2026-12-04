@@ -96,8 +96,8 @@ Contra: `read:jira-work` es amplio. Lee también comentarios, adjuntos y worklog
 - Falta un scope: la guía de service accounts dice que puede dar "401 Unauthorized" o "404 Not Found" (2026-12-04). El KB de 401 nombra "The token lacks the scope required" como causa de un 401 (2026-12-04). Verificado con sondeo el 2026-12-04 (J2): sin `read:sprint:jira-software`, `/board/{boardId}/sprint` responde **401** con cuerpo `code` y `message`, no `errorMessages`. Lo demás sigue en 200.
 - Las operaciones de Agile responden 403 si "the user does not have a valid license" (OpenAPI de Jira Software, 2026-12-04). Es la falta de licencia de Jira Software, no de scope.
 - Cuerpo de error de la plataforma: `errorMessages` (arreglo de texto), `errors` (objeto) y `status` (introducción a la REST v3, 2026-12-04). El texto no se muestra al usuario tal cual: puede traer nombres.
-- Varias operaciones "can be accessed anonymously" (`/search/jql`, `/project/search`, `/project/{projectIdOrKey}/versions`, `/field`). Riesgo: que una credencial rechazada caiga a acceso anónimo y devuelva 200 con una lista vacía en vez de 401. La documentación dice que una credencial incorrecta da 401 (no verificado contra `api.atlassian.com`; se confirma en J5).
-- La página de Basic auth nombra el CAPTCHA tras varios intentos fallidos y la cabecera `X-Seraph-LoginReason: AUTHENTICATION_DENIED` (2026-12-04). No dice si aplica en `api.atlassian.com` (no verificado; se ve en J5 si aparece).
+- Varias operaciones "can be accessed anonymously" (`/search/jql`, `/project/search`, `/project/{projectIdOrKey}/versions`, `/field`). Riesgo: que una credencial rechazada caiga a acceso anónimo y devuelva 200 con una lista vacía en vez de 401. La documentación dice que una credencial incorrecta da 401. Verificado con sondeo el 2026-12-04 (J5): con el token revocado, todas dan 401, ninguna cae a anónimo.
+- La página de Basic auth nombra el CAPTCHA tras varios intentos fallidos y la cabecera `X-Seraph-LoginReason: AUTHENTICATION_DENIED` (2026-12-04). No dice si aplica en `api.atlassian.com`. En J5 (2026-12-04) no apareció tras 13 llamadas fallidas seguidas. Con más intentos es (no verificado).
 
 ### Si Atlassian hace cumplir los scopes con Basic (pendiente 13)
 
@@ -266,7 +266,7 @@ Lo documentado (OpenAPI, 2026-12-04). Lo real se anota tras J3, J4 y J5.
 
 | Caso | Qué dice la documentación | Se confirma en |
 |---|---|---|
-| Credencial revocada o incorrecta | 401 en todas las operaciones | J5 |
+| Credencial revocada o incorrecta | 401 en todas las operaciones | revocada, verificado en J5: 401 en todo, cuerpo `code` y `message`, igual que un scope faltante (J2) |
 | Falta un scope | 401 o 404 (guía de service accounts) | verificado en J2: 401 solo en la operación sin scope, cuerpo `code` y `message` |
 | Sin licencia de Jira Software | 403 en Agile | no se prueba |
 | Cuenta sin acceso a Jira (sin la app en el sitio) | no documentado | verificado en J3: 403 en las doce plantillas, cuerpo no JSON. Ninguna cae a acceso anónimo |
@@ -292,7 +292,7 @@ Corridas del spec. El dueño prepara el estado y corre `scripts/sondas/jira.sh`.
 | J2 | token sin `read:sprint:jira-software` | si Atlassian hace cumplir los scopes con Basic | 2026-12-04: ver "Resultado de J2" |
 | J3 | a la segunda cuenta se le quita el acceso a Jira entero. Decidido por el dueño el 2026-12-04: en Free no se puede quitar el acceso a un solo proyecto ("Space permissions, roles, and work-level security aren't customizable in Jira Free", https://support.atlassian.com/jira-cloud-administration/docs/what-is-the-free-jira-cloud-plan/, 2026-12-04). El caso por proyecto queda en la sección 8 desde la documentación | qué responde una cuenta sin acceso a Jira | 2026-12-04: ver "Resultado de J3" |
 | J4 | los dos proyectos borrados (van a la papelera) | qué responde un proyecto que dejó de existir | 2026-12-04: ver "Resultado de J4" |
-| J5 | los dos tokens revocados | el token deja de servir: 401 | |
+| J5 | los dos tokens revocados | el token deja de servir: 401 | 2026-12-04: ver "Resultado de J5" |
 
 Lo que J1 debe anotar además del caso feliz:
 
@@ -362,3 +362,15 @@ Estado: la segunda cuenta recuperó Jira ("Grant access", rol de usuario) y los 
   - la búsqueda sola no sirve para saber si un proyecto existe;
   - el mod de tickets confirma el proyecto con `/project/search` o `/versions` antes de mostrar "0 tickets";
   - la búsqueda del campo Sprint tiene que aceptar que no exista.
+
+### Resultado de J5 (2026-12-04)
+
+Estado: la segunda cuenta revocó los dos tokens a mitad de la corrida.
+
+- Antes de revocar: `/myself` 200.
+- Después: 401 en las 13 llamadas. El cuerpo trae `code` y `message`, sin cabeceras de límite. Ninguna cayó a acceso anónimo.
+- El cuerpo es igual al de un scope faltante (J2), así que el cuerpo no sirve para distinguirlos. Lo que los separa es `/myself`:
+  - `/myself` en 401: la credencial murió. La app pide el token de nuevo.
+  - `/myself` en 200 y otra operación en 401: falta un scope.
+
+Al terminar J5 no queda ningún token de prueba vivo. Quedan el sitio de prueba, la segunda cuenta y los dos proyectos en la papelera.
