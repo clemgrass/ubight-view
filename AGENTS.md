@@ -66,7 +66,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport`, `app → auth` y `app → transport`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `transport` y el framework de GUI.
 - HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL de GitHub escrito a mano en `.graphql` + structs serde con solo los campos usados. REST para Actions, seguridad, instalaciones de la GitHub App y Jira.
 - Todo desacoplado: cada capacidad de cada servicio es un mod, y ninguna depende de otra. Los vínculos entre piezas son opcionales.
-- Un mod apagado no se construye y no pide nada a ningún servicio.
+- Un mod apagado no se instancia y no pide nada a ningún servicio. Todos los mods van en el mismo build.
 - Errores: `thiserror` en librerías, `anyhow` solo en `ui`. El usuario ve errores cortos en español.
 - Config con campo `version` y migración hacia adelante. La caché es desechable.
 

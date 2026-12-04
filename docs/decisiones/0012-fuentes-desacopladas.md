@@ -9,10 +9,10 @@ decision-makers: dueño del repo
 Reemplaza:
 
 - de 0003, el Contexto (notificaciones y "menos de 200 puntos por hora"), la opción "Notificaciones: REST", "REST solo para `/notifications`" y la Confirmación "`deny.toml` permite `ureq` solo en `github` y `auth`";
-- de 0004, el Contexto "el token se toca solo en `auth` y `github`" (ahora: el valor se lee solo en `auth` y `transport`, y las credenciales pasan por `app`, `github` y `jira` como tipos opacos), la lista de crates, las dependencias permitidas y la regla de ureq;
+- de 0004, el Contexto "el token se toca solo en `auth` y `github`" (ahora: el valor de un `Secret` se lee solo en `auth` y `transport`, y pasa por `app`, `github` y `jira` como tipo opaco; la excepción es el token de Jira pegado, que va como texto de `ui` a `app` antes de ser `Secret`), la lista de crates, las dependencias permitidas y la regla de ureq;
 - de 0007, la regla por ruta, que pasa a cubrir los crates de "Cambios en los controles de la IA";
 - de 0009, "smoke contra el GitHub real", que pasa a ser contra cada servicio real de la V1 (GitHub y Jira);
-- de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio.
+- de 0010, la descripción "visor de escritorio para GitHub", que pasa a ser "bandeja de escritorio para el trabajo de software: GitHub, Jira y otros servicios". Sigue sin logos de ningún servicio. La política de marca de Atlassian para nombrar Jira no se revisó (no verificado).
 
 El resto de esas decisiones sigue igual. Las credenciales de cada servicio están en 0013.
 
@@ -81,7 +81,7 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
 
 - Cada política permite una lista cerrada de métodos y rutas de lectura. Por defecto es solo GET. Un servicio que lee con POST (Outline en la V2 y Linear en la V3, no verificado; se confirma en #12) tiene una política con las rutas de lectura una por una, nunca el host entero.
 - `transport` expone una política por uso, con hosts, métodos y rutas fijos en su código. Ningún servicio declara sus propios hosts:
-  - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`;
+  - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`. En ese POST, `transport` rechaza un documento que contenga una operación `mutation` o `subscription`;
   - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
   - `JiraApi` y `JiraTenant`: solo GET, con los hosts de 0013.
 - Un host que viene de la config (el sitio de Jira; en la V2, la instancia de Plane) lo valida `transport` al crear la política, con la regla de esa política. Después no cambia.
@@ -115,7 +115,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 
 ### Consecuencias
 
-- Buena: la regla de solo lectura vive en un solo crate, y `deny.toml` impide saltarla.
+- Buena: la regla de solo lectura vive en un solo crate, y `deny.toml` impide saltarla. En GraphQL hay tres barreras: la revisión de `mutation` en la CI, el rechazo en `transport` y los permisos de lectura en el servidor.
 - Buena: sumar un servicio no toca los demás servicios; solo suma su política en `transport`.
 - Buena: apagar una capacidad no rompe otra.
 - Mala: un crate más que hoy (`transport`) y un `Cargo.toml` más por servicio.
@@ -127,6 +127,8 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - `cargo deny check` hace cumplir las dependencias de arriba.
 - Tests de `transport`: cada política rechaza los métodos y hosts que no son suyos. `GithubApi` no hace POST fuera de `/graphql` y `GithubLogin` no llega a `api.github.com`.
 - Un doctest `compile_fail` prueba que `Secret` no implementa `Debug`.
+- El evento que lleva el token pegado de `ui` a `app` no implementa `Debug` (doctest `compile_fail`) y no aparece en logs (test).
+- Tests de `transport`: un POST a `/graphql` con `mutation` o `subscription` se rechaza.
 - Tests de `transport`: una redirección a otro host no se sigue y no lleva la cabecera de credencial. `JiraTenant` rechaza un sitio que no termina en `.atlassian.net`.
 - Revisión: fuera de `app` y de los tests, nadie crea un `Sender`.
 - Un script de `mise run ci` falla si el valor de un `Secret` se lee fuera de `crates/auth` y `crates/transport`.

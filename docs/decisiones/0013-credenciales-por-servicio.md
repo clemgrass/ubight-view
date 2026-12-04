@@ -83,6 +83,8 @@ GitHub 1 y Jira 1.
 ### GitHub
 
 - Una GitHub App pública con device flow activo y tokens que expiran.
+- Se registra sin webhook activo y sin private key guardada. Si GitHub exige una al registrarla, se borra (no verificado; se confirma en #12).
+- El `client_id` se puede cambiar en la config (0002), así que una persona u org puede registrar su propia GitHub App y no depender de la del repo.
 - Pide solo permisos de lectura. La lista exacta sale de #12. Ningún permiso es de escritura hasta la V4.
 - El tipo es `Token<Read>`, que envuelve un `transport::Secret` (0012). `Token<Write>` llega en la V4, con permisos nuevos que el usuario vuelve a aceptar.
 - La app ve solo los repos donde está instalada. Para saber cuáles son, se usa `GET /user/installations` (lo usa #13; que acepte un user access token se confirma en #12).
@@ -114,6 +116,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - Buena: en GitHub el servidor limita la lectura. En Jira también, si hace cumplir los scopes con Basic (no verificado). En los dos, `transport` vuelve a limitarla.
 - Buena: el token de Jira vence solo; un token olvidado no queda vivo para siempre.
 - Mala: la GitHub App hay que instalarla en cada cuenta y org. En una org depende del owner.
+- Mala: quien controla la GitHub App puede crear una private key y sacar installation tokens. Con ellos lee, sin el usuario, los repos privados de toda cuenta u org que la instaló (no verificado; se confirma en #12). Con la OAuth App eso no se podía. Lo mitigan no guardar private key, no tener webhook y poder usar una app propia.
 - Mala: los repos privados de una cuenta u org sin la app no se ven, aunque el usuario tenga acceso. Un PR que espera tu revisión ahí no aparece en "Te necesita". Los repos públicos sin la app probablemente sí se leen (no verificado; se confirma en #12). Avisar qué orgs no tienen la app instalada necesitaría listar las orgs del usuario (`GET /user/orgs`), y eso podría pedir un permiso de org (no verificado; se confirma en #12). Un permiso nuevo pide una decisión nueva.
 - Mala: hay que registrar una GitHub App nueva y cambiar el `client_id`. La OAuth App de 0002 queda sin uso.
 - Mala: el token de Jira se pega a mano y se renueva al menos una vez al año.
@@ -175,6 +178,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party
 - https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
 - https://docs.github.com/en/rest/apps/installations
+- https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation (no leída; para el riesgo de la private key)
 - https://docs.github.com/en/rest/dependabot/alerts
 - https://docs.github.com/en/rest/code-scanning/code-scanning
 - https://docs.github.com/en/rest/secret-scanning/secret-scanning
