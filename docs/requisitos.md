@@ -133,5 +133,5 @@ gh-dash es lo más cercano, pero no tiene vistas propias, ni orden manual, ni mi
 
 ## Preguntas abiertas
 
-- ¿Cómo se vincula un PR de GitHub con un ticket de Jira? Lo usual es la clave del ticket en el título o la rama (no verificado). Se responde en #12.
+- ¿Cómo se vincula un PR de GitHub con un ticket de Jira? Con la clave del ticket, en mayúsculas, en el título o la rama del PR, y sin llamar a Jira. Respondido en #12: `docs/fuentes/matriz.md`, sección 3.
 - ¿Se publica en AUR? Se decide después de la V1, cuando haya usuarios.

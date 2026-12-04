@@ -198,7 +198,7 @@ Plantillas de ruta de la política de `transport` (pendiente 1). Todas las rutas
 
 - `GET /ex/jira/{cloudId}/rest/agile/1.0/board` — boards de un proyecto, con `projectKeyOrId` y sin filtrar por `type`: en J1 (2026-12-04), `type=scrum` no devolvió el board de team-managed, aunque tenía un sprint activo. Scope: `read:board-scope:jira-software` y `read:project:jira`. Campos: `values[].id`, `type`, `location.projectKey`, `location.projectId`, `isLast`.
 - `GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/sprint` — sprints del board. Scope: `read:sprint:jira-software`. Campos: `values[].id`, `name`, `state` (`future`, `active`, `closed`), `startDate`, `endDate`, `completeDate`, `originBoardId`, `isLast`.
-- `GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/epic` — epics del board. Scope: `read:epic:jira-software`. Campos: `values[].id`, `key`, `name`, `summary`, `done`, `isLast`. En team-managed puede no servir (ver abajo).
+- `GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/epic` — epics del board. Scope: `read:epic:jira-software`. Campos: `values[].id`, `key`, `name`, `summary`, `done`, `isLast`. Sirve también en team-managed (J1).
 - `GET /ex/jira/{cloudId}/rest/api/3/project/{projectIdOrKey}/versions` — versiones del proyecto; no pide board ni pagina. Scope: `read:jira-work`. Campos: `id`, `name`, `released`, `archived`, `startDate`, `releaseDate`, `overdue`.
 
 ### Solo sondeo
@@ -310,7 +310,7 @@ Hallazgos para el pendiente 15, que se escribe en la matriz:
 - Jira vincula ramas, commits y PRs con un ticket si llevan la clave: la rama la contiene (`JRA-123-…`), el commit empieza con ella o el título del PR la contiene. La clave va en mayúsculas: "JRA-123" sirve y "jra-123" no (referenciar tickets en el trabajo de desarrollo, 2026-12-04).
 - Eso exige que un admin conecte GitHub al sitio y que el proyecto tenga activa la función de desarrollo (misma página, 2026-12-04).
 - No se encontró una operación pública de lectura del panel de desarrollo. La API de "development information" de Jira Software es para que las herramientas escriban en Jira. Lo que circula en foros (`/rest/dev-status/…`) no está en las OpenAPI del 2026-12-04 (no verificado como API soportada; no se sondea, porque no entra a la política).
-- Consecuencia probable: el vínculo se arma del lado de GitHub, buscando una clave de Jira en el título y la rama del PR, sin llamar a Jira. Funciona aunque el sitio no tenga GitHub conectado. La forma exacta de una clave de proyecto (letras, dígitos, largo) no está verificada; se busca en la documentación al escribir la matriz.
+- Consecuencia probable: el vínculo se arma del lado de GitHub, buscando una clave de Jira en el título y la rama del PR, sin llamar a Jira. Funciona aunque el sitio no tenga GitHub conectado. La forma de la clave y el patrón que se usa están en `matriz.md`, sección 3.
 
 ### Resultado de J1 (2026-12-04)
 
