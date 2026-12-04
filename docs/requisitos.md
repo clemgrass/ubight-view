@@ -114,6 +114,8 @@ Cada capacidad de cada servicio es un módulo incluido en el build que se prende
   - volver a iniciar sesión en GitHub tras 6 meses sin uso;
   - instalar la GitHub App en una org nueva.
 - La app avisa lo que importa: una credencial por vencer, un servicio que falla, una cuota agotada. Estas alertas son de la app, no notificaciones de los servicios.
+- Conectar un servicio da el permiso, aunque cubra todo. Un repo o proyecto entra a la app solo si lo agrego.
+- Las alertas se ven en un ícono con contador en la cabecera, que abre la pantalla de salud. Detalle en 0015.
 
 ## Login
 
