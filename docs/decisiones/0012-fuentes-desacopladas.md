@@ -75,7 +75,7 @@ Opción A.
 | `app` | estado de la bandeja, ciclo de refresco y registro de mods. Sin GUI. |
 | `ui` | binario. Es el único con el framework de GUI. |
 
-Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport` y `app → transport`. `app` crea el transporte real y se lo pasa a cada servicio; en los tests de `app` va un fake. Un servicio nuevo es un crate nuevo con las mismas flechas que `jira`.
+Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport`, `app → auth` y `app → transport`. `app` crea el `Transport` real y entrega a cada crate solo su política; también inicia el login con `auth`. Un servicio nuevo es un crate nuevo con las mismas flechas que `jira`.
 
 ### Transporte
 
@@ -83,10 +83,14 @@ Dependencias permitidas: `ui → app → {github, jira, store} → domain`, `{gi
   - `GithubApi`: GET a `api.github.com` y POST solo a `https://api.github.com/graphql`;
   - `GithubLogin`: POST solo a `https://github.com/login/device/code` y `https://github.com/login/oauth/access_token`;
   - `JiraApi` y `JiraTenant`: solo GET, con los hosts de 0013.
-- El cliente con ureq (`Transport`) lo crea `app` y no sale de `app`. Cada crate recibe solo su política: `auth` recibe `GithubLogin`, `github` recibe `GithubApi` y `jira` recibe las de Jira. Las firmas de los constructores lo fijan.
+- Un host que viene de la config (el sitio de Jira; en la V2, la instancia de Plane) lo valida `transport` al crear la política, con la regla de esa política. Después no cambia.
+- Sumar un servicio suma una política en `transport`. No toca los demás servicios.
+- `transport` apaga las redirecciones automáticas de ureq. Sigue una redirección solo si el destino cumple la misma política, y la cabecera de credencial nunca va a otro host. Si no, devuelve error.
+- `transport` define un trait `Sender`. Lo implementan `Transport` (ureq) y `FakeSender`, que solo existe con la feature `fake` y se usa como dev-dependency. Cada servicio prueba su política sobre `FakeSender`.
+- En el código de producción, solo `app` tiene un `Sender` real. Cada crate recibe solo su política: `auth` recibe `GithubLogin`, `github` recibe `GithubApi` y `jira` recibe las de Jira. Las firmas de los constructores lo fijan.
 - `Secret` guarda el valor de una credencial, sin `Debug` ni `Display`. Los tipos de `auth` (0013) lo envuelven. Solo `transport` lo lee, para armar la cabecera.
 - El crate se llama `transport` y no `http`, porque ureq ya depende de un crate `http` de crates.io y la regla de `deny.toml` los confundiría.
-- GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions, alertas de seguridad y `GET /user/installations`.
+- GitHub: GraphQL para issues, milestones, PRs y checks de un PR. REST con `If-None-Match` para Actions, alertas de seguridad y las instalaciones de la GitHub App (`GET /user/installations`, 0013).
 - La estimación de cuota de 0003 se rehace en #12, sumando las llamadas REST por repo.
 - Jira: REST v3 y Agile 1.0, solo GET.
 - `/notifications` sale del roadmap. Las notificaciones no se piden a ningún servicio.
@@ -98,7 +102,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - `deny.toml`:
   - `ureq` solo en `transport`;
   - `transport` solo en `auth`, `github`, `jira` y `app`;
-  - `auth` solo en `github` y `jira`;
+  - `auth` solo en `github`, `jira` y `app`;
   - `jira` solo en `app`;
   - `domain` suma a `jira`.
 - Los `reason` de `deny.toml` citan 0012 donde hoy citan 0004.
@@ -109,7 +113,7 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 ### Consecuencias
 
 - Buena: la regla de solo lectura vive en un solo crate, y `deny.toml` impide saltarla.
-- Buena: sumar un servicio no toca los demás.
+- Buena: sumar un servicio no toca los demás servicios; solo suma su política en `transport`.
 - Buena: apagar una capacidad no rompe otra.
 - Mala: un crate más que hoy (`transport`) y un `Cargo.toml` más por servicio.
 - Mala: el modelo común deja fuera lo propio de cada servicio, como los campos custom de Jira.
@@ -120,7 +124,8 @@ Los hace el dueño, porque la IA no edita sus propios controles (0007). `deny.to
 - `cargo deny check` hace cumplir las dependencias de arriba.
 - Tests de `transport`: cada política rechaza los métodos y hosts que no son suyos. `GithubApi` no hace POST fuera de `/graphql` y `GithubLogin` no llega a `api.github.com`.
 - Un doctest `compile_fail` prueba que `Secret` no implementa `Debug`.
-- Revisión: ningún constructor fuera de `app` recibe `Transport`.
+- Tests de `transport`: una redirección a otro host no se sigue y no lleva la cabecera de credencial. `JiraTenant` rechaza un sitio que no termina en `.atlassian.net`.
+- Revisión: fuera de `app` y de los tests, nadie crea un `Sender`.
 - Tests de `app`: con un mod apagado, el fake del transporte registra cero llamadas de ese mod.
 - Tests de contrato por capacidad, iguales para todo servicio, con fixtures sintéticos (los define #12).
 - `mise run ci` sigue fallando si un `.graphql` tiene `mutation`.

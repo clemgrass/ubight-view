@@ -63,8 +63,8 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 
 ## Arquitectura
 - Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `transport` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con el framework de GUI). Ver 0012.
-- Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport` y `app → transport`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `transport` y el framework de GUI.
-- HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL de GitHub escrito a mano en `.graphql` + structs serde con solo los campos usados. REST para Actions, seguridad y Jira.
+- Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport`, `app → auth` y `app → transport`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `transport` y el framework de GUI.
+- HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL de GitHub escrito a mano en `.graphql` + structs serde con solo los campos usados. REST para Actions, seguridad, instalaciones de la GitHub App y Jira.
 - Todo desacoplado: cada capacidad de cada servicio es un mod, y ninguna depende de otra. Los vínculos entre piezas son opcionales.
 - Un mod apagado no se construye y no pide nada a ningún servicio.
 - Errores: `thiserror` en librerías, `anyhow` solo en `ui`. El usuario ve errores cortos en español.

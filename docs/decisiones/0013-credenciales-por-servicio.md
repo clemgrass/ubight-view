@@ -15,6 +15,7 @@ Reemplaza de 0002:
 - el Contexto, que nombra las notificaciones;
 - las Consecuencias "el token puede escribir aunque la V1 no escriba", "la GitHub App de escritura de la V2" y "en orgs con restricción, el usuario debe pedir aprobación al owner";
 - el contra de la GitHub App ("`/notifications` no acepta sus tokens"), que ya no aplica;
+- de 0006, la lista de lo que guarda la config: suma el sitio, el email, el `cloudId` y el vencimiento del token de Jira, y la agrupación elegida por proyecto. El email es un dato personal, no un secreto, y no sale de la máquina;
 - "`read:org` se suma solo si una función lo necesita": una GitHub App no tiene scopes, así que un permiso nuevo se suma con una decisión nueva.
 
 El resto de 0002 sigue igual:
@@ -29,15 +30,15 @@ El resto de 0002 sigue igual:
 
 Con 0012 hay varios servicios, cada uno con su propia credencial. En la V1 son GitHub y Jira Cloud. Las notificaciones salieron del roadmap y la escritura pasó a la V4. La V1 suma las alertas de seguridad de GitHub.
 
-0002 eligió una OAuth App porque `/notifications` no acepta tokens de GitHub App. Ese motivo ya no existe. Con una OAuth App, leer las alertas pediría sumar `security_events`, que también deja descartarlas, a un `repo` que ya da escritura.
+0002 eligió una OAuth App porque `/notifications` no acepta tokens de GitHub App. Ese motivo ya no existe. Con la OAuth App, `repo` da escritura y solo nuestro código la frena. Con una GitHub App de solo lectura, la frena GitHub.
 
 Hechos verificados el 2026-12-04:
 
 - **GitHub, OAuth App:**
-  - Las alertas de Dependabot y de code scanning de un repo piden el scope `security_events`. `repo` no alcanza.
-  - `security_events` da lectura y escritura.
+  - `repo` da lectura y escritura sobre los repos. `security_events` es un sub-scope de `repo` y da lectura y escritura sobre code scanning (página de scopes).
+  - Las alertas de Dependabot y de code scanning de un repo piden `security_events`, que `repo` incluye.
 - **GitHub, GitHub App:**
-  - Soporta device flow si se activa en los ajustes de la app. Ni generar ni refrescar el token pide `client_secret` cuando el token salió de device flow.
+  - Soporta device flow si se activa en los ajustes de la app. Generar el token con device flow no pide `client_secret`. Para refrescarlo, la página de refresh dice: "`client_secret` … Required unless the user access token was generated using the device flow".
   - El user access token dura 8 horas y el refresh token 6 meses. Cada refresh invalida el par anterior.
   - El token solo tiene los permisos que tienen a la vez la app y el usuario, y solo ve los repos donde la app está instalada.
   - En una cuenta personal la instala el usuario. En una org la instala el owner; un miembro puede pedirla.
@@ -69,9 +70,8 @@ No verificado:
 ## Opciones consideradas
 
 - **GitHub 1.** GitHub App de solo lectura con device flow.
-- **GitHub 2.** Seguir con la OAuth App y sumar `security_events`.
-- **GitHub 3.** Seguir con la OAuth App sin `security_events` y dejar fuera Dependabot y code scanning.
-- **GitHub 4.** Fine-grained PAT de solo lectura que pega el usuario (no discutida).
+- **GitHub 2.** Seguir con la OAuth App de 0002 (`repo offline_access`).
+- **GitHub 3.** Fine-grained PAT de solo lectura que pega el usuario (no discutida).
 - **Jira 1.** API token con scopes de solo lectura.
 - **Jira 2.** API token clásico.
 - **Jira 3.** OAuth (3LO) con una app propia de cada usuario.
@@ -85,7 +85,7 @@ GitHub 1 y Jira 1.
 - Una GitHub App pública con device flow activo y tokens que expiran.
 - Pide solo permisos de lectura. La lista exacta sale de #12. Ningún permiso es de escritura hasta la V4.
 - El tipo es `Token<Read>`, que envuelve un `transport::Secret` (0012). `Token<Write>` llega en la V4, con permisos nuevos que el usuario vuelve a aceptar.
-- La app ve solo los repos donde está instalada. Para saber cuáles son, se usa `GET /user/installations` (lo usa #13).
+- La app ve solo los repos donde está instalada. Para saber cuáles son, se usa `GET /user/installations` (lo usa #13; que acepte un user access token se confirma en #12).
 - Si algo no está disponible (la app no está instalada en una org, el repo no tiene Advanced Security o el usuario no puede ver las alertas), la pestaña lo dice y cómo resolverlo. No es un error.
 - La lectura tiene dos barreras: los permisos en GitHub y `transport` en la app.
 
@@ -100,7 +100,7 @@ GitHub 1 y Jira 1.
 - `transport` deja a Jira dos hosts, siempre con GET:
   - `api.atlassian.com`, con Basic, para todas las llamadas (`/ex/jira/{cloudId}/…`);
   - `<sitio>.atlassian.net`, sin credenciales, solo para `/_edge/tenant_info`.
-- El sitio se valida al configurar: debe terminar en `.atlassian.net`. Basic nunca va a otro host.
+- El sitio debe terminar en `.atlassian.net`. Lo valida `store` al configurar y otra vez `transport` al crear `JiraTenant`. Basic nunca va a otro host.
 - La lectura tiene dos barreras: los scopes en el servidor y `transport` en la app. Si el servidor no hiciera cumplir los scopes, `transport` igual impide escribir.
 - Un 401 se muestra como "El token de Jira venció o fue revocado". Las alertas antes del vencimiento son de #13.
 
@@ -111,7 +111,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 ### Consecuencias
 
 - Buena: ningún secret de la app va en el repo, ni para GitHub ni para Jira.
-- Buena: en GitHub y en Jira el servidor limita la lectura, y `transport` vuelve a limitarla.
+- Buena: en GitHub el servidor limita la lectura. En Jira también, si hace cumplir los scopes con Basic (no verificado). En los dos, `transport` vuelve a limitarla.
 - Buena: el token de Jira vence solo; un token olvidado no queda vivo para siempre.
 - Mala: la GitHub App hay que instalarla en cada cuenta y org. En una org depende del owner.
 - Mala: hay que registrar una GitHub App nueva y cambiar el `client_id`. La OAuth App de 0002 queda sin uso.
@@ -138,24 +138,20 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - Bueno: device flow y refresh sin client secret, igual que hoy.
 - Malo: hay que instalarla en cada cuenta y org.
 
-### GitHub 2. OAuth App con `security_events`
+### GitHub 2. OAuth App de 0002
 
 - Bueno: no hay que instalar nada; basta con autorizar.
-- Malo: `repo` y `security_events` dan escritura. Solo el código la frena.
+- Bueno: `repo` ya incluye `security_events`, así que lee las alertas sin pedir otro scope.
+- Malo: `repo` da escritura sobre todos los repos del usuario. Solo el código la frena.
 
-### GitHub 3. OAuth App sin `security_events`
-
-- Bueno: el token no puede tocar alertas.
-- Malo: sin Dependabot ni code scanning, que están en la V1. `repo` sigue dando escritura.
-
-### GitHub 4. Fine-grained PAT de solo lectura (no discutida)
+### GitHub 3. Fine-grained PAT de solo lectura (no discutida)
 
 - Bueno: GitHub impone la lectura y el token vence.
 - Malo: el usuario lo crea, lo pega y lo renueva a mano. Una org puede exigir aprobar cada PAT.
 
 ### Jira 1. API token con scopes
 
-- Bueno: la lectura la impone el servidor, sin secret de la app.
+- Bueno: la lectura la impone el servidor si hace cumplir los scopes con Basic (no verificado), sin secret de la app.
 - Bueno: vence solo.
 - Malo: se pega a mano y se renueva cada año como máximo.
 - Malo: Atlassian no lo recomienda para apps distribuidas.
@@ -177,6 +173,7 @@ Queda preparado y no se implementa en la V1. Plane self-hosted Community solo ti
 - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens
 - https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party
 - https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
+- https://docs.github.com/en/rest/apps/installations
 - https://docs.github.com/en/rest/dependabot/alerts
 - https://docs.github.com/en/rest/code-scanning/code-scanning
 - https://docs.github.com/en/rest/secret-scanning/secret-scanning

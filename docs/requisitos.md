@@ -102,7 +102,7 @@ Cada capacidad de cada servicio es un módulo incluido en el build que se prende
 ## Datos
 
 - Al abrir se muestra la caché del disco y se refresca en segundo plano.
-- La configuración (vistas, pestañas, mods, tema) es un archivo de texto en `$XDG_CONFIG_HOME`, nunca con una credencial.
+- La configuración (vistas, pestañas, mods, tema, servicios y la agrupación de cada proyecto) es un archivo de texto en `$XDG_CONFIG_HOME`, nunca con una credencial.
 - La caché y el estado van en `$XDG_STATE_HOME`.
 - Nada de gists ni de sincronizar con servicios externos.
 

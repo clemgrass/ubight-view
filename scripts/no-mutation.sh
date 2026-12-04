@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# La V1 no escribe: falla si hay una mutation de GraphQL bajo DIR.
+# Hasta la V4 no se escribe: falla si hay una mutation de GraphQL bajo DIR.
 # Salta target/, .tmp/, .worktrees/ y .git/.
 # - En .graphql y .gql, cualquier palabra `mutation` fuera de una línea de
 #   comentario. Un # a mitad de línea puede estar dentro de un string, así que
@@ -40,7 +40,7 @@ while IFS= read -r -d '' file; do
     *) check=graphql_has_mutation ;;
   esac
   if "$check" "$file"; then
-    echo "La V1 no escribe: hay mutation en $file" >&2
+    echo "Hasta la V4 no se escribe: hay mutation en $file" >&2
     found=1
   fi
 done < <(find "$dir" \( -name target -o -name .tmp -o -name .worktrees -o -name .git \) -prune \
