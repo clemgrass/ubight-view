@@ -311,6 +311,72 @@ if grep -qF api.github.com "$work/log/argv"; then fail sondas_github_denegado_si
 
 expect_code sondas_github_graphql_sin_mutation 0 -- "$root/scripts/no-mutation.sh" "$here"
 
+# --- URLs con usuario ------------------------------------------------------
+
+userinfo_rules() { (
+  source "$here/lib.sh"
+  SONDA_RULES=("GET https://{sitio}.atlassian.net/_edge/tenant_info")
+  sonda_allowed GET "$1"
+); }
+expect_code sondas_permite_tenant 0 -- userinfo_rules "https://octo-prueba.atlassian.net/_edge/tenant_info"
+expect_code sondas_rechaza_userinfo 2 -- userinfo_rules "https://evil.example@octo-prueba.atlassian.net/_edge/tenant_info"
+expect_code sondas_rechaza_barra_invertida 2 -- userinfo_rules 'https://octo-prueba.atlassian.net\@evil.example/_edge/tenant_info'
+expect_code sondas_rechaza_espacio 2 -- userinfo_rules "https://octo prueba.atlassian.net/_edge/tenant_info"
+
+# --- jira.sh ---------------------------------------------------------------
+
+jira_routes() {
+  local tenant="$1"
+  {
+    echo "https://octo-prueba.atlassian.net/_edge/tenant_info|200|/dev/null|$tenant"
+    echo "https://api.atlassian.com/ex/jira/*/rest/api/3/field*|200|/dev/null|$fx/jira-fields.json"
+    echo "https://api.atlassian.com/ex/jira/*/rest/agile/1.0/board/*|200|/dev/null|$fx/jira-texto-libre.json"
+    echo "https://api.atlassian.com/ex/jira/*/rest/agile/1.0/board*|200|/dev/null|$fx/jira-boards.json"
+    echo "https://api.atlassian.com/*|200|/dev/null|$fx/jira-texto-libre.json"
+  } >"$work/routes-jira"
+}
+jira_run() { printf '%s\n' "$1" | FAKE_ROUTES="$work/routes-jira" "$here/jira.sh" "${@:2}"; }
+jira_ok() { jira_run tok_inventado_123 J1 octo-prueba.atlassian.net ana@prueba.test PRB TMP; }
+basic_b64="$(printf '%s' 'ana@prueba.test:tok_inventado_123' | base64 -w0)"
+
+fresh
+expect_code sondas_jira_uso_sin_argumentos 1 -- "$here/jira.sh"
+expect_code sondas_jira_uso_corrida_invalida 1 -- jira_run tok_inventado_123 J0 octo-prueba.atlassian.net ana@prueba.test PRB TMP
+expect_code sondas_jira_rechaza_clave_invalida 1 -- jira_run tok_inventado_123 J1 octo-prueba.atlassian.net ana@prueba.test "PRB/../x" TMP
+
+fresh
+expect_code sondas_jira_rechaza_sitio 1 -- jira_run tok_inventado_123 J1 octo-prueba.example.com ana@prueba.test PRB TMP
+expect_out sondas_jira_rechaza_sitio_sin_pedir_token "" "Token de Jira" -- jira_run tok_inventado_123 J1 octo-prueba.example.com ana@prueba.test PRB TMP
+if curl_called; then fail sondas_jira_rechaza_sitio_sin_curl "se llamó a curl"; else pass sondas_jira_rechaza_sitio_sin_curl; fi
+
+jira_routes "$fx/tenant-info.json"
+fresh
+expect_code sondas_jira_token_vacio 1 -- jira_run "" J1 octo-prueba.atlassian.net ana@prueba.test PRB TMP
+
+jira_routes "$fx/tenant-malo.json"
+fresh
+expect_code sondas_jira_cloudid_no_uuid 1 -- jira_ok
+if [[ "$(wc -l <"$work/log/argv")" == 1 ]]; then pass sondas_jira_cloudid_no_uuid_sin_mas_llamadas; else fail sondas_jira_cloudid_no_uuid_sin_mas_llamadas "hubo más llamadas"; fi
+if grep -qF Authorization "$work/log/stdin"; then fail sondas_jira_tenant_sin_basic "tenant_info recibió credencial"; else pass sondas_jira_tenant_sin_basic; fi
+
+jira_routes "$fx/tenant-info.json"
+fresh
+expect_out sondas_jira_corrida "== Corrida J1 ==" "" -- jira_ok
+expect_out sondas_jira_plantilla_en_salida "GET /ex/jira/{cloudId}/rest/agile/1.0/board/{boardId}/sprint [board-proyecto-cm-1]" "" -- jira_ok
+fresh
+expect_out sondas_jira_token_fuera_de_la_salida "" "tok_inventado_123" -- jira_ok
+fresh
+expect_out sondas_jira_basic_fuera_de_la_salida "" "$basic_b64" -- jira_ok
+if grep -qF -e tok_inventado_123 -e "$basic_b64" "$work/log/argv"; then fail sondas_jira_basic_fuera_de_argv "credencial en argv"; else pass sondas_jira_basic_fuera_de_argv; fi
+if grep -qF -e tok_inventado_123 -e "$basic_b64" "$work/log/env"; then fail sondas_jira_basic_no_exportado "credencial en el entorno"; else pass sondas_jira_basic_no_exportado; fi
+if grep -qF "Authorization: Basic $basic_b64" "$work/log/stdin"; then pass sondas_jira_basic_por_stdin; else fail sondas_jira_basic_por_stdin "Basic no llegó por stdin"; fi
+fresh
+expect_out sondas_jira_sin_sitio "" "octo-prueba" -- jira_ok
+fresh
+expect_out sondas_jira_sin_claves "" "PRB" -- jira_ok
+fresh
+expect_out sondas_jira_sin_cloudid "" "11111111-2222" -- jira_ok
+
 if ((failures > 0)); then
   echo "$failures casos de sondas fallaron"
   exit 1

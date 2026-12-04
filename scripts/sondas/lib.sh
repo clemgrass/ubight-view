@@ -46,7 +46,9 @@ _sonda_query_has_exactly() {
 sonda_allowed() {
   local method="$1" url="$2" lower rule rule_method rule_url rule_base rule_query base query pair ok
   lower="${url,,}"
-  if [[ "$lower" == *..* || "$lower" == *%2e* || "$lower" == *%2f* || "$lower" == *%5c* ]]; then
+  # Además de traversal: @ (usuario en la URL, puede esconder otro host), \ y espacios.
+  if [[ "$lower" == *..* || "$lower" == *%2e* || "$lower" == *%2f* || "$lower" == *%5c* ||
+    "$url" == *@* || "$url" == *\\* || "$url" =~ [[:space:]] ]]; then
     echo "sonda: ruta rechazada" >&2
     return 2
   fi
