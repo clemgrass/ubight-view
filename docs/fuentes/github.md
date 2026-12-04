@@ -146,7 +146,7 @@ Esto confirma el riesgo de 0013: quien controla la app y crea una private key le
 - Si el refresh token vence, se vuelve a hacer el device flow (F13).
 - Revocar la autorización revoca sus tokens (F15).
 - Un token de GitHub App subido a un repo o gist público se revoca solo (F15).
-- F15 no dice qué código HTTP devuelve un token vencido o revocado. F17 dice que credenciales inválidas responden 401 y que, tras varios intentos fallidos seguidos, GitHub responde 403 a todo intento de ese usuario por un rato. Que un token revocado dé 401 es (no verificado). Se confirma en G5.
+- F15 no dice qué código HTTP devuelve un token vencido o revocado. F17 dice que credenciales inválidas responden 401 y que, tras varios intentos fallidos seguidos, GitHub responde 403 a todo intento de ese usuario por un rato. Verificado en G5 (2026-12-04): un token revocado da 401 en REST, en GraphQL y en `/rate_limit`. Que uno vencido responda igual es (no verificado).
 - F13 no documenta el error `bad_refresh_token` que usa 0002 (no verificado). Se confirma en el smoke de `auth`, no en este issue.
 - Qué pasa con el token cuando se desinstala la app no está documentado (F16). Se ve en G3.
 
@@ -296,7 +296,7 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 | App no instalada en la org o la cuenta | La app no llega a esos recursos (F14). Para privados, GitHub responde 404 en vez de 403 para no confirmar que existen (F18) | verificado en G3: REST 404 en todo el repo privado de la org; GraphQL 200 con error `NOT_FOUND` en `repository`. `/user/installations` deja de listar la org |
 | Repo u org borrado | 404 (F22). No se distingue de "sin acceso" (F18) | verificado en G4: REST 404 en las cinco llamadas de cada repo; GraphQL 200 con `NOT_FOUND` en `repository`. Igual que la app sin instalar (G3) |
 | Repo renombrado o movido | 301 (F22) | confirmado por doc; `transport` no sigue la redirección si sale de la política (0012) |
-| Credencial revocada o vencida | 401 con credenciales inválidas; tras varios fallos, 403 por un rato (F17) | (no verificado), G5 |
+| Credencial revocada o vencida | 401 con credenciales inválidas; tras varios fallos, 403 por un rato (F17) | revocada, verificado en G5: 401 en REST y en GraphQL, sin cabeceras de cuota. 30 llamadas seguidas con el token revocado no llegaron al 403. La vencida no se probó (dura 8 horas) |
 | Cuota agotada | ver sección 4 | confirmado por doc |
 
 Consecuencia para #13: con REST, un 404 no basta para separar "no existe" de "no tienes acceso". La app puede cruzarlo con `GET /user/installations/{installation_id}/repositories`: si el repo no está en ninguna instalación, el mensaje es "instala la app"; si estaba y ya no aparece, "ya no existe o perdiste acceso". G3 y G4 lo confirman.
@@ -311,7 +311,7 @@ Sin correr. Los resultados se anotan aquí, una línea por llamada, sin valores 
 | G2 | a la app se le quita un permiso (por ejemplo, alertas de Dependabot) y el dueño reaprueba | 403 con `X-Accepted-GitHub-Permissions` | 2026-12-04: ver "Resultado de G2" |
 | G3 | la app desinstalada de la org | org sin la app: qué ve el usuario | 2026-12-04: ver "Resultado de G3" |
 | G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | 2026-12-04: ver "Resultado de G4" |
-| G5 | la autorización de la app revocada por el usuario | el token deja de servir: 401 | |
+| G5 | la autorización de la app revocada por el usuario | el token deja de servir: 401 | 2026-12-04: ver "Resultado de G5" |
 
 Registro de la app (2026-12-04, el dueño):
 
@@ -377,3 +377,14 @@ Estado: borrados los dos repos de la cuenta y la org (con su repo).
 - `GET /user/installations`: 200 con `total_count = 0`. La instalación de la cuenta, que tenía solo los dos repos borrados, ya no aparece. Si GitHub la borró o solo la oculta por no tener repos es (no verificado).
 - Repo ajeno, `/user/orgs` y `/rate_limit`: igual que en G1. El GET con `If-None-Match` no corrió (sin `ETag`, por el 404).
 - Para #13: un repo configurado que responde 404 y cuya cuenta sí está en `/user/installations` dejó de existir o perdiste acceso. Si la cuenta no está, falta instalar la app.
+
+### Resultado de G5 (2026-12-04)
+
+Estado: el dueño revocó la autorización de la app a mitad de la corrida.
+
+- Antes de revocar: `GET /rate_limit` 200.
+- Después: 401 en las 30 llamadas, REST y GraphQL, también en el repo público ajeno, `/user/installations`, `/user/orgs` y `/rate_limit`. El cuerpo trae `documentation_url`, `message` y `status`, sin cabeceras de cuota.
+- No apareció el 403 por intentos fallidos que menciona F17.
+- Para la app: un 401 en cualquier llamada significa "vuelve a iniciar sesión". GraphQL nunca dio 401 por otra causa (G2).
+
+Al terminar G5 no queda ningún recurso de prueba en GitHub. Queda la GitHub App registrada, que es la de la V1.
