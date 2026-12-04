@@ -97,19 +97,19 @@ Notas:
 - `GET /user/installations` está en F7 y su título en F19 es "List app installations accessible to the user access token". La documentación confirma que acepta un user access token.
 - Devuelve solo las instalaciones donde el usuario tiene permiso explícito (read, write o admin), también las que alcanza por ser miembro de una org (F19).
 - `GET /user/installations/{installation_id}/repositories` lista los repos de una instalación a los que el usuario llega. Pide Metadata (read), solo con user access token (F6, F19).
-- Falta confirmar la respuesta real con el token de la app. Se confirma en G1.
+- Verificado en G1 (2026-12-04): con el user access token responde 200 y lista las dos instalaciones de prueba (cuenta y org). La cabecera trae `x-accepted-github-permissions: allows_permissionless_access=true`. `/repositories` de cada instalación responde 200, con `metadata=read`.
 
 ### Orgs del usuario (pendiente 11)
 
 - `GET /user/orgs` está en F7, así que acepta un user access token.
-- F20 dice que con un fine-grained token responde 200 con una lista vacía. No dice qué pasa con un user access token de GitHub App. Si se comporta igual, la lista viene vacía y no sirve para avisar qué orgs no tienen la app (no verificado). Se confirma en G1.
+- F20 dice que con un fine-grained token responde 200 con una lista vacía. Verificado en G1 (2026-12-04): con el user access token de la app también responde 200 con lista vacía, aunque el usuario es dueño de una org que tiene la app. No sirve para avisar qué orgs no tienen la app.
 - F6 no lo asocia a ningún permiso. El permiso de org "Members" cubre `GET /user/memberships/orgs/{org}`, de a una org, no la lista (F6).
-- Hoy va como "(solo sondeo)". Si sirve y pide un permiso nuevo, va con una decisión nueva (0013).
+- Queda como "(solo sondeo)". Para avisar de orgs sin la app habría que pedir un permiso de org, y eso va con una decisión nueva (0013).
 
 ### Repos privados por GraphQL (pendiente 6)
 
 - 0013 da por verificado que el user access token sirve para REST y GraphQL. F28 lo confirma: un token de app (de instalación o de usuario) sirve para GraphQL.
-- Que las consultas de la sección 7 lean un repo privado solo con los permisos de la tabla es (no verificado). F6 no cubre GraphQL. Se confirma en G1, contra el repo privado de prueba.
+- Verificado en G1 (2026-12-04): las tres consultas de la sección 7 leen el repo privado y el de la org sin errores, solo con los permisos de la tabla. `statusCheckRollup.state` llega (`FAILURE` en el PR de prueba) y `stateReason` llega (`NOT_PLANNED` en el issue descartado). Que pidan exactamente esos permisos y no menos se ve en G2.
 
 ### Repos públicos sin la app (pendiente 10)
 
@@ -118,7 +118,7 @@ La documentación se contradice:
 - F8: una GitHub App tiene permiso implícito para leer recursos públicos cuando actúa en nombre de un usuario. Un user access token puede leer recursos públicos por REST y GraphQL.
 - F14: "The app can only access resources in an account where it is installed."
 
-Queda (no verificado). Se confirma en G1, contra un repo público ajeno sin la app.
+Verificado en G1 (2026-12-04): F8 tiene razón para repos públicos. Un repo público ajeno, sin la app, responde 200 por REST (`GET /repos/{owner}/{repo}`) y por GraphQL (consulta de issues). F14 vale para recursos privados.
 
 ### Private key al registrar (pendiente 8)
 
@@ -197,21 +197,22 @@ Supuestos:
   - `pullRequests(first: 50)` con `reviewRequests(first: 10)`, `labels(first: 10)` y `closingIssuesReferences(first: 10)`: 1 + 50 + 50 + 50 = 151;
   - `statusCheckRollup { state }` no es conexión y no suma.
   - Total: 373 peticiones, que dan 4 puntos.
+  - Medido en G1 (2026-12-04), con las tres consultas separadas de `scripts/sondas/`: issues 2, milestones 1, PRs 2. Son 5 puntos por repo. Juntas en una sola consulta con alias deberían costar menos (no verificado).
 - Por repo y ciclo, 4 GET de REST: workflow runs, Dependabot, code scanning y secret scanning.
 - Por ciclo, 1 GET de `/user/installations` y 1 de repositorios por instalación (se suponen 2 instalaciones).
 - Un 304 con `Authorization` no gasta cuota primaria (F3, confirmado).
 
 | Balde | Cálculo | Peor caso por hora | Límite |
 |---|---|---|---|
-| GraphQL | 20 repos × 4 puntos × 12 ciclos | 960 puntos | 5.000 |
+| GraphQL | 20 repos × 5 puntos × 12 ciclos (medido, consultas separadas) | 1.200 puntos | 5.000 |
 | REST | (20 × 4 + 3) × 12 | 996 peticiones | 5.000 |
 | REST con 304 | solo cuentan las respuestas 200 | depende de cuánto cambie; con 80 % de 304, unas 200 | 5.000 |
 
-- Cabe con holgura: el peor caso usa un 19 % de GraphQL y un 20 % de REST.
+- Cabe con holgura: el peor caso usa un 24 % de GraphQL y un 20 % de REST.
 - Un ciclo manda 83 GET de REST seguidos: 83 puntos de los 900 por minuto del límite secundario.
 - GraphQL no tiene peticiones condicionales (es POST, F3). Cada ciclo paga su costo completo.
-- Con 100 repos al mismo ritmo, GraphQL sube a 4.800 puntos por hora. Ahí conviene refrescar más lento.
-- El costo real de la consulta (`rateLimit.cost`) y el gasto de un 304 se confirman en G1.
+- Con 100 repos al mismo ritmo, GraphQL pasa de 5.000 puntos por hora (6.000). Ahí hay que refrescar más lento o juntar consultas.
+- El 304 (G1): el GET con `If-None-Match` respondió 304 y su `x-ratelimit-used` no subió respecto del GET anterior al mismo endpoint. Es consistente con F3, pero no es una prueba limpia: en G1 las respuestas de `core` traen dos series de contadores con distinto `x-ratelimit-reset` (las alertas de Dependabot siempre en una, casi todo lo demás en la otra). F1 avisa que los valores pueden variar entre respuestas.
 
 ## 5. Paginación
 
@@ -284,11 +285,12 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 
 | Caso | Qué dice la documentación | Estado |
 |---|---|---|
-| Code scanning sin GitHub Advanced Security (o sin Code Security, en privados) | 403, "Response if GitHub Advanced Security is not enabled for this repository" (F26). En privados hace falta licencia de Code Security (F33) | código confirmado por doc; el cuerpo, (no verificado), G1 |
+| Code scanning sin GitHub Advanced Security (o sin Code Security, en privados) | 403, "Response if GitHub Advanced Security is not enabled for this repository" (F26). En privados hace falta licencia de Code Security (F33) | verificado en G1: 403 en el repo privado y en el de la org; cuerpo con `documentation_url`, `message` y `status` |
 | Code scanning nunca configurado | 404 "Resource not found" (F26); la doc no dice que sea por esto | (no verificado), G1 |
-| Secret scanning en repo público, o desactivado | 404, "Repository is public, or secret scanning is disabled for the repository" (F27) | confirmado por doc; G1 lo ve en el repo público |
+| Secret scanning desactivado | 404, "Repository is public, or secret scanning is disabled for the repository" (F27) | verificado en G1: 404 en el repo privado y en el de la org |
+| Secret scanning en repo público | F27 dice 404 | **contradice la doc**: en G1 el repo público responde 200 con lista vacía. Hoy viene activo en los públicos |
 | Secret scanning sin ser admin | F27 exige ser admin del repo o de la org; no dice el código | (no verificado), G1 con el repo de la org |
-| Dependabot desactivado | F25 lista 403 y 404 sin explicar la causa | (no verificado), G1 |
+| Dependabot desactivado | F25 lista 403 y 404 sin explicar la causa | verificado en G1: 403 en el repo de la org, que no tiene Dependabot alerts activo. Mismo código que la falta de permiso: hay que mirar `x-accepted-github-permissions` y el cuerpo (G2) |
 | Al token le falta el permiso | REST: 403, `X-Accepted-GitHub-Permissions` y "Resource not accessible by integration" (F8, F18). GraphQL: 401 según F8 | REST confirmado por doc; GraphQL (no verificado), G2 |
 | Org con SAML SSO sin sesión | 403 con `X-GitHub-SSO` (F17) | confirmado por doc; no hay corrida (la org de prueba es gratuita, sin SSO) |
 | App no instalada en la org o la cuenta | La app no llega a esos recursos (F14). Para privados, GitHub responde 404 en vez de 403 para no confirmar que existen (F18) | (no verificado), G3 |
@@ -305,7 +307,7 @@ Sin correr. Los resultados se anotan aquí, una línea por llamada, sin valores 
 
 | Corrida | Estado | Qué confirma | Resultado |
 |---|---|---|---|
-| G1 | todo creado, la app con todos sus permisos | caso feliz de cada capacidad, cuota, paginación, `/user/orgs`, `/user/installations`, repo público ajeno | |
+| G1 | todo creado, la app con todos sus permisos | caso feliz de cada capacidad, cuota, paginación, `/user/orgs`, `/user/installations`, repo público ajeno | 2026-12-04: ver "Resultado de G1" |
 | G2 | a la app se le quita un permiso (por ejemplo, alertas de Dependabot) y el dueño reaprueba | 403 con `X-Accepted-GitHub-Permissions` | |
 | G3 | la app desinstalada de la org | org sin la app: qué ve el usuario | |
 | G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | |
@@ -317,3 +319,25 @@ Registro de la app (2026-12-04, el dueño):
 - GitHub no exigió una private key, y no se generó ninguna (pendiente 8).
 - Metadata es obligatorio, como mínimo "Read-only".
 - La app quedó sin Callback URL, con device flow, tokens que expiran, sin webhook y con los nueve permisos de la sección 2 en "Read-only".
+
+### Resultado de G1 (2026-12-04)
+
+Una línea por llamada. Sin cabeceras de cuota (ver sección 4).
+
+| Llamada | privado | público | org |
+|---|---|---|---|
+| `GET /repos/{owner}/{repo}` | 200 | 200 | 200 |
+| `GET …/actions/runs` | 200, `Link: rel=next,last` | 200, vacío | 200 |
+| `GET …/dependabot/alerts` | 200, vacío | 200, con alertas, `Link: rel=next` | 403 (Dependabot no activo) |
+| `GET …/code-scanning/alerts` | 403 (sin Advanced Security) | 200, con alertas | 403 |
+| `GET …/secret-scanning/alerts` | 404 | 200, vacío | 404 |
+| `POST /graphql` issues, milestones, PRs | 200, sin errores; costo 2, 1, 2 | 200 | 200 |
+
+- Repo público ajeno sin la app: `GET /repos/{owner}/{repo}` 200 y GraphQL de issues 200.
+- `GET …/dependabot/alerts` con `If-None-Match`: 304.
+- `GET /user/installations`: 200, dos instalaciones. Cada `/repositories`: 200.
+- `GET /user/orgs`: 200, lista vacía.
+- `GET /rate_limit`: 200.
+- `x-accepted-github-permissions` llega también en respuestas 200, con los nombres internos: `actions`, `vulnerability_alerts`, `security_events`, `secret_scanning_alerts`, `metadata`.
+- Los nombres de las cabeceras llegan en minúsculas (HTTP/2).
+- Campos reales de las alertas: Dependabot trae `security_advisory.severity`, `dependency.package.*` y `state`, como dice la sección 7, más `reachability`, `epss` y `cvss_severities`. Code scanning trae `rule.security_severity_level` (`high`), `rule.severity` (`error`) y `most_recent_instance.*`.
