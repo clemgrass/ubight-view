@@ -294,7 +294,7 @@ El detalle por job (`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs`, F24)
 | Al token le falta el permiso | REST: 403, `X-Accepted-GitHub-Permissions` y "Resource not accessible by integration" (F8, F18). GraphQL: 401 según F8 | verificado en G2: REST 403 con `x-accepted-github-permissions`; GraphQL **200** con error `FORBIDDEN` en el `path` del campo, no 401 |
 | Org con SAML SSO sin sesión | 403 con `X-GitHub-SSO` (F17) | confirmado por doc; no hay corrida (la org de prueba es gratuita, sin SSO) |
 | App no instalada en la org o la cuenta | La app no llega a esos recursos (F14). Para privados, GitHub responde 404 en vez de 403 para no confirmar que existen (F18) | verificado en G3: REST 404 en todo el repo privado de la org; GraphQL 200 con error `NOT_FOUND` en `repository`. `/user/installations` deja de listar la org |
-| Repo u org borrado | 404 (F22). No se distingue de "sin acceso" (F18) | (no verificado), G4 |
+| Repo u org borrado | 404 (F22). No se distingue de "sin acceso" (F18) | verificado en G4: REST 404 en las cinco llamadas de cada repo; GraphQL 200 con `NOT_FOUND` en `repository`. Igual que la app sin instalar (G3) |
 | Repo renombrado o movido | 301 (F22) | confirmado por doc; `transport` no sigue la redirección si sale de la política (0012) |
 | Credencial revocada o vencida | 401 con credenciales inválidas; tras varios fallos, 403 por un rato (F17) | (no verificado), G5 |
 | Cuota agotada | ver sección 4 | confirmado por doc |
@@ -310,7 +310,7 @@ Sin correr. Los resultados se anotan aquí, una línea por llamada, sin valores 
 | G1 | todo creado, la app con todos sus permisos | caso feliz de cada capacidad, cuota, paginación, `/user/orgs`, `/user/installations`, repo público ajeno | 2026-12-04: ver "Resultado de G1" |
 | G2 | a la app se le quita un permiso (por ejemplo, alertas de Dependabot) y el dueño reaprueba | 403 con `X-Accepted-GitHub-Permissions` | 2026-12-04: ver "Resultado de G2" |
 | G3 | la app desinstalada de la org | org sin la app: qué ve el usuario | 2026-12-04: ver "Resultado de G3" |
-| G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | |
+| G4 | los dos repos y la org borrados | qué responde un repo o una org que dejó de existir | 2026-12-04: ver "Resultado de G4" |
 | G5 | la autorización de la app revocada por el usuario | el token deja de servir: 401 | |
 
 Registro de la app (2026-12-04, el dueño):
@@ -367,3 +367,13 @@ Estado: la app desinstalada de la org. La instalación de la cuenta sigue.
 - `GET /user/installations`: 200 y una sola instalación (la de la cuenta). Solo se recorrió una `/repositories`.
 - Repos de la cuenta, repo ajeno, `/user/orgs` y `/rate_limit`: igual que en G1. El GET con `If-None-Match` volvió a dar 304.
 - Consecuencia para #13: "app no instalada" y "repo que no existe" se ven igual (404 y `NOT_FOUND`). Lo que los separa es `/user/installations`: si la cuenta dueña del repo no está en la lista, falta instalar la app.
+
+### Resultado de G4 (2026-12-04)
+
+Estado: borrados los dos repos de la cuenta y la org (con su repo).
+
+- Los tres repos, REST: 404 en las cinco llamadas, con `x-accepted-github-permissions: metadata=read`.
+- Los tres repos, GraphQL: 200 con error `NOT_FOUND` en `repository`.
+- `GET /user/installations`: 200 con `total_count = 0`. La instalación de la cuenta, que tenía solo los dos repos borrados, ya no aparece. Si GitHub la borró o solo la oculta por no tener repos es (no verificado).
+- Repo ajeno, `/user/orgs` y `/rate_limit`: igual que en G1. El GET con `If-None-Match` no corrió (sin `ETag`, por el 404).
+- Para #13: un repo configurado que responde 404 y cuya cuenta sí está en `/user/installations` dejó de existir o perdiste acceso. Si la cuenta no está, falta instalar la app.
