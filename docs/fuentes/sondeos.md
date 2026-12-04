@@ -133,7 +133,17 @@ scripts/sondas/jira.sh J1 SITIO.atlassian.net EMAIL PRB TMP | tee .tmp/sondas/J1
 | J4 | devuelve el acceso y manda los dos proyectos a la papelera | a confirmar |
 | J5 | nada; el script hace una llamada, te pide revocar los dos tokens y presionar Enter | después de revocar: 401 en todo |
 
-Al final puedes borrar el sitio y la segunda cuenta.
+### 5. Limpieza
+
+En este orden (rutas de support.atlassian.com, leídas el 2026-12-04):
+
+1. **Vacía la papelera.** Con la cuenta admin, en Jira: ⚙️ Settings → Spaces → Trash → ••• en cada espacio → Delete permanently. No se puede deshacer. Si no lo haces, se borran solos a los 60 días.
+2. **Saca a la segunda cuenta del sitio.** admin.atlassian.com → Directory → Users (o Users) → la cuenta → ••• → Remove user. No borra la cuenta.
+3. **Borra la segunda cuenta.** Entra con ella a id.atlassian.com → Account settings → Account preferences → Delete account. Tiene 14 días de gracia. Mientras corren, se cancela con Cancel deletion.
+4. **Desactiva Jira Free.** admin.atlassian.com → Billing → Subscriptions → Jira → Manage → ••• → Deactivate. Si Jira no aparece ahí, usa my.atlassian.com → Cancel Subscription. En Free se desactiva al tiro. Los datos se retienen hasta 60 días.
+5. **Borra la organización, después de la espera.** Organization settings → Profile → Delete organization. Con la facturación antigua se puede desde el día siguiente a los 15 días de cancelar. Con la nueva, 60 días más. Si la opción no aparece, se pide a soporte.
+
+Tu cuenta personal no se toca: la cuenta de Atlassian vive aparte del sitio y de la organización (no verificado para el borrado del sitio).
 
 ## Después de cada corrida
 
