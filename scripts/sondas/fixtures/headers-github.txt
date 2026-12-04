@@ -1,0 +1,12 @@
+HTTP/2 200
+Server: GitHub.com
+Set-Cookie: _gh_sess=abc
+X-GitHub-Request-Id: 1234:ABCD
+ETag: W/"abc123"
+X-RateLimit-Limit: 5000
+X-RateLimit-Remaining: 4999
+x-ratelimit-resource: core
+X-Accepted-GitHub-Permissions: dependabot_alerts=read
+X-GitHub-SSO: required; url=https://github.com/orgs/octo-prueba/sso?authorization_request=x
+Link: <https://api.github.com/repos/octo-prueba/demo/dependabot/alerts?page=2>; rel="next", <https://api.github.com/repos/octo-prueba/demo/dependabot/alerts?page=5>; rel="last"
+
