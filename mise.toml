@@ -45,8 +45,8 @@ run = [
 ]
 
 [tasks.ram]
-description = "Mide RSS y PSS en reposo"
-run = "echo 'mise run ram: pendiente del issue #6' >&2; exit 1"
+description = "Mide RSS y PSS en reposo: mise run ram -- BINARIO [ARGS]"
+run = "scripts/ram.sh"
 
 [tasks.smoke]
 description = "Prueba contra el GitHub real. Solo la corre el dueño"
