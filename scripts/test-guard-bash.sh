@@ -287,6 +287,9 @@ expect_allow commit_con_archivo_pasa "git commit -F .tmp/mensaje" "$repo_rama"
 # Leer la configuración de git no la cambia.
 expect_allow git_config_get_remote_pasa "git config --get remote.origin.url" "$repo_rama"
 expect_allow git_config_list_pasa "git config --list" "$repo_rama"
+expect_block git_config_get_en_valor_bloquea "configuración de git" "git config alias.x '!git push -f # --get'" "$repo_rama"
+expect_block git_config_list_como_valor_bloquea "configuración de git" "git config alias.x list" "$repo_rama"
+expect_allow git_config_get_nuevo_pasa "git config get remote.origin.url" "$repo_rama"
 
 # --- settings.json ---
 

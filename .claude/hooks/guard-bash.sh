@@ -310,12 +310,11 @@ check_git() {
       done
       ;;
     config)
-      # Alias, hooks, remotos y push pueden saltarse estas reglas. Leerlos no.
-      for w in "${rest[@]}"; do
-        case "$w" in
-          --get* | --list | -l | get | list) return 0 ;;
-        esac
-      done
+      # Alias, hooks, remotos y push pueden saltarse estas reglas. Leerlos no: una
+      # lectura lleva la acción primero y, a lo más, una clave y un patrón.
+      case "${rest[0]:-}" in
+        --get* | --list | -l | get | list) ((${#rest[@]} > 3)) || return 0 ;;
+      esac
       for w in "${rest[@]}"; do
         case "${w,,}" in
           alias.* | core.hookspath* | remote.* | push.* | include.* | includeif.*) block "$MSG_GIT_CONFIG" ;;
