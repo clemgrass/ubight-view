@@ -109,6 +109,25 @@ if shellcheck "$hook" >"$work/sc" 2>&1; then ok hook_pasa_shellcheck; else
   fail hook_pasa_shellcheck "$(cat "$work/sc")"
 fi
 
+# --- Instalar, tareas del dueño y dependencias ---
+
+expect_block sudo_bloquea "con !" "sudo pacman -S jq"
+expect_block yay_bloquea "con !" "yay -Syu"
+expect_block rustup_bloquea "con !" "rustup update"
+expect_block mise_install_bloquea "con !" "mise install"
+expect_block mise_use_corto_bloquea "con !" "mise u jq@1"
+expect_block mise_upgrade_bloquea "con !" "mise up"
+expect_block cargo_install_con_mise_bloquea "con !" "mise exec -- cargo install ripgrep"
+expect_allow mise_ls_pasa "mise ls"
+expect_block smoke_bloquea "los corre el dueño" "mise run smoke"
+expect_block smoke_corto_bloquea "los corre el dueño" "mise r smoke"
+expect_block setup_directo_bloquea "los corre el dueño" "mise setup"
+expect_block smoke_con_cd_bloquea "los corre el dueño" "mise -C . run smoke"
+expect_allow mise_run_ci_pasa "mise run ci"
+expect_ask cargo_add_pregunta "dependencia" "mise exec -- cargo add serde"
+expect_ask cargo_update_pregunta "dependencia" "mise exec -- cargo update -p ureq"
+expect_allow cargo_tree_pasa "mise exec -- cargo tree"
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1

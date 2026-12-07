@@ -43,6 +43,11 @@ drop_options() {
 segment_words() {
   local seg="${1//[\"\']/}"
   read -ra WORDS <<<"$seg" || true
+  strip_prefixes
+}
+
+# strip_prefixes: quita de WORDS los prefijos de segment_words.
+strip_prefixes() {
   while ((${#WORDS[@]})); do
     local first="${WORDS[0]#\\}"
     if [[ "$first" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
@@ -87,12 +92,74 @@ segment_words() {
   done
 }
 
+MSG_INSTALL="no instales ni actualices nada: dale el comando al dueño con ! adelante."
+
+# first_arg: imprime la primera palabra de WORDS después de WORDS[0] que no es una opción.
+first_arg() {
+  local w
+  for w in "${WORDS[@]:1}"; do
+    [[ "$w" == -* ]] || {
+      echo "$w"
+      return
+    }
+  done
+}
+
+# check_cargo_via_mise: WORDS es un cargo que corre con `mise exec`.
+check_cargo_via_mise() {
+  case "$(first_arg)" in
+    install) block "$MSG_INSTALL" ;;
+    add | remove | rm | update | upgrade) ask "cambia una dependencia de Cargo: el dueño aprueba cada crate (AGENTS.md)." ;;
+  esac
+}
+
+# check_mise: WORDS es un comando de mise.
+check_mise() {
+  local sub
+  # Opciones globales de mise antes del subcomando, algunas con valor aparte.
+  WORDS=("${WORDS[@]:1}")
+  drop_options "-C --cd -E --env -j --jobs"
+  WORDS=(mise "${WORDS[@]}")
+  sub="$(first_arg)"
+  case "$sub" in
+    install | i | use | u | upgrade | up | self-update | plugins | plugin | p)
+      block "$MSG_INSTALL"
+      ;;
+    smoke | setup)
+      block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
+      ;;
+    run | r)
+      local w
+      for w in "${WORDS[@]:2}"; do
+        [[ "$w" != smoke && "$w" != setup ]] || block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
+      done
+      ;;
+    exec | x)
+      local i
+      for ((i = 1; i < ${#WORDS[@]}; i++)); do
+        [[ "${WORDS[i]}" == -- ]] && break
+      done
+      ((i < ${#WORDS[@]})) || return 0
+      WORDS=("${WORDS[@]:i+1}")
+      strip_prefixes
+      ((${#WORDS[@]})) || return 0
+      if [[ "${WORDS[0]}" == cargo ]]; then
+        check_cargo_via_mise
+      else
+        check_segment
+      fi
+      ;;
+  esac
+}
+
 # check_segment: revisa WORDS.
 check_segment() {
   case "${WORDS[0]}" in
     cargo | cargo-*)
       block "corre cargo con \`mise run <tarea>\` o \`mise exec -- cargo …\` (0005): el cargo del sistema va antes en el PATH."
       ;;
+    sudo | pacman | yay | paru | rustup) block "$MSG_INSTALL" ;;
+    mise) check_mise ;;
   esac
 }
 
