@@ -314,11 +314,63 @@ gh_positionals() {
   done
 }
 
+MSG_SECRETS="no leas secretos ni pidas el token (CLAUDE.md). Si hace falta algo de ahí, pídeselo al dueño."
+MSG_GH_SETTINGS="no cambies settings de GitHub (releases, repo, secretos, rulesets, permisos): dale los pasos al dueño."
+
+# check_gh_api: WORDS es `gh api …`. Solo lectura: GET sin campos, o GraphQL sin
+# mutation.
+check_gh_api() {
+  local w next="" method="" fields=0 graphql=0
+  for w in "${WORDS[@]:2}"; do
+    if [[ "$next" == method ]]; then
+      method="$w"
+      next=""
+      continue
+    fi
+    case "$w" in
+      -X | --method) next=method ;;
+      --method=*) method="${w#--method=}" ;;
+      -X?*) method="${w#-X}" ;;
+      -f | -F | --field | --raw-field | --input | -f?* | -F?* | --field=* | --raw-field=* | --input=*) fields=1 ;;
+      graphql) graphql=1 ;;
+    esac
+  done
+  if [[ -n "$method" && "${method^^}" != GET ]]; then block "$MSG_GH_SETTINGS"; fi
+  if ((fields)) && { ((!graphql)) || [[ "${WORDS[*]}" == *mutation* ]]; }; then
+    block "$MSG_GH_SETTINGS"
+  fi
+}
+
 # check_gh: WORDS es un comando de gh.
 check_gh() {
+  local w
   gh_positionals
-  if [[ "${GH_POS[0]:-} ${GH_POS[1]:-}" == "pr merge" ]]; then
-    block "$MSG_MAIN"
+  case "${GH_POS[0]:-} ${GH_POS[1]:-}" in
+    "pr merge") block "$MSG_MAIN" ;;
+    "auth token") block "$MSG_SECRETS" ;;
+    "auth status")
+      for w in "${WORDS[@]:1}"; do
+        [[ "$w" != -t && "$w" != --show-token ]] || block "$MSG_SECRETS"
+      done
+      ;;
+    "release create" | "release edit" | "release delete" | "release delete-asset" | "release upload" | \
+      "repo edit" | "repo delete" | "repo rename" | "repo archive" | "repo unarchive" | "repo deploy-key" | \
+      "secret set" | "secret delete" | "secret remove" | "variable set" | "variable delete" | \
+      "ssh-key add" | "ssh-key delete" | "gpg-key add" | "gpg-key delete")
+      block "$MSG_GH_SETTINGS"
+      ;;
+  esac
+  [[ "${GH_POS[0]:-}" != api ]] || check_gh_api
+}
+
+# check_full_text CMD: busca rutas de secretos en el texto completo del comando.
+check_full_text() {
+  local end='($|[/[:space:]"'"'"'])'
+  local ssh_re="(^|[^A-Za-z0-9_.-])\.ssh$end"
+  local gh_re="\.config/gh$end"
+  local env_re='(^|[[:space:]/"'"'"'=<])\.env'
+  if [[ "$1" =~ $ssh_re || "$1" =~ $gh_re || "$1" =~ $env_re || "$1" == *.local/share/keyrings* ]]; then
+    block "$MSG_SECRETS"
   fi
 }
 
@@ -329,6 +381,7 @@ check_segment() {
       block "corre cargo con \`mise run <tarea>\` o \`mise exec -- cargo …\` (0005): el cargo del sistema va antes en el PATH."
       ;;
     sudo | pacman | yay | paru | rustup) block "$MSG_INSTALL" ;;
+    secret-tool | busctl | dbus-send | dbus-monitor | gdbus | qdbus) block "$MSG_SECRETS" ;;
     mise) check_mise ;;
     git) check_git ;;
     gh) check_gh ;;
@@ -348,6 +401,8 @@ HOOK_CWD="${parsed%%$'\n'*}"
 command="${parsed#*$'\n'}"
 [[ "$parsed" == *$'\n'* ]] || command=""
 export HOOK_CWD
+
+check_full_text "$command"
 
 while IFS= read -r segment; do
   WORDS=()

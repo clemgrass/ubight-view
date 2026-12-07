@@ -188,6 +188,31 @@ expect_block push_tras_cd_a_main_bloquea "squash" "cd $repo_main && git push" "$
 expect_block push_con_git_dir_bloquea "git -C" "git --git-dir=$repo_main/.git push" "$repo_rama"
 expect_block gh_pr_merge_con_repo_bloquea "squash" "gh pr -R o/r merge 20" "$repo_rama"
 
+# --- Secretos y settings de GitHub ---
+
+expect_block ssh_bloquea "secretos" "cat ~/.ssh/id_ed25519"
+expect_block keyrings_bloquea "secretos" "ls ~/.local/share/keyrings"
+expect_block gh_config_bloquea "secretos" "grep -r token ~/.config/gh"
+expect_block env_file_bloquea "secretos" "source .env.local"
+expect_allow no_token_env_pasa "scripts/no-token-env.sh"
+expect_block secret_tool_bloquea "secretos" "secret-tool lookup service gh"
+expect_block dbus_send_bloquea "secretos" "dbus-send --session --print-reply --dest=org.freedesktop.secrets /"
+expect_block busctl_bloquea "secretos" "busctl --user list"
+expect_block gh_auth_token_bloquea "secretos" "gh auth token"
+expect_block gh_auth_status_t_bloquea "secretos" "gh auth status -t"
+expect_allow gh_auth_status_pasa "gh auth status"
+expect_block gh_release_create_bloquea "settings de GitHub" "gh release create v1.0.0"
+expect_allow gh_release_list_pasa "gh release list"
+expect_block gh_repo_edit_bloquea "settings de GitHub" "gh repo edit --description x"
+expect_block gh_secret_set_bloquea "settings de GitHub" "gh secret set X"
+expect_block gh_api_put_bloquea "settings de GitHub" "gh api -X PUT repos/o/r/rulesets/1"
+expect_block gh_api_campo_bloquea "settings de GitHub" "gh api repos/o/r/labels -f name=x"
+expect_block gh_api_graphql_mutation_bloquea "settings de GitHub" "gh api graphql -f query='mutation { x }'"
+expect_allow gh_api_get_pasa "gh api repos/o/r/releases --jq '.[0].tag_name'"
+expect_allow gh_api_graphql_query_pasa "gh api graphql -f query='query { viewer { login } }'"
+expect_allow gh_issue_comment_pasa "gh issue comment 4 --body hola"
+expect_allow gh_pr_create_pasa "gh pr create --title t --body b"
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1
