@@ -97,6 +97,9 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
   - escribir en `.git/config` o `.git/hooks`;
   - `mise config set`, `mise settings set`, `mise unuse`, `mise uninstall`, `mise trust` y `mise implode`;
   - un comando que empieza con `for`, `case`, `select`, `coproc`, `builtin` o `function`, o con una redirección `>&`, `<&` o `<<`;
+  - opciones agrupadas que llevan valor en `env` y `exec` (`env -iS'…'`, `exec -la nombre …`);
+  - `xargs` con un lanzador antes de git, gh, mise o cargo (`xargs nice git …`);
+  - lanzadores que no están en la lista del hook (`strace`, `ltrace` y otros) y que corren git, gh, mise, cargo o un shell;
   - otros comandos de git que mueven la rama: `rebase`, `bisect`, `symbolic-ref`, `update-ref`, `worktree`, `stash` y `branch -m`.
 - Mala: un `ask` se puede aprobar por costumbre.
 - Mala: jq es una herramienta más. Si falta, el hook bloquea todo Bash hasta instalarla.
