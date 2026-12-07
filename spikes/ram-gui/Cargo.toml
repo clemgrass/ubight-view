@@ -1,0 +1,26 @@
+# Prueba de RAM de la decisión 0001 (#6). Workspace aparte: no entra al build,
+# a los tests ni al cargo deny del producto, porque Slint y las fuentes de egui
+# traen licencias que deny.toml no permite. Ver README.md.
+
+[workspace]
+resolver = "3"
+members = ["bandeja-egui", "bandeja-slint"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+# Perfil de la 0001.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Mismo perfil, optimizando tamaño.
+[profile.release-z]
+inherits = "release"
+opt-level = "z"

@@ -1,0 +1,15 @@
+[package]
+name = "bandeja-slint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Un renderer por build: se compila con --features software o --features femtovg.
+[features]
+software = ["slint/renderer-software"]
+femtovg = ["slint/renderer-femtovg"]
+
+[dependencies]
+# Solo Wayland, con accesibilidad como la UI real.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "accessibility"] }
