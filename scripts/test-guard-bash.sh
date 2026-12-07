@@ -277,6 +277,23 @@ expect_allow git_add_pasa "git add mise.toml"
 expect_allow redireccion_a_otro_pasa "grep jq mise.toml > .tmp/salida"
 expect_allow protegidos_ignora_texto_en_gh_comment 'gh issue comment 4 --body "cambia mise.toml"'
 
+# --- settings.json ---
+
+expect_block bloqueo_gana_a_pregunta "mise exec -- cargo" "sed -i x mise.toml; cargo build"
+
+settings="$root/.claude/settings.json"
+# check_settings NAME JQ_EXPR: el filtro debe dar true sobre settings.json.
+check_settings() {
+  if jq -e "$2" "$settings" >/dev/null 2>&1; then ok "$1"; else fail "$1" "falla: $2"; fi
+}
+check_settings settings_es_json_valido '.hooks.PreToolUse[0].matcher == "Bash"'
+check_settings settings_registra_el_hook \
+  '.hooks.PreToolUse[0].hooks[0].command | contains(".claude/hooks/guard-bash.sh")'
+check_settings settings_tiene_ask_de_control \
+  '.permissions.ask | index("Edit(mise.toml)") != null and index("Edit(.claude/**)") != null'
+check_settings settings_tiene_deny_de_secretos \
+  '.permissions.deny | index("Read(~/.ssh/**)") != null and index("Bash(gh auth token *)") != null'
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1

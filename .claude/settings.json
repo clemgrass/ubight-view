@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(~/.local/share/keyrings/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.config/gh/**)",
+      "Read(.env*)",
+      "Bash(secret-tool *)",
+      "Bash(gh auth token *)",
+      "Bash(sudo *)",
+      "Bash(pacman *)",
+      "Bash(yay *)",
+      "Bash(paru *)",
+      "Bash(rustup *)",
+      "Bash(cargo install *)",
+      "Bash(mise install *)",
+      "Bash(mise use *)",
+      "Bash(mise upgrade *)",
+      "Bash(mise run smoke *)",
+      "Bash(mise run setup *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(gh pr merge *)"
+    ],
+    "ask": [
+      "Edit(.claude/**)",
+      "Edit(deny.toml)",
+      "Edit(mise.toml)",
+      "Edit(rust-toolchain.toml)",
+      "Edit(.cargo/**)",
+      "Edit(.github/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-bash.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
