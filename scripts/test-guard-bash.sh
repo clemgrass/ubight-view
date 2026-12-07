@@ -168,6 +168,19 @@ expect_block no_verify_push_bloquea "--no-verify" "git push --no-verify" "$repo_
 expect_allow commit_normal_pasa 'git commit -m "feat: algo"' "$repo_rama"
 expect_block merge_en_main_con_c_bloquea "squash" "git -C $repo_main merge feat/x" "$repo_rama"
 expect_allow git_push_fuera_de_repo "git push origin feat/x" "$work/no-existe"
+# Bordes de la segunda revisión de seguridad del 2026-12-07.
+expect_block git_c_bloquea "configuración de git" "git -c core.hooksPath=/dev/null commit -m x" "$repo_rama"
+expect_block git_config_alias_bloquea "configuración de git" "git config alias.p 'push -f'" "$repo_rama"
+expect_block git_config_env_bloquea "configuración de git" "GIT_CONFIG_PARAMETERS=x git push" "$repo_rama"
+expect_allow git_config_lectura_pasa "git config user.name" "$repo_rama"
+expect_block push_force_abreviado_bloquea "force push" "git push --forc" "$repo_rama"
+expect_block push_mirror_abreviado_bloquea "force push" "git push --mirr origin" "$repo_rama"
+expect_block no_verify_abreviado_bloquea "--no-verify" "git commit --no-verif -m x" "$repo_rama"
+expect_allow commit_all_pasa "git commit --all -m x" "$repo_rama"
+expect_block push_head_desde_main_bloquea "squash" "git push origin HEAD" "$repo_main"
+expect_block push_tras_cd_a_main_bloquea "squash" "cd $repo_main && git push" "$repo_rama"
+expect_block push_con_git_dir_bloquea "git -C" "git --git-dir=$repo_main/.git push" "$repo_rama"
+expect_block gh_pr_merge_con_repo_bloquea "squash" "gh pr -R o/r merge 20" "$repo_rama"
 
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"

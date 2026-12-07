@@ -51,6 +51,7 @@ strip_prefixes() {
   while ((${#WORDS[@]})); do
     local first="${WORDS[0]#\\}"
     if [[ "$first" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+      [[ "$first" != GIT_CONFIG* ]] || block "$MSG_GIT_CONFIG"
       WORDS=("${WORDS[@]:1}")
       continue
     fi
@@ -180,6 +181,7 @@ check_mise() {
 MSG_FORCE="sin force push. Si de verdad hace falta reescribir la rama, que lo decida y lo haga el dueño."
 MSG_TAGS="los tags los empuja el dueño. Empuja solo tu rama."
 MSG_MAIN="el merge a main lo hace el dueño, con squash en el PR. Empuja solo tu rama."
+MSG_GIT_CONFIG="no cambies la configuración de git en la línea de comandos ni sus alias: pueden saltarse estos controles."
 MSG_NO_VERIFY="sin --no-verify: arregla lo que falla. Si el mensaje de commit nombra la opción, usa git commit -F .tmp/mensaje."
 
 # git_branch DIR: rama actual de DIR, o nada si DIR no es un repo.
@@ -193,16 +195,28 @@ git_is_tag() {
   [[ -n "$1" ]] && git -C "$1" rev-parse -q --verify "refs/tags/$2" >/dev/null 2>&1
 }
 
+# long_abbrev WORD OPTS…: verdadero si WORD (`--algo` o `--algo=valor`) es una
+# opción larga de OPTS o una abreviatura suya. git acepta abreviaturas.
+long_abbrev() {
+  local name="${1#--}" o
+  name="${name%%=*}"
+  [[ "$1" == --* && -n "$name" ]] || return 1
+  for o in "${@:2}"; do
+    [[ "$o" != "$name"* ]] || return 0
+  done
+  return 1
+}
+
 # check_push DIR ARGS…: revisa los argumentos de `git push`.
 check_push() {
-  local dir="$1" w r dst have_remote=0
+  local dir="$1" w r dst branch have_remote=0
   shift
   local -a refspecs=()
   for w in "$@"; do
+    if long_abbrev "$w" force force-with-lease force-if-includes mirror; then block "$MSG_FORCE"; fi
+    if long_abbrev "$w" tags follow-tags; then block "$MSG_TAGS"; fi
+    if long_abbrev "$w" all branches; then block "$MSG_MAIN"; fi
     case "$w" in
-      --force* | --mirror) block "$MSG_FORCE" ;;
-      --tags | --follow-tags) block "$MSG_TAGS" ;;
-      --all | --branches) block "$MSG_MAIN" ;;
       --*) ;;
       -*) [[ "$w" != *f* ]] || block "$MSG_FORCE" ;;
       *)
@@ -210,21 +224,23 @@ check_push() {
         ;;
     esac
   done
+  branch="$(git_branch "$dir")"
   for r in "${refspecs[@]}"; do
     [[ "$r" != +* ]] || block "$MSG_FORCE"
     [[ "$r" != *refs/tags/* ]] || block "$MSG_TAGS"
     dst="${r##*:}"
     [[ "${dst#refs/heads/}" != main ]] || block "$MSG_MAIN"
+    if [[ "$branch" == main && ("$dst" == HEAD || "$dst" == @) ]]; then block "$MSG_MAIN"; fi
     if [[ "$r" != *:* ]] && git_is_tag "$dir" "$r"; then block "$MSG_TAGS"; fi
   done
-  if ((${#refspecs[@]} == 0)) && [[ "$(git_branch "$dir")" == main ]]; then
+  if ((${#refspecs[@]} == 0)) && [[ "$branch" == main ]]; then
     block "$MSG_MAIN"
   fi
 }
 
 # check_git: WORDS es un comando de git.
 check_git() {
-  local dir="$HOOK_CWD" sub w
+  local dir="$HOOK_CWD" sub w unknown_repo=0
   local -a rest=("${WORDS[@]:1}")
   # Opciones globales antes del subcomando. -C cambia el repo que se revisa.
   while ((${#rest[@]})) && [[ "${rest[0]}" == -* ]]; do
@@ -234,19 +250,39 @@ check_git() {
         [[ "$w" == /* || -z "$dir" ]] && dir="$w" || dir="$dir/$w"
         rest=("${rest[@]:2}")
         ;;
-      -c | --git-dir | --work-tree | --namespace) rest=("${rest[@]:2}") ;;
+      -c | --config-env*) block "$MSG_GIT_CONFIG" ;;
+      --git-dir | --work-tree)
+        unknown_repo=1
+        rest=("${rest[@]:2}")
+        ;;
+      --git-dir=* | --work-tree=*)
+        unknown_repo=1
+        rest=("${rest[@]:1}")
+        ;;
+      --namespace) rest=("${rest[@]:2}") ;;
       *) rest=("${rest[@]:1}") ;;
     esac
   done
   sub="${rest[0]:-}"
   rest=("${rest[@]:1}")
   for w in "${rest[@]}"; do
-    [[ "$w" != --no-verify ]] || block "$MSG_NO_VERIFY"
+    if [[ "${w#--}" == no-v* ]] && long_abbrev "$w" no-verify; then block "$MSG_NO_VERIFY"; fi
   done
+  if ((unknown_repo)) && [[ "$sub" == push || "$sub" == merge ]]; then
+    block "usa \`git -C <repo>\` en vez de --git-dir o --work-tree: así se revisa la rama."
+  fi
   case "$sub" in
     commit)
       for w in "${rest[@]}"; do
         [[ ! "$w" =~ ^-[A-Za-z]*n[A-Za-z]*$ ]] || block "$MSG_NO_VERIFY"
+      done
+      ;;
+    config)
+      # Alias, hooks, remotos y push pueden saltarse estas reglas.
+      for w in "${rest[@]}"; do
+        case "${w,,}" in
+          alias.* | core.hookspath* | remote.* | push.* | include.* | includeif.*) block "$MSG_GIT_CONFIG" ;;
+        esac
       done
       ;;
     push) check_push "$dir" "${rest[@]}" ;;
@@ -254,9 +290,28 @@ check_git() {
   esac
 }
 
+# gh_positionals: deja en GH_POS las palabras de WORDS que no son opciones, sin el
+# valor de -R o --repo.
+gh_positionals() {
+  local w skip=0
+  GH_POS=()
+  for w in "${WORDS[@]:1}"; do
+    if ((skip)); then
+      skip=0
+      continue
+    fi
+    case "$w" in
+      -R | --repo) skip=1 ;;
+      -*) ;;
+      *) GH_POS+=("$w") ;;
+    esac
+  done
+}
+
 # check_gh: WORDS es un comando de gh.
 check_gh() {
-  if [[ "${WORDS[1]:-}" == pr && "${WORDS[2]:-}" == merge ]]; then
+  gh_positionals
+  if [[ "${GH_POS[0]:-} ${GH_POS[1]:-}" == "pr merge" ]]; then
     block "$MSG_MAIN"
   fi
 }
@@ -292,6 +347,16 @@ while IFS= read -r segment; do
   WORDS=()
   segment_words "$segment"
   ((${#WORDS[@]})) || continue
+  if [[ "${WORDS[0]}" == cd ]]; then
+    # Sigue el directorio para las reglas que miran la rama.
+    case "${WORDS[1]:-}" in
+      "" | "~") HOOK_CWD="$HOME" ;;
+      /*) HOOK_CWD="${WORDS[1]}" ;;
+      -) HOOK_CWD="" ;;
+      *) HOOK_CWD="${HOOK_CWD:+$HOOK_CWD/}${WORDS[1]}" ;;
+    esac
+    continue
+  fi
   check_segment
 done < <(split_segments "$command")
 
