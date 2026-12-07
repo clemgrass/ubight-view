@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "superseded by 0016"
 date: 2026-12-03
 decision-makers: dueño del repo
 ---
