@@ -18,11 +18,15 @@ ask() {
   [[ -n "$ASK_REASON" ]] || ASK_REASON="guard-bash: $1"
 }
 
-# split_segments CMD: un segmento por línea. Corta en ; & | ( ) ` $( y saltos de
-# línea, sin mirar comillas: así `sh -c "cargo build"` deja `cargo build` aparte.
+# split_segments CMD: un segmento por línea. Junta las líneas cortadas con `\` y
+# corta en ; & | ( ) ` $( y saltos de línea, sin mirar comillas: así
+# `sh -c "cargo build"` deja `cargo build` aparte. Donde había `$(` o una comilla
+# invertida queda la palabra `$SUBST`, para que las reglas de expansiones la vean.
 split_segments() {
-  local s="${1//\$(/$'\n'}"
-  tr ';&|()`' '[\n*]' <<<"$s"
+  local s="${1//\\$'\n'/}"
+  s="${s//\$(/\$SUBST$'\n'}"
+  s="${s//\`/\$SUBST$'\n'}"
+  tr ';&|()' '[\n*]' <<<"$s"
 }
 
 # drop_options: quita de WORDS las opciones del comando que se acaba de sacar.
@@ -52,7 +56,6 @@ strip_prefixes() {
   while ((${#WORDS[@]})); do
     local first="${WORDS[0]#\\}"
     if [[ "$first" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
-      [[ "$first" != GIT_CONFIG* ]] || block "$MSG_GIT_CONFIG"
       WORDS=("${WORDS[@]:1}")
       continue
     fi
@@ -61,7 +64,7 @@ strip_prefixes() {
         WORDS=("${WORDS[@]:1}")
         drop_options "-u --unset -C --chdir -S --split-string"
         ;;
-      command | exec | nohup | time)
+      command | exec | nohup | time | eval)
         WORDS=("${WORDS[@]:1}")
         drop_options ""
         ;;
@@ -95,6 +98,20 @@ strip_prefixes() {
 }
 
 MSG_INSTALL="no instales ni actualices nada: dale el comando al dueño con ! adelante."
+MSG_EXPANSION="sin variables ni expansiones de shell (\$, \$(…), comillas invertidas, {a,b}) en git, gh, mise ni cargo, ni como nombre de comando: escribe el valor literal. Para mensajes largos usa git commit -F .tmp/mensaje o gh … --body-file .tmp/cuerpo."
+MSG_ENV="no cambies variables GIT_*, CARGO_*, MISE_* ni RUSTUP_* en el comando: cambian la configuración de git, cargo o mise que estas reglas revisan."
+
+# check_expansions: bloquea si una palabra de WORDS tiene una expansión de shell que
+# el hook no puede resolver. Los {owner} de gh api no son expansión: no tienen coma
+# ni `..`.
+check_expansions() {
+  local w
+  for w in "${WORDS[@]}"; do
+    case "$w" in
+      *\$* | *{*,*}* | *{*..*}*) block "$MSG_EXPANSION" ;;
+    esac
+  done
+}
 
 # first_arg: imprime la primera palabra de WORDS después de WORDS[0] que no es una opción.
 first_arg() {
@@ -112,6 +129,7 @@ first_arg() {
 # u opciones con valor (`--config x`) no lo esquivan.
 check_cargo_via_mise() {
   local w
+  check_expansions
   # Un alias de cargo (`--config alias.x=install`) puede esconder install.
   for w in "${WORDS[@]:1}"; do
     [[ "$w" != *install* && "$w" != *alias.* ]] || block "$MSG_INSTALL"
@@ -188,6 +206,7 @@ MSG_FORCE="sin force push. Si de verdad hace falta reescribir la rama, que lo de
 MSG_TAGS="los tags los empuja el dueño. Empuja solo tu rama."
 MSG_MAIN="el merge a main lo hace el dueño, con squash en el PR. Empuja solo tu rama."
 MSG_GIT_CONFIG="no cambies la configuración de git en la línea de comandos ni sus alias: pueden saltarse estos controles."
+MSG_UNKNOWN_BRANCH="no sé en qué rama queda esto: usa \`git -C <repo>\` sin un cd antes, así se revisa la rama."
 MSG_NO_VERIFY="sin --no-verify: arregla lo que falla. Si el mensaje de commit nombra la opción, usa git commit -F .tmp/mensaje."
 
 # git_branch DIR: rama actual de DIR, o nada si DIR no es un repo.
@@ -231,12 +250,16 @@ check_push() {
     esac
   done
   branch="$(git_branch "$dir")"
+  if [[ -z "$branch" ]] && ((${#refspecs[@]} == 0)); then block "$MSG_UNKNOWN_BRANCH"; fi
   for r in "${refspecs[@]}"; do
     [[ "$r" != +* ]] || block "$MSG_FORCE"
     [[ "$r" != *refs/tags/* ]] || block "$MSG_TAGS"
     dst="${r##*:}"
     [[ "${dst#refs/heads/}" != main ]] || block "$MSG_MAIN"
-    if [[ "$branch" == main && ("$dst" == HEAD || "$dst" == @) ]]; then block "$MSG_MAIN"; fi
+    if [[ "$dst" == HEAD || "$dst" == @ ]]; then
+      [[ -n "$branch" ]] || block "$MSG_UNKNOWN_BRANCH"
+      [[ "$branch" != main ]] || block "$MSG_MAIN"
+    fi
     if [[ "$r" != *:* ]] && git_is_tag "$dir" "$r"; then block "$MSG_TAGS"; fi
   done
   if ((${#refspecs[@]} == 0)) && [[ "$branch" == main ]]; then
@@ -291,8 +314,13 @@ check_git() {
         esac
       done
       ;;
+    credential | credential-*) block "$MSG_SECRETS" ;;
     push) check_push "$dir" "${rest[@]}" ;;
-    merge) [[ "$(git_branch "$dir")" != main ]] || block "$MSG_MAIN" ;;
+    merge)
+      w="$(git_branch "$dir")"
+      [[ -n "$w" ]] || block "$MSG_UNKNOWN_BRANCH"
+      [[ "$w" != main ]] || block "$MSG_MAIN"
+      ;;
   esac
 }
 
@@ -318,25 +346,50 @@ MSG_SECRETS="no leas secretos ni pidas el token (CLAUDE.md). Si hace falta algo 
 MSG_GH_SETTINGS="no cambies settings de GitHub (releases, repo, secretos, rulesets, permisos): dale los pasos al dueño."
 
 # check_gh_api: WORDS es `gh api …`. Solo lectura: GET sin campos, o GraphQL sin
-# mutation.
+# mutation y con la consulta escrita en el comando (no desde un archivo).
 check_gh_api() {
-  local w next="" method="" fields=0 graphql=0
+  local w next="" method="" endpoint="" fields=0 from_file=0
   for w in "${WORDS[@]:2}"; do
-    if [[ "$next" == method ]]; then
-      method="$w"
-      next=""
-      continue
-    fi
+    case "$next" in
+      method)
+        method="$w"
+        next=""
+        continue
+        ;;
+      field)
+        [[ "$w" != *=@* ]] || from_file=1
+        next=""
+        continue
+        ;;
+      value)
+        next=""
+        continue
+        ;;
+    esac
     case "$w" in
       -X | --method) next=method ;;
       --method=*) method="${w#--method=}" ;;
       -X?*) method="${w#-X}" ;;
-      -f | -F | --field | --raw-field | --input | -f?* | -F?* | --field=* | --raw-field=* | --input=*) fields=1 ;;
-      graphql) graphql=1 ;;
+      -f | -F | --field | --raw-field)
+        fields=1
+        next=field
+        ;;
+      -f?* | -F?* | --field=* | --raw-field=*)
+        fields=1
+        [[ "$w" != *=@* ]] || from_file=1
+        ;;
+      --input | --input=*)
+        fields=1
+        from_file=1
+        [[ "$w" == *=* ]] || next=value
+        ;;
+      -H | --header | -q | --jq | -t | --template | -p | --preview | --hostname | --cache) next=value ;;
+      -*) ;;
+      *) [[ -n "$endpoint" ]] || endpoint="$w" ;;
     esac
   done
   if [[ -n "$method" && "${method^^}" != GET ]]; then block "$MSG_GH_SETTINGS"; fi
-  if ((fields)) && { ((!graphql)) || [[ "${WORDS[*]}" == *mutation* ]]; }; then
+  if ((fields)) && [[ "$endpoint" != graphql || "${WORDS[*]}" == *mutation* ]] || ((from_file)); then
     block "$MSG_GH_SETTINGS"
   fi
 }
@@ -347,11 +400,9 @@ check_gh() {
   gh_positionals
   case "${GH_POS[0]:-} ${GH_POS[1]:-}" in
     "pr merge") block "$MSG_MAIN" ;;
-    "auth token") block "$MSG_SECRETS" ;;
-    "auth status")
-      for w in "${WORDS[@]:1}"; do
-        [[ "$w" != -t && "$w" != --show-token ]] || block "$MSG_SECRETS"
-      done
+    "alias set" | "alias import" | "alias delete") block "$MSG_GH_SETTINGS" ;;
+    "extension install" | "extension upgrade" | "extensions install" | "ext install" | "ext upgrade")
+      block "$MSG_INSTALL"
       ;;
     "release create" | "release edit" | "release delete" | "release delete-asset" | "release upload" | \
       "repo edit" | "repo delete" | "repo rename" | "repo archive" | "repo unarchive" | "repo deploy-key" | \
@@ -360,22 +411,41 @@ check_gh() {
       block "$MSG_GH_SETTINGS"
       ;;
   esac
+  if [[ "${GH_POS[0]:-}" == auth ]]; then
+    # Solo `gh auth status`, sin mostrar el token.
+    [[ "${GH_POS[1]:-}" == status ]] || block "$MSG_SECRETS"
+    for w in "${WORDS[@]:1}"; do
+      if [[ "$w" == --show-token* || "$w" =~ ^-[A-Za-z]*t[A-Za-z]*$ ]]; then block "$MSG_SECRETS"; fi
+    done
+  fi
   [[ "${GH_POS[0]:-}" != api ]] || check_gh_api
 }
 
-# check_full_text CMD: busca rutas de secretos en el texto completo del comando.
+# check_full_text CMD: revisa el texto completo del comando, con y sin comillas:
+# rutas de secretos (también con comodines) y variables que cambian lo que se revisa.
 check_full_text() {
-  local end='($|[/[:space:]"'"'"'])'
+  local t end='($|[/[:space:]"'"'"'])'
   local ssh_re="(^|[^A-Za-z0-9_.-])\.ssh$end"
   local gh_re="\.config/gh$end"
   local env_re='(^|[[:space:]/"'"'"'=<])\.env'
-  if [[ "$1" =~ $ssh_re || "$1" =~ $gh_re || "$1" =~ $env_re || "$1" == *.local/share/keyrings* ]]; then
-    block "$MSG_SECRETS"
-  fi
+  # shellcheck disable=SC2016 # $HOME va literal: se busca en el texto del comando.
+  local glob_re='(~|\$HOME|/home/[^/[:space:]]+)/\.[^/[:space:]]*[*?[]|\.(config|local/share)/[^/[:space:]]*[*?[]'
+  local var_re='(^|[^A-Za-z0-9_])(GIT|CARGO|MISE|RUSTUP)_[A-Za-z0-9_]*='
+  for t in "$1" "${1//[\"\'\\]/}"; do
+    if [[ "$t" =~ $ssh_re || "$t" =~ $gh_re || "$t" =~ $env_re || "$t" =~ $glob_re || "$t" == *.local/share/keyrings* ]]; then
+      block "$MSG_SECRETS"
+    fi
+    [[ ! "$t" =~ $var_re ]] || block "$MSG_ENV"
+  done
 }
 
 # check_segment: revisa WORDS.
 check_segment() {
+  # Un nombre de comando que sale de una expansión puede ser cualquier cosa.
+  [[ "${WORDS[0]}" != *\$* ]] || block "$MSG_EXPANSION"
+  case "${WORDS[0]}" in
+    git | gh | mise) check_expansions ;;
+  esac
   case "${WORDS[0]}" in
     cargo | cargo-*)
       block "corre cargo con \`mise run <tarea>\` o \`mise exec -- cargo …\` (0005): el cargo del sistema va antes en el PATH."
@@ -386,6 +456,25 @@ check_segment() {
     git) check_git ;;
     gh) check_gh ;;
   esac
+}
+
+# follow_cd: WORDS es un `cd`. Sigue el directorio para las reglas que miran la
+# rama. Si no puede saber a dónde va, deja HOOK_CWD vacío: la rama queda
+# desconocida y push y merge se bloquean.
+follow_cd() {
+  WORDS=("${WORDS[@]:1}")
+  drop_options ""
+  local target="${WORDS[0]:-~}"
+  # shellcheck disable=SC2088 # el ~ es texto del comando, no del hook.
+  case "$target" in
+    "~") target="$HOME" ;;
+    "~/"*) target="$HOME/${target#\~/}" ;;
+    "~"* | - | *\$*) target="" ;;
+    /*) ;;
+    *) [[ -z "$HOOK_CWD" ]] && target="" || target="$HOOK_CWD/$target" ;;
+  esac
+  [[ -n "$target" && -d "$target" ]] || target=""
+  HOOK_CWD="$target"
 }
 
 if ! command -v jq >/dev/null 2>&1; then
@@ -409,13 +498,7 @@ while IFS= read -r segment; do
   segment_words "$segment"
   ((${#WORDS[@]})) || continue
   if [[ "${WORDS[0]}" == cd ]]; then
-    # Sigue el directorio para las reglas que miran la rama.
-    case "${WORDS[1]:-}" in
-      "" | "~") HOOK_CWD="$HOME" ;;
-      /*) HOOK_CWD="${WORDS[1]}" ;;
-      -) HOOK_CWD="" ;;
-      *) HOOK_CWD="${HOOK_CWD:+$HOOK_CWD/}${WORDS[1]}" ;;
-    esac
+    follow_cd
     continue
   fi
   check_segment

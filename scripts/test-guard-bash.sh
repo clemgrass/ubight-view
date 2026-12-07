@@ -213,6 +213,55 @@ expect_allow gh_api_graphql_query_pasa "gh api graphql -f query='query { viewer 
 expect_allow gh_issue_comment_pasa "gh issue comment 4 --body hola"
 expect_allow gh_pr_create_pasa "gh pr create --title t --body b"
 
+# --- Arreglo de fondo (decisión del 2026-12-07 en #4) ---
+
+# Rama desconocida: bloquea push y merge en vez de dejarlos pasar.
+expect_block cd_a_variable_y_push_bloquea "git -C" 'cd $X && git push' "$repo_rama"
+expect_block cd_menos_y_push_bloquea "git -C" "cd - && git push" "$repo_rama"
+expect_block cd_a_inexistente_y_push_bloquea "git -C" "cd $work/no-existe && git push" "$repo_rama"
+expect_block push_sin_rama_conocida_bloquea "git -C" "git push" "$work/no-existe"
+expect_block merge_sin_rama_conocida_bloquea "git -C" "git merge feat/x" "$work/no-existe"
+expect_allow cd_a_rama_y_push_pasa "cd $repo_rama && git push" "$repo_main/.."
+
+# Líneas cortadas con barra invertida.
+expect_block continuacion_de_linea_bloquea "force push" $'git push \\\n-f' "$repo_rama"
+
+# Expansiones en git, gh, mise y cargo.
+expect_block expansion_variable_bloquea "expansiones" 'git push $F' "$repo_rama"
+expect_block expansion_ansi_bloquea "expansiones" "git push \$'-\\x66'" "$repo_rama"
+expect_block expansion_llaves_bloquea "expansiones" "mise run {smoke,check}"
+expect_block sustitucion_bloquea "expansiones" 'git push $(echo -f)' "$repo_rama"
+expect_block comilla_invertida_bloquea "expansiones" 'git push `echo -f`' "$repo_rama"
+expect_block mensaje_con_sustitucion_bloquea "expansiones" 'git commit -m "$(cat x)" --no-verif' "$repo_rama"
+expect_block nombre_desde_sustitucion_bloquea "expansiones" '$(echo git) push -f' "$repo_rama"
+expect_block nombre_desde_variable_bloquea "expansiones" '$G push -f' "$repo_rama"
+expect_block eval_bloquea "force push" "eval 'git push -f'" "$repo_rama"
+expect_allow gh_api_placeholder_pasa "gh api repos/{owner}/{repo}/pulls"
+expect_allow echo_con_variable_pasa 'echo $HOME'
+
+# Variables que cambian lo que se revisa.
+expect_block env_git_dir_exportado_bloquea "variables" "export GIT_DIR=/x; git push" "$repo_rama"
+expect_block env_cargo_alias_bloquea "variables" "CARGO_ALIAS_I=install mise exec -- cargo i x"
+expect_allow rust_log_pasa "RUST_LOG=debug mise exec -- cargo test"
+
+# gh: alias, extensiones, auth y credenciales.
+expect_block gh_alias_bloquea "settings de GitHub" "gh alias set m 'pr merge'"
+expect_block gh_extension_install_bloquea "con !" "gh extension install x/y"
+expect_block gh_auth_login_bloquea "secretos" "gh auth login"
+expect_block gh_auth_git_credential_bloquea "secretos" "gh auth git-credential get"
+expect_block gh_auth_status_agrupado_bloquea "secretos" "gh auth status -at"
+expect_block gh_auth_status_show_token_igual_bloquea "secretos" "gh auth status --show-token=true"
+expect_allow gh_auth_status_hostname_pasa "gh auth status --hostname github.com"
+expect_block git_credential_bloquea "secretos" "git credential fill" "$repo_rama"
+expect_block gh_api_jq_graphql_bloquea "settings de GitHub" "gh api -q graphql repos/o/r/labels -f name=x"
+expect_block gh_api_graphql_archivo_bloquea "settings de GitHub" "gh api graphql -F query=@q.graphql"
+
+# Rutas de secretos con comillas o comodines.
+expect_block secretos_con_comodin_bloquea "secretos" "cat ~/.ss?/id_ed25519"
+expect_block secretos_gh_comodin_bloquea "secretos" "ls ~/.config/g*"
+expect_block secretos_entre_comillas_bloquea "secretos" 'cat ~/".ssh"/id_ed25519'
+expect_allow config_de_mise_pasa "ls ~/.config/mise"
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1
