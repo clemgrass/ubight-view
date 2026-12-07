@@ -47,7 +47,7 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
 - **Sin sandbox.** Sigue la evaluación de 0007.
 - **Sin hooks de git.** La verificación completa antes del push es una instrucción en AGENTS.md, y la red es la CI.
 - **Hook `PreToolUse`** en `.claude/hooks/guard-bash.sh`, en bash con jq, con matcher `Bash`.
-  - Revisa cada parte de un comando (`;`, `&&`, `|`, `$(`, `sh -c`), sin importar `env`, asignaciones ni la ruta del binario.
+  - Revisa cada parte de un comando (`;`, `&&`, `|`, `$(`, `sh -c`), sin importar `env`, asignaciones, la ruta del binario, `{`, `if`, `while`, `!` ni una redirección al inicio.
   - **Bloquea**, con un mensaje que dice qué hacer en su lugar:
     - cargo fuera de `mise exec -- cargo`;
     - instalar o actualizar: `sudo`, `pacman`, `yay`, `paru`, `rustup`, `cargo install`, `mise install|use|upgrade` y parecidos;
@@ -56,7 +56,7 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
     - `--no-verify` y `git commit -n`;
     - leer secretos o pedir el token: rutas de secretos, `secret-tool`, `busctl`, `dbus-send`, `dbus-monitor`, `gdbus`, `qdbus`, `gh auth token` y `gh auth status --show-token`;
     - settings de GitHub: `gh release`, `gh repo edit`, `gh secret`, `gh variable`, `gh alias` y `gh api` con escritura (salvo `gh api graphql` sin `mutation`);
-    - todo `gh auth` salvo `gh auth status` sin `--show-token`, y `git credential`;
+    - todo `gh auth` salvo `gh auth status` sin `--show-token`, `gh config get` de un token, y `git credential`;
     - `gh extension install|upgrade`;
     - cambiar la configuración de git en el comando: `git -c`, `--config-env` y `git config` de `alias.*`, `core.hooksPath`, `remote.*`, `push.*` o `include*`. Leerla con `--get` o `--list` pasa;
     - variables `GIT_*`, `CARGO_*`, `MISE_*` y `RUSTUP_*` asignadas en el comando, también dentro de un texto;
@@ -87,15 +87,12 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
   - un `cd` a una carpeta protegida y después una escritura con ruta relativa;
   - `>|` y otras redirecciones que el hook corta como separadores;
   - comandos que modifican archivos y no están en la lista (por ejemplo, un script propio);
-  - `gh auth` con una opción cuyo valor parece subcomando (`gh auth --hostname status token`);
   - variables `GIT_*`, `CARGO_*`, `MISE_*` o `RUSTUP_*` asignadas con `+=`, `read` o `printf -v`;
   - `cd` relativo con `CDPATH`, `pushd` y `popd`;
   - comodines o llaves en rutas de secretos que no empiezan con `~`, `$HOME` o `/home/`;
-  - un comando que empieza con `{`, `if`, `while`, `!` o una redirección (`{ git push -f …; }`);
   - en `git push`, una opción con valor aparte (`-o x`, `--repo x`) que esconde el remoto, y refspecs con `*` o `:` solo;
   - `cargo --config` con otras claves, por ejemplo `registry.global-min-publish-age`;
   - una ruta de secreto partida por un `cd` (`cd ~/.config && cat gh/hosts.yml`);
-  - `gh config get oauth_token`;
   - escribir en `.git/config` o `.git/hooks`;
   - `mise config set`, `mise settings set`, `mise unuse`, `mise uninstall`, `mise trust` y `mise implode`;
   - otros comandos de git que mueven la rama: `rebase`, `bisect`, `symbolic-ref`, `update-ref`, `worktree`, `stash` y `branch -m`.

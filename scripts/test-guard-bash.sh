@@ -315,6 +315,19 @@ if [[ "$code" == 2 ]] && grep -qF "error interno" "$work/err"; then ok error_int
   fail error_interno_bloquea "salida $code: $(cat "$work/err")"
 fi
 
+# --- Arreglos aprobados por el dueño (2026-12-07) ---
+
+expect_block gh_config_get_token_bloquea "secretos" "gh config get oauth_token"
+expect_allow gh_config_get_editor_pasa "gh config get editor"
+expect_block gh_auth_valor_como_subcomando_bloquea "secretos" "gh auth --hostname status token"
+expect_allow gh_auth_status_h_pasa "gh auth status -h github.com"
+expect_block llaves_bloquea "force push" "{ git push --force origin x; }" "$repo_rama"
+expect_block if_bloquea "force push" "if git push -f origin x; then true; fi" "$repo_rama"
+expect_block negacion_bloquea "force push" "! git push -f origin x" "$repo_rama"
+expect_block redireccion_al_inicio_bloquea "force push" "2>/dev/null git push -f origin x" "$repo_rama"
+expect_block redireccion_suelta_al_inicio_bloquea "force push" "> x git push -f origin x" "$repo_rama"
+expect_allow while_read_pasa 'while read -r l; do echo "$l"; done < x'
+
 # --- settings.json ---
 
 expect_block bloqueo_gana_a_pregunta "mise exec -- cargo" "sed -i x mise.toml; cargo build"

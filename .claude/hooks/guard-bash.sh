@@ -65,10 +65,23 @@ strip_prefixes() {
       WORDS=("${WORDS[@]:1}")
       continue
     fi
+    # Una redirección al inicio: el operador solo lleva el destino en la palabra
+    # siguiente.
+    if [[ "$first" =~ ^[0-9]*(\<|\>|\>\>|\&\>|\>\&|\<\<\<|\<\>)$ ]]; then
+      WORDS=("${WORDS[@]:2}")
+      continue
+    fi
+    if [[ "$first" =~ ^[0-9]*[\<\>] || "$first" == \&\>* ]]; then
+      WORDS=("${WORDS[@]:1}")
+      continue
+    fi
     case "${first##*/}" in
       env)
         WORDS=("${WORDS[@]:1}")
         drop_options "-u --unset -C --chdir -S --split-string"
+        ;;
+      "{" | "}" | "!" | if | then | else | elif | do | while | until)
+        WORDS=("${WORDS[@]:1}")
         ;;
       command | exec | nohup | time | eval)
         WORDS=("${WORDS[@]:1}")
@@ -357,7 +370,7 @@ gh_positionals() {
       continue
     fi
     case "$w" in
-      -R | --repo) skip=1 ;;
+      -R | --repo | -h | --hostname) skip=1 ;;
       -*) ;;
       *) GH_POS+=("$w") ;;
     esac
@@ -434,10 +447,15 @@ check_gh() {
       ;;
   esac
   if [[ "${GH_POS[0]:-}" == auth ]]; then
-    # Solo `gh auth status`, sin mostrar el token.
-    [[ "${GH_POS[1]:-}" == status ]] || block "$MSG_SECRETS"
+    # Solo `gh auth status` (sin más palabras), sin mostrar el token.
+    [[ "${GH_POS[1]:-}" == status && ${#GH_POS[@]} -eq 2 ]] || block "$MSG_SECRETS"
     for w in "${WORDS[@]:1}"; do
       if [[ "$w" == --show-token* || "$w" =~ ^-[A-Za-z]*t[A-Za-z]*$ ]]; then block "$MSG_SECRETS"; fi
+    done
+  fi
+  if [[ "${GH_POS[0]:-} ${GH_POS[1]:-}" == "config get" ]]; then
+    for w in "${GH_POS[@]:2}"; do
+      [[ "$w" != *token* ]] || block "$MSG_SECRETS"
     done
   fi
   [[ "${GH_POS[0]:-}" != api ]] || check_gh_api
