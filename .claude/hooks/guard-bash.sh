@@ -439,6 +439,35 @@ check_full_text() {
   done
 }
 
+MSG_PROTECTED="modifica un archivo de control (.claude/, deny.toml, mise.toml, rust-toolchain.toml, .cargo/, .github/): el dueño aprueba cada cambio (0016)."
+
+# check_protected_write SEG: pregunta si el segmento modifica un archivo de control.
+# Usa WORDS (ya sin prefijos) y el texto crudo, para ver las redirecciones.
+check_protected_write() {
+  local prot='(\.claude|\.cargo|\.github)($|[/[:space:]"'"'"'])|(deny|mise|rust-toolchain)\.toml'
+  local mention="(^|[[:space:]/\"'=<>])($prot)"
+  local redirect=">[>|]?[[:space:]]*[^[:space:]]*($prot)"
+  local w
+  [[ "$1" =~ $mention ]] || return 0
+  if [[ "$1" =~ $redirect ]]; then
+    ask "$MSG_PROTECTED"
+    return
+  fi
+  case "${WORDS[0]}" in
+    tee | cp | mv | rm | ln | truncate | install | patch | rsync | dd | chmod | chown) ask "$MSG_PROTECTED" ;;
+    sed | perl)
+      for w in "${WORDS[@]:1}"; do
+        if [[ "$w" =~ ^-[A-Za-z]*i || "$w" == --in-place* ]]; then ask "$MSG_PROTECTED"; fi
+      done
+      ;;
+    git)
+      case "${WORDS[1]:-}" in
+        checkout | restore | apply | mv | rm) ask "$MSG_PROTECTED" ;;
+      esac
+      ;;
+  esac
+}
+
 # check_segment: revisa WORDS.
 check_segment() {
   # Un nombre de comando que sale de una expansión puede ser cualquier cosa.
@@ -501,6 +530,7 @@ while IFS= read -r segment; do
     follow_cd
     continue
   fi
+  check_protected_write "$segment"
   check_segment
 done < <(split_segments "$command")
 

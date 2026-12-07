@@ -262,6 +262,21 @@ expect_block secretos_gh_comodin_bloquea "secretos" "ls ~/.config/g*"
 expect_block secretos_entre_comillas_bloquea "secretos" 'cat ~/".ssh"/id_ed25519'
 expect_allow config_de_mise_pasa "ls ~/.config/mise"
 
+# --- Archivos de control modificados desde Bash ---
+
+expect_ask sed_i_pregunta "archivo de control" "sed -i 's/a/b/' mise.toml"
+expect_ask redireccion_pregunta "archivo de control" "cat x > .claude/settings.json"
+expect_ask heredoc_pregunta "archivo de control" "cat > .github/workflows/ci.yml <<'EOF'"
+expect_ask tee_pregunta "archivo de control" "echo x | tee -a deny.toml"
+expect_ask cp_pregunta "archivo de control" "cp /dev/null .cargo/config.toml"
+expect_ask git_restore_pregunta "archivo de control" "git restore rust-toolchain.toml"
+expect_ask en_worktree_pregunta "archivo de control" "sed -i x .worktrees/a/mise.toml"
+expect_allow cat_pasa "cat mise.toml"
+expect_allow git_diff_pasa "git diff .github/"
+expect_allow git_add_pasa "git add mise.toml"
+expect_allow redireccion_a_otro_pasa "grep jq mise.toml > .tmp/salida"
+expect_allow protegidos_ignora_texto_en_gh_comment 'gh issue comment 4 --body "cambia mise.toml"'
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1
