@@ -297,6 +297,7 @@ expect_allow git_config_get_nuevo_pasa "git config get remote.origin.url" "$repo
 expect_block checkout_main_y_push_bloquea "git -C" "git checkout main && git push origin" "$repo_rama"
 expect_block switch_main_y_merge_bloquea "git -C" "git switch main && git merge feat/x" "$repo_rama"
 expect_allow checkout_archivo_y_push_pasa "git checkout -- README.md && git push" "$repo_rama"
+expect_block checkout_main_con_guiones_bloquea "git -C" "git checkout main -- && git push" "$repo_rama"
 expect_allow checkout_b_y_push_rama_pasa "git checkout -b feat/y && git push -u origin feat/y" "$repo_rama"
 
 # Un error interno bloquea (falla cerrado): PATH con bash y jq, sin tr.

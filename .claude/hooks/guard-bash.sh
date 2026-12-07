@@ -331,8 +331,14 @@ check_git() {
     credential | credential-*) block "$MSG_SECRETS" ;;
     switch) BRANCH_CHANGED=1 ;;
     checkout)
-      # `git checkout -- archivo` restaura archivos; sin `--` puede cambiar la rama.
-      [[ " ${rest[*]} " == *" -- "* ]] || BRANCH_CHANGED=1
+      # `git checkout -- archivo` restaura archivos. Sin un archivo después de `--`
+      # puede cambiar la rama.
+      local after=0 paths=0
+      for w in "${rest[@]}"; do
+        ((after == 0)) || paths=1
+        [[ "$w" != -- ]] || after=1
+      done
+      ((paths)) || BRANCH_CHANGED=1
       ;;
     push) check_push "$dir" "${rest[@]}" ;;
     merge)
