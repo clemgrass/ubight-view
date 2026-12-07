@@ -75,6 +75,11 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
 - Mala (riesgo aceptado): sin sandbox, un script que corra la IA puede pedirle el token al llavero por D-Bus. Los controles solo ponen trabas.
 - Mala: el hook ve un archivo de control que se modifica desde Bash solo si el comando lo nombra. Un script que lo cambie por dentro no se detecta.
 - Mala: el hook bloquea de más. Un mensaje de commit que nombra `--no-verify` se bloquea; se pasa con `git commit -F`.
+- Mala: en git, gh, mise y cargo el hook bloquea toda expansión de shell (`$`, `$(…)`, comillas invertidas, `{a,b}`). El modismo `git commit -m "$(cat <<EOF …)"` queda bloqueado; los mensajes largos van con `git commit -F` o `--body-file`. Un `gh api graphql` con variables `$x` también.
+- Mala (riesgo aceptado): el hook lee el comando como texto y bash lo interpreta de otra forma. El 2026-12-07 una revisión de seguridad automática encontró, en cada commit, otra forma de esquivarlo. Se cerraron las clases más amplias. Las que quedaron se anotan y no se persiguen (decisión del dueño en #4):
+  - un `cd` a una carpeta protegida y después una escritura con ruta relativa;
+  - `>|` y otras redirecciones que el hook corta como separadores;
+  - comandos que modifican archivos y no están en la lista (por ejemplo, un script propio).
 - Mala: un `ask` se puede aprobar por costumbre.
 - Mala: jq es una herramienta más. Si falta, el hook bloquea todo Bash hasta instalarla.
 - Mala: sin hooks de git, un push sin verificar se detecta recién en la CI.
