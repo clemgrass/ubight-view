@@ -79,7 +79,11 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
 - Mala (riesgo aceptado): el hook lee el comando como texto y bash lo interpreta de otra forma. El 2026-12-07 una revisión de seguridad automática encontró, en cada commit, otra forma de esquivarlo. Se cerraron las clases más amplias. Las que quedaron se anotan y no se persiguen (decisión del dueño en #4):
   - un `cd` a una carpeta protegida y después una escritura con ruta relativa;
   - `>|` y otras redirecciones que el hook corta como separadores;
-  - comandos que modifican archivos y no están en la lista (por ejemplo, un script propio).
+  - comandos que modifican archivos y no están en la lista (por ejemplo, un script propio);
+  - `gh auth` con una opción cuyo valor parece subcomando (`gh auth --hostname status token`);
+  - variables `GIT_*`, `CARGO_*`, `MISE_*` o `RUSTUP_*` asignadas con `+=`, `read` o `printf -v`;
+  - `cd` relativo con `CDPATH`, `pushd` y `popd`;
+  - comodines o llaves en rutas de secretos que no empiezan con `~`, `$HOME` o `/home/`.
 - Mala: un `ask` se puede aprobar por costumbre.
 - Mala: jq es una herramienta más. Si falta, el hook bloquea todo Bash hasta instalarla.
 - Mala: sin hooks de git, un push sin verificar se detecta recién en la CI.
