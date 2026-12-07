@@ -95,6 +95,7 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
   - una ruta de secreto partida por un `cd` (`cd ~/.config && cat gh/hosts.yml`);
   - escribir en `.git/config` o `.git/hooks`;
   - `mise config set`, `mise settings set`, `mise unuse`, `mise uninstall`, `mise trust` y `mise implode`;
+  - un comando que empieza con `for`, `case`, `select`, `coproc`, `builtin` o `function`, o con una redirección `>&`, `<&` o `<<`;
   - otros comandos de git que mueven la rama: `rebase`, `bisect`, `symbolic-ref`, `update-ref`, `worktree`, `stash` y `branch -m`.
 - Mala: un `ask` se puede aprobar por costumbre.
 - Mala: jq es una herramienta más. Si falta, el hook bloquea todo Bash hasta instalarla.
