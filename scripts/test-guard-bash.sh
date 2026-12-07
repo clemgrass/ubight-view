@@ -128,6 +128,40 @@ expect_ask cargo_add_pregunta "dependencia" "mise exec -- cargo add serde"
 expect_ask cargo_update_pregunta "dependencia" "mise exec -- cargo update -p ureq"
 expect_allow cargo_tree_pasa "mise exec -- cargo tree"
 
+# --- git ---
+
+# Repos de prueba: uno en main con el tag v0.1.0 y un clon en la rama feat/x.
+g() { git -c user.name=prueba -c user.email=prueba@example.invalid "$@"; }
+repo_main="$work/repo-main"
+repo_rama="$work/repo-rama"
+g init -q -b main "$repo_main"
+g -C "$repo_main" commit -q --allow-empty -m inicio
+g -C "$repo_main" tag v0.1.0
+g clone -q "$repo_main" "$repo_rama" 2>/dev/null
+g -C "$repo_rama" switch -q -c feat/x
+
+expect_block push_force_bloquea "force push" "git push --force" "$repo_rama"
+expect_block push_f_agrupado_bloquea "force push" "git push -uf origin feat/x" "$repo_rama"
+expect_block push_with_lease_bloquea "force push" "git push --force-with-lease" "$repo_rama"
+expect_block push_refspec_mas_bloquea "force push" "git push origin +feat/x" "$repo_rama"
+expect_allow push_rama_pasa "git push -u origin feat/x" "$repo_rama"
+expect_block push_tags_bloquea "tags" "git push --tags" "$repo_rama"
+expect_block push_tag_por_nombre_bloquea "tags" "git push origin v0.1.0" "$repo_main"
+expect_block push_refs_tags_bloquea "tags" "git -C $repo_rama push origin refs/tags/v2" ""
+expect_block push_a_main_bloquea "squash" "git push origin HEAD:main" "$repo_rama"
+expect_block push_desde_main_bloquea "squash" "git push" "$repo_main"
+expect_block push_all_bloquea "squash" "git push --all" "$repo_rama"
+expect_block merge_en_main_bloquea "squash" "git merge feat/x" "$repo_main"
+expect_allow merge_main_en_rama_pasa "git merge main" "$repo_rama"
+expect_allow pull_ff_en_main_pasa "git pull --ff-only" "$repo_main"
+expect_block gh_pr_merge_bloquea "squash" "gh pr merge 20 --squash" "$repo_rama"
+expect_block no_verify_commit_bloquea "--no-verify" "git commit --no-verify -m x" "$repo_rama"
+expect_block commit_n_agrupado_bloquea "--no-verify" "git commit -nm x" "$repo_rama"
+expect_block no_verify_push_bloquea "--no-verify" "git push --no-verify" "$repo_rama"
+expect_allow commit_normal_pasa 'git commit -m "feat: algo"' "$repo_rama"
+expect_block merge_en_main_con_c_bloquea "squash" "git -C $repo_main merge feat/x" "$repo_rama"
+expect_allow git_push_fuera_de_repo "git push origin feat/x" "$work/no-existe"
+
 if ((failures > 0)); then
   echo "$failures casos del hook fallaron"
   exit 1

@@ -152,6 +152,90 @@ check_mise() {
   esac
 }
 
+MSG_FORCE="sin force push. Si de verdad hace falta reescribir la rama, que lo decida y lo haga el dueño."
+MSG_TAGS="los tags los empuja el dueño. Empuja solo tu rama."
+MSG_MAIN="el merge a main lo hace el dueño, con squash en el PR. Empuja solo tu rama."
+MSG_NO_VERIFY="sin --no-verify: arregla lo que falla. Si el mensaje de commit nombra la opción, usa git commit -F .tmp/mensaje."
+
+# git_branch DIR: rama actual de DIR, o nada si DIR no es un repo.
+git_branch() {
+  [[ -n "$1" ]] || return 0
+  git -C "$1" branch --show-current 2>/dev/null || true
+}
+
+# git_is_tag DIR NAME: verdadero si NAME es un tag de DIR.
+git_is_tag() {
+  [[ -n "$1" ]] && git -C "$1" rev-parse -q --verify "refs/tags/$2" >/dev/null 2>&1
+}
+
+# check_push DIR ARGS…: revisa los argumentos de `git push`.
+check_push() {
+  local dir="$1" w r dst have_remote=0
+  shift
+  local -a refspecs=()
+  for w in "$@"; do
+    case "$w" in
+      --force* | --mirror) block "$MSG_FORCE" ;;
+      --tags | --follow-tags) block "$MSG_TAGS" ;;
+      --all | --branches) block "$MSG_MAIN" ;;
+      --*) ;;
+      -*) [[ "$w" != *f* ]] || block "$MSG_FORCE" ;;
+      *)
+        if ((have_remote)); then refspecs+=("$w"); else have_remote=1; fi
+        ;;
+    esac
+  done
+  for r in "${refspecs[@]}"; do
+    [[ "$r" != +* ]] || block "$MSG_FORCE"
+    [[ "$r" != *refs/tags/* ]] || block "$MSG_TAGS"
+    dst="${r##*:}"
+    [[ "${dst#refs/heads/}" != main ]] || block "$MSG_MAIN"
+    if [[ "$r" != *:* ]] && git_is_tag "$dir" "$r"; then block "$MSG_TAGS"; fi
+  done
+  if ((${#refspecs[@]} == 0)) && [[ "$(git_branch "$dir")" == main ]]; then
+    block "$MSG_MAIN"
+  fi
+}
+
+# check_git: WORDS es un comando de git.
+check_git() {
+  local dir="$HOOK_CWD" sub w
+  local -a rest=("${WORDS[@]:1}")
+  # Opciones globales antes del subcomando. -C cambia el repo que se revisa.
+  while ((${#rest[@]})) && [[ "${rest[0]}" == -* ]]; do
+    case "${rest[0]}" in
+      -C)
+        w="${rest[1]:-}"
+        [[ "$w" == /* || -z "$dir" ]] && dir="$w" || dir="$dir/$w"
+        rest=("${rest[@]:2}")
+        ;;
+      -c | --git-dir | --work-tree | --namespace) rest=("${rest[@]:2}") ;;
+      *) rest=("${rest[@]:1}") ;;
+    esac
+  done
+  sub="${rest[0]:-}"
+  rest=("${rest[@]:1}")
+  for w in "${rest[@]}"; do
+    [[ "$w" != --no-verify ]] || block "$MSG_NO_VERIFY"
+  done
+  case "$sub" in
+    commit)
+      for w in "${rest[@]}"; do
+        [[ ! "$w" =~ ^-[A-Za-z]*n[A-Za-z]*$ ]] || block "$MSG_NO_VERIFY"
+      done
+      ;;
+    push) check_push "$dir" "${rest[@]}" ;;
+    merge) [[ "$(git_branch "$dir")" != main ]] || block "$MSG_MAIN" ;;
+  esac
+}
+
+# check_gh: WORDS es un comando de gh.
+check_gh() {
+  if [[ "${WORDS[1]:-}" == pr && "${WORDS[2]:-}" == merge ]]; then
+    block "$MSG_MAIN"
+  fi
+}
+
 # check_segment: revisa WORDS.
 check_segment() {
   case "${WORDS[0]}" in
@@ -160,6 +244,8 @@ check_segment() {
       ;;
     sudo | pacman | yay | paru | rustup) block "$MSG_INSTALL" ;;
     mise) check_mise ;;
+    git) check_git ;;
+    gh) check_gh ;;
   esac
 }
 
