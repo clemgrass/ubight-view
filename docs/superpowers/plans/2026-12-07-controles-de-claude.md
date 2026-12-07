@@ -27,22 +27,22 @@
 Las toma el plan, no el dueño. Se le muestran con el plan:
 
 - Los tests del hook viven en `scripts/test-guard-bash.sh`, y `scripts/test-scripts.sh` lo llama al final, como hoy hace con `scripts/sondas/test-sondas.sh`. Así `test-scripts.sh` no crece doscientas líneas.
-- `settings.json` se escribe al final (Tarea 7). Antes de eso el hook existe pero no está registrado, así que no puede bloquear esta misma sesión mientras se construye.
+- `settings.json` se escribe al final (Task 7). Antes de eso el hook existe pero no está registrado, así que no puede bloquear esta misma sesión mientras se construye.
 - Cada mensaje del hook empieza con `guard-bash:` y lleva un fragmento fijo que los tests buscan (columna "Fragmento").
 
 ## Foco de revisión
 
 Lo que el spec implica, ningún test de una sola regla cubre y más puede doler:
 
-1. Un comando de varias partes donde solo una parte está prohibida (`mise run check && git push -f`). Esperado: bloquea. Test en la Tarea 2 (`segmentos_bloquea_la_parte_prohibida`).
-2. Un bloqueo y una pregunta en el mismo comando (`sed -i x mise.toml; cargo build`). Esperado: gana el bloqueo. Test en la Tarea 7 (`bloqueo_gana_a_pregunta`).
-3. Un comando sin `cwd` o con un `cwd` que no es repo git, en las reglas que miran la rama. Esperado: no se cae; trata la rama como desconocida y deja pasar el `git push origin rama`. Test en la Tarea 4 (`git_push_fuera_de_repo`).
-4. Un comando vacío o un JSON sin `tool_input.command`. Esperado: pasa con 0, porque no hay nada que correr. Test en la Tarea 2 (`json_sin_comando_pasa`).
-5. Un comando legítimo y frecuente de esta misma sesión: `gh issue comment 4 --body "…"` con texto que nombra `mise.toml`. Esperado: pasa, porque `gh issue comment` no modifica archivos. Test en la Tarea 6 (`protegidos_ignora_texto_en_gh_comment`).
+1. Un comando de varias partes donde solo una parte está prohibida (`mise run check && git push -f`). Esperado: bloquea. Test en la Task 2 (`segmentos_bloquea_la_parte_prohibida`).
+2. Un bloqueo y una pregunta en el mismo comando (`sed -i x mise.toml; cargo build`). Esperado: gana el bloqueo. Test en la Task 7 (`bloqueo_gana_a_pregunta`).
+3. Un comando sin `cwd` o con un `cwd` que no es repo git, en las reglas que miran la rama. Esperado: no se cae; trata la rama como desconocida y deja pasar el `git push origin rama`. Test en la Task 4 (`git_push_fuera_de_repo`).
+4. Un comando vacío o un JSON sin `tool_input.command`. Esperado: pasa con 0, porque no hay nada que correr. Test en la Task 2 (`json_sin_comando_pasa`).
+5. Un comando legítimo y frecuente de esta misma sesión: `gh issue comment 4 --body "…"` con texto que nombra `mise.toml`. Esperado: pasa, porque `gh issue comment` no modifica archivos. Test en la Task 6 (`protegidos_ignora_texto_en_gh_comment`).
 
 ---
 
-### Tarea 1: Decisión 0016 y jq en `mise.toml`
+### Task 1: Decisión 0016 y jq en `mise.toml`
 
 **Archivos:**
 - Crear: `docs/decisiones/0016-controles-de-claude-code.md`
@@ -64,7 +64,7 @@ Lo que el spec implica, ningún test de una sola regla cubre y más puede doler:
 - [ ] **Paso 5: Verificar.** Correr `mise exec -- jq --version` y esperar `jq-1.8.2`. Después `mise run check` en verde.
 - [ ] **Paso 6: Commit** `docs: agregar decisión 0016 de controles de Claude Code` (0016, 0007 y `mise.toml`).
 
-### Tarea 2: Esqueleto del hook, arnés de tests y cargo suelto
+### Task 2: Esqueleto del hook, arnés de tests y cargo suelto
 
 **Archivos:**
 - Crear: `.claude/hooks/guard-bash.sh` (ejecutable, pide permiso)
@@ -78,13 +78,13 @@ Lo que el spec implica, ningún test de una sola regla cubre y más puede doler:
   - `split_segments CMD`: imprime un segmento por línea. Corta en `;`, `&`, `|`, salto de línea, `(`, `)`, `` ` `` y `$(`, sin mirar comillas.
   - `segment_words SEG`: deja en el arreglo global `WORDS` las palabras sin comillas y sin prefijos. Los prefijos son `VAR=x`, `env` con sus opciones y asignaciones, `command`, `exec`, `nohup`, `time`, `nice`, `timeout N`, `xargs`, y `sh|bash|zsh` con `-c`. `WORDS[0]` queda como nombre base (sin ruta).
   - `check_segment`: despacha según `WORDS[0]`. Cada tarea siguiente le agrega su caso.
-  - `check_full_text CMD`: revisa el texto completo (Tarea 5).
+  - `check_full_text CMD`: revisa el texto completo (Task 5).
 - Produce, en `test-guard-bash.sh`:
   - `run_hook CMD [CWD]`: arma el JSON con `jq -n` (`tool_name: "Bash"`, `tool_input.command`, `cwd`) y se lo pasa al hook.
   - `expect_block NAME FRAGMENT CMD [CWD]`: espera salida 2 y FRAGMENT en el stderr.
   - `expect_ask NAME FRAGMENT CMD [CWD]`: espera salida 0 y un JSON con `permissionDecision == "ask"` que contenga FRAGMENT.
   - `expect_allow NAME CMD [CWD]`: espera salida 0 y stdout vacío.
-  - Los repos git de prueba (Tarea 4) se crean en `$work`.
+  - Los repos git de prueba (Task 4) se crean en `$work`.
 
 - [ ] **Paso 1: Escribir los tests que fallan.**
 
@@ -110,13 +110,13 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 4: Engancharlo en `test-scripts.sh`.** Correr `mise run check`. Esperado: todos `ok`, verde.
 - [ ] **Paso 5: Commit** `feat: agregar hook que bloquea cargo suelto`.
 
-### Tarea 3: Instalar, tareas del dueño y dependencias
+### Task 3: Instalar, tareas del dueño y dependencias
 
 **Archivos:**
 - Modificar: `.claude/hooks/guard-bash.sh` (casos `sudo|pacman|yay|paru|rustup|mise|cargo` en `check_segment`; pide permiso)
 - Modificar: `scripts/test-guard-bash.sh`
 
-**Interfaces:** usa `block`, `ask`, `WORDS` y `check_segment` de la Tarea 2. Para `mise exec … -- cargo SUB`, toma lo que sigue a `--` y lo revisa como cargo con `mise exec`.
+**Interfaces:** usa `block`, `ask`, `WORDS` y `check_segment` de la Task 2. Para `mise exec … -- cargo SUB`, toma lo que sigue a `--` y lo revisa como cargo con `mise exec`.
 
 - [ ] **Paso 1: Escribir los tests que fallan.**
 
@@ -143,7 +143,7 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 4: Correr `mise run check`.** Esperado: verde.
 - [ ] **Paso 5: Commit** `feat: bloquear instalaciones y tareas del dueño en el hook`.
 
-### Tarea 4: Reglas de git
+### Task 4: Reglas de git
 
 **Archivos:**
 - Modificar: `.claude/hooks/guard-bash.sh` (caso `git`; pide permiso)
@@ -189,7 +189,7 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 4: Correr `mise run check`.** Esperado: verde.
 - [ ] **Paso 5: Commit** `feat: bloquear force push, tags, merge a main y --no-verify en el hook`.
 
-### Tarea 5: Secretos y settings de GitHub
+### Task 5: Secretos y settings de GitHub
 
 **Archivos:**
 - Modificar: `.claude/hooks/guard-bash.sh` (`check_full_text`, casos de D-Bus y `gh`; pide permiso)
@@ -232,7 +232,7 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 4: Correr `mise run check`.** Esperado: verde.
 - [ ] **Paso 5: Commit** `feat: bloquear secretos y settings de GitHub en el hook`.
 
-### Tarea 6: Archivos protegidos desde Bash
+### Task 6: Archivos protegidos desde Bash
 
 **Archivos:**
 - Modificar: `.claude/hooks/guard-bash.sh` (`check_protected_write SEG`, sobre el segmento crudo, antes de quitarle las comillas; pide permiso)
@@ -264,14 +264,14 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 4: Correr `mise run check`.** Esperado: verde.
 - [ ] **Paso 5: Commit** `feat: preguntar antes de modificar archivos de control desde Bash`.
 
-### Tarea 7: `settings.json` y regla del token
+### Task 7: `settings.json` y regla del token
 
 **Archivos:**
 - Crear: `.claude/settings.json` (pide permiso)
 - Crear: `.claude/rules/token.md` (pide permiso)
 - Modificar: `scripts/test-guard-bash.sh`
 
-**Interfaces:** registra el hook de las Tareas 2 a 6.
+**Interfaces:** registra el hook de las Tasks 2 a 6.
 
 - [ ] **Paso 1: Escribir los tests que fallan.**
   - `bloqueo_gana_a_pregunta`: `expect_block … "sed -i x mise.toml; cargo build"` con fragmento `mise exec -- cargo`.
@@ -288,7 +288,7 @@ Nota: en `cargo_en_texto_de_grep_pasa`, `cargo-deny` no es `cargo`, así que pas
 - [ ] **Paso 5: Correr `mise run check`.** Esperado: verde.
 - [ ] **Paso 6: Commit** `feat: registrar el hook y las reglas de permisos de Claude Code`.
 
-### Tarea 8: Confirmación en vivo y cierre
+### Task 8: Confirmación en vivo y cierre
 
 **Archivos:** ninguno nuevo. Las capturas no aplican: no hay interfaz de la app.
 
