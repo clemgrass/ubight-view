@@ -300,6 +300,8 @@ expect_allow checkout_archivo_y_push_pasa "git checkout -- README.md && git push
 expect_block checkout_main_con_guiones_bloquea "git -C" "git checkout main -- && git push" "$repo_rama"
 expect_block checkout_main_con_redireccion_bloquea "git -C" "git checkout main -- 2>/dev/null; git push" "$repo_rama"
 expect_block checkout_main_con_comentario_bloquea "git -C" $'git checkout main -- #x\ngit push' "$repo_rama"
+expect_block checkout_main_con_operador_suelto_bloquea "git -C" "git checkout main -- > x; git push" "$repo_rama"
+expect_block checkout_main_con_fd_con_nombre_bloquea "git -C" "git checkout main -- {fd}>x; git push" "$repo_rama"
 expect_allow checkout_b_y_push_rama_pasa "git checkout -b feat/y && git push -u origin feat/y" "$repo_rama"
 
 # Un error interno bloquea (falla cerrado): PATH con bash y jq, sin tr.
