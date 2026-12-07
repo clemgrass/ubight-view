@@ -335,6 +335,9 @@ check_git() {
       # puede cambiar la rama.
       local after=0 paths=0
       for w in "${rest[@]}"; do
+        # Un comentario termina el comando; una redirección no es un archivo.
+        [[ "$w" != \#* ]] || break
+        [[ ! "$w" =~ ^[0-9]*[\<\>] && "$w" != \&\>* ]] || continue
         ((after == 0)) || paths=1
         [[ "$w" != -- ]] || after=1
       done
