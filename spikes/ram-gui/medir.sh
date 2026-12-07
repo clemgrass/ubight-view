@@ -20,13 +20,15 @@ variants=(
   "slint-femtovg bandeja-slint femtovg"
 )
 profiles=(release release-z)
+# La carpeta target puede estar en otro lado (CARGO_TARGET_DIR, build.target-dir).
+target="$(cd "$here" && mise exec -- cargo metadata --locked --format-version 1 --no-deps | jq -r .target_directory)"
 
 for v in "${variants[@]}"; do
   read -r name package feature <<<"$v"
   for profile in "${profiles[@]}"; do
     (cd "$here" && mise exec -- cargo build --locked --quiet --profile "$profile" \
       -p "$package" --no-default-features --features "$feature")
-    cp "$here/target/$profile/$package" "$out/bin/$name-$profile"
+    cp "$target/$profile/$package" "$out/bin/$name-$profile"
   done
 done
 

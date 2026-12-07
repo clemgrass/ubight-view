@@ -228,40 +228,50 @@ else
   echo "ok - no_token_env_no_muestra_el_valor"
 fi
 
-# ram.sh: un binario falso que queda vivo sin consumir CPU, uno que termina al
-# tiro y uno que solo queda vivo si recibe --demo. RAM_SETTLE corto para no
-# demorar los tests; el que termina al tiro tiene 1 s para salir.
-# ram-vivo anota su PID (exec lo conserva) para revisar que ram.sh lo cierre.
-printf '#!/usr/bin/env bash\necho $$ >"%s"\nexec tail -f /dev/null\n' "$work/ram-vivo.pid" >"$work/ram-vivo"
+# ram.sh. Los binarios que quedan vivos son `tail -f` lanzado desde el shebang,
+# sin un bash intermedio que una señal temprana pueda matar. ram-terco ignora
+# SIGTERM desde que arranca. Un binario que sale tiene que cortar la espera de
+# ram.sh: los casos con RAM_SETTLE=30 corren dentro de `timeout 10`, que solo
+# ataja una regresión.
+printf '#!/usr/bin/env -S tail -f\n' >"$work/ram-vivo"
+printf '#!/usr/bin/env -S --ignore-signal=TERM tail -f\n' >"$work/ram-terco"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$work/ram-sale"
 # shellcheck disable=SC2016 # el $1 va literal al binario falso
 printf '#!/usr/bin/env bash\n[[ "$1" == --demo ]] && exec tail -f /dev/null\nexit 3\n' >"$work/ram-demo"
-chmod +x "$work/ram-vivo" "$work/ram-sale" "$work/ram-demo"
-ram() { RAM_SETTLE="${RAM_SETTLE:-0}" "$root/scripts/ram.sh" "$@"; }
-ram_out="$(ram "$work/ram-vivo" 2>&1 || true)"
-if grep -qE '^RSS [0-9]+ KiB \([0-9]+\.[0-9] MiB\)$' <<<"$ram_out" &&
-  grep -qE '^PSS [0-9]+ KiB \([0-9]+\.[0-9] MiB\)$' <<<"$ram_out"; then
-  echo "ok - ram_mide_rss_y_pss"
-else
-  echo "FALLA - ram_mide_rss_y_pss: $ram_out"
-  failures=$((failures + 1))
-fi
-if [[ ! -s "$work/ram-vivo.pid" ]]; then
-  echo "FALLA - ram_cierra_el_proceso: el binario no anotó su PID"
-  failures=$((failures + 1))
-elif kill -0 "$(cat "$work/ram-vivo.pid")" 2>/dev/null; then
-  echo "FALLA - ram_cierra_el_proceso: quedó corriendo"
-  kill "$(cat "$work/ram-vivo.pid")" || true
-  failures=$((failures + 1))
-else
-  echo "ok - ram_cierra_el_proceso"
-fi
-check ram_pasa_argumentos_al_binario 0 "" -- env RAM_SETTLE=1 "$root/scripts/ram.sh" "$work/ram-demo" --demo
-check ram_falla_si_el_binario_termina_antes 1 "terminó antes de medir" -- \
-  env RAM_SETTLE=1 "$root/scripts/ram.sh" "$work/ram-sale"
+chmod +x "$work/ram-vivo" "$work/ram-terco" "$work/ram-sale" "$work/ram-demo"
+ram() { RAM_SETTLE=0 RAM_GRACE=0.2 "$root/scripts/ram.sh" "$@"; }
+ram_lento() { timeout 10 env RAM_SETTLE=30 "$root/scripts/ram.sh" "$@"; }
+
+# ram_measures_and_closes NAME BINARY: RSS y PSS con formato, y el PID que
+# ram.sh anota en stderr ya no existe al terminar.
+ram_measures_and_closes() {
+  local name="$1" out pid
+  out="$(ram "$2" 2>"$work/ram-err" || true)"
+  pid="$(sed -nE 's/^ram: PID ([0-9]+)$/\1/p' "$work/ram-err")"
+  if ! grep -qE '^RSS [0-9]+ KiB \([0-9]+\.[0-9] MiB\)$' <<<"$out" ||
+    ! grep -qE '^PSS [0-9]+ KiB \([0-9]+\.[0-9] MiB\)$' <<<"$out"; then
+    echo "FALLA - $name: salida '$out', stderr '$(cat "$work/ram-err")'"
+    failures=$((failures + 1))
+  elif [[ -z "$pid" ]]; then
+    echo "FALLA - $name: ram.sh no anotó el PID"
+    failures=$((failures + 1))
+  elif kill -0 "$pid" 2>/dev/null; then
+    echo "FALLA - $name: el PID $pid quedó corriendo"
+    kill -KILL "$pid" || true
+    failures=$((failures + 1))
+  else
+    echo "ok - $name"
+  fi
+}
+ram_measures_and_closes ram_mide_y_cierra_el_proceso "$work/ram-vivo"
+ram_measures_and_closes ram_cierra_con_sigkill_si_ignora_sigterm "$work/ram-terco"
+check ram_pasa_argumentos_al_binario 0 "" -- ram "$work/ram-demo" --demo
+check ram_sin_argumentos_el_binario_sale 1 "terminó antes de medir" -- ram_lento "$work/ram-demo"
+check ram_no_espera_si_el_binario_termina_antes 1 "terminó antes de medir" -- ram_lento "$work/ram-sale"
 check ram_falla_sin_binario 1 "uso:" -- ram
 check ram_falla_si_el_binario_no_existe 1 "no existe" -- ram "$work/no-existe"
 check ram_rechaza_settle_no_numerico 1 "RAM_SETTLE" -- env RAM_SETTLE=cinco "$root/scripts/ram.sh" "$work/ram-vivo"
+check ram_rechaza_grace_no_numerico 1 "RAM_GRACE" -- env RAM_GRACE=-1 "$root/scripts/ram.sh" "$work/ram-vivo"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"

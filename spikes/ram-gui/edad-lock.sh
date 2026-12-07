@@ -6,8 +6,9 @@
 set -euo pipefail
 
 lock="${1:-$(dirname "${BASH_SOURCE[0]}")/Cargo.lock}"
-cache="$(find "${CARGO_HOME:-$HOME/.cargo}/registry/index" -maxdepth 2 -name .cache -path '*index.crates.io-*' | head -1)"
-if [[ -z "$cache" ]]; then
+# Cada versión de cargo puede tener su propia caché del índice: se revisan todas.
+mapfile -t caches < <(find "${CARGO_HOME:-$HOME/.cargo}/registry/index" -maxdepth 2 -name .cache -path '*index.crates.io-*')
+if ((${#caches[@]} == 0)); then
   echo "edad-lock: no encuentro la caché del índice de crates.io" >&2
   exit 1
 fi
@@ -28,11 +29,13 @@ young=0
 missing=0
 # Bloques [[package]] de crates.io: name, version y source.
 while read -r name version; do
-  file="$cache/$(index_path "$name")"
   pubtime=""
-  if [[ -f "$file" ]]; then
+  for cache in "${caches[@]}"; do
+    file="$cache/$(index_path "$name")"
+    [[ -f "$file" ]] || continue
     pubtime="$(tr '\0' '\n' <"$file" | grep -aF "\"vers\":\"$version\"" | grep -oE '"pubtime":"[^"]+"' | cut -d'"' -f4 | head -1 || true)"
-  fi
+    [[ -n "$pubtime" ]] && break
+  done
   if [[ -z "$pubtime" ]]; then
     echo "sin fecha: $name $version" >&2
     missing=$((missing + 1))

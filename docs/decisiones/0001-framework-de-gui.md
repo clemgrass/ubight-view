@@ -71,6 +71,7 @@ El dueño decidió no fijar un límite de RAM. En su experiencia, un umbral fijo
 - Mala: el panel arrastrable y la carpeta plegable son código propio. En la prueba fueron unas 15 líneas de `.slint`.
 - Mala: el backend de testing de Slint es una API preliminar y un crate interno.
 - Mala: la licencia royalty-free 2.0 obliga a mostrar `AboutSlint` en el "Acerca de" (0010), y `deny.toml` tiene que permitirla.
+- Mala: con `panic = "abort"`, un panic en el hilo de trabajo cierra la app entera, en vez de llegar a la UI como error. Lo mitiga que clippy prohíbe `unwrap`, `expect` y `panic` fuera de los tests. No se midió si `abort` ahorra RAM frente a `unwind`.
 - Mala: sin presupuesto, una subida lenta de RAM, PR a PR, se nota recién al comparar con mediciones viejas.
 - Mala: el `Cargo.lock` de `spikes/ram-gui/` trae `pin-project-lite` 0.2.19 con menos de 7 días, una excepción a 0005 que el dueño aprobó solo para la prueba. Ver `spikes/ram-gui/README.md`.
 
@@ -79,7 +80,7 @@ El dueño decidió no fijar un límite de RAM. En su experiencia, un umbral fijo
 - El PR que agrega Slint a `ui`:
   - completa `deny.toml` con el grafo real: `slint` solo en `ui`, y los crates internos (`i-slint-*`) solo detrás de `slint`. Antes no se puede, porque `scripts/check-wrappers.sh` exige que cada wrapper esté en `Cargo.lock`;
   - permite `LicenseRef-Slint-Royalty-free-2.0` en `deny.toml`;
-  - activa solo `renderer-software` y `backend-winit-wayland`, sin femtovg ni skia.
+  - activa los features medidos, sin los de Slint por defecto: `std`, `compat-1-2`, `backend-winit-wayland`, `accessibility` y `renderer-software`. Ningún renderer con GPU (femtovg, skia).
 - Cada PR que toca la UI o las dependencias lleva la salida de `mise run ram` en su cuerpo.
 
 ## Pros y contras de las opciones
