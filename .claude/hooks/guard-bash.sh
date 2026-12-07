@@ -41,7 +41,8 @@ drop_options() {
 # prefijos que no cambian el comando (VAR=x, env, command, exec, nohup, time, nice,
 # timeout N, xargs, sh -c). WORDS[0] queda sin ruta.
 segment_words() {
-  local seg="${1//[\"\']/}"
+  # Sin comillas ni barras invertidas: bash las quita antes de correr el comando.
+  local seg="${1//[\"\'\\]/}"
   read -ra WORDS <<<"$seg" || true
   strip_prefixes
 }
@@ -111,8 +112,9 @@ first_arg() {
 # u opciones con valor (`--config x`) no lo esquivan.
 check_cargo_via_mise() {
   local w
+  # Un alias de cargo (`--config alias.x=install`) puede esconder install.
   for w in "${WORDS[@]:1}"; do
-    [[ "$w" != install ]] || block "$MSG_INSTALL"
+    [[ "$w" != *install* && "$w" != *alias.* ]] || block "$MSG_INSTALL"
   done
   for w in "${WORDS[@]:1}"; do
     case "$w" in
@@ -126,7 +128,7 @@ check_cargo_via_mise() {
 
 # check_mise_exec: WORDS es `mise … exec|x …`. Revisa el comando interno, que va
 # después de `--`, `-c` o `--command`. Una herramienta@versión antes de eso puede
-# instalarse sola, así que bloquea.
+# instalarse sola, así que cualquier palabra antes de eso bloquea.
 check_mise_exec() {
   local i w seen=0
   local -a inner=()
@@ -145,7 +147,8 @@ check_mise_exec() {
         inner=("${w#--command=}" "${WORDS[@]:i+1}")
         break
         ;;
-      *@*) block "$MSG_INSTALL" ;;
+      -*) ;;
+      *) block "$MSG_INSTALL" ;;
     esac
   done
   ((${#inner[@]})) || return 0
@@ -167,8 +170,11 @@ check_mise() {
   drop_options "-C --cd -E --env -j --jobs"
   WORDS=(mise "${WORDS[@]}")
   # smoke y setup en cualquier lugar: cubre `run`, `r`, `tasks run`, `watch`…
+  # Un comodín (`smo*`) también podría elegirlas.
   for w in "${WORDS[@]:1}"; do
-    [[ "$w" != smoke && "$w" != setup ]] || block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
+    case "$w" in
+      smoke | setup | *[*?[]*) block "\`mise run smoke\` y \`mise run setup\` los corre el dueño." ;;
+    esac
   done
   case "$(first_arg)" in
     install | i | use | u | upgrade | up | self-update | plugins | plugin | p)

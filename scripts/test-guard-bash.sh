@@ -134,6 +134,12 @@ expect_block mise_exec_c_bloquea "force push" "mise exec -c 'git push -f'"
 expect_block mise_exec_command_bloquea "force push" "mise exec --command='git push -f' --"
 expect_block mise_tasks_run_smoke_bloquea "los corre el dueño" "mise tasks run smoke"
 expect_block mise_exec_herramienta_bloquea "con !" "mise exec node@20 -- node -v"
+# Bordes de la tercera revisión de seguridad del 2026-12-07.
+expect_block cargo_alias_install_bloquea "con !" "mise exec -- cargo --config alias.i=install i ripgrep"
+expect_block mise_exec_herramienta_sin_version_bloquea "con !" "mise exec node -- node -v"
+expect_block smoke_escapado_bloquea "los corre el dueño" 'mise run smo\ke'
+expect_block smoke_comodin_bloquea "los corre el dueño" "mise run 'smo*'"
+expect_block cargo_escapado_bloquea "mise exec -- cargo" 'car\go build'
 
 # --- git ---
 
