@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# y no-token-env.sh. Al final corre los de scripts/sondas/ (test-sondas.sh).
+# y no-token-env.sh. Al final corre los de scripts/sondas/ (test-sondas.sh) y los
+# del hook de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -231,6 +232,13 @@ if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
 else
   echo "FALLA - sondas"
+  failures=$((failures + 1))
+fi
+
+if "$root/scripts/test-guard-bash.sh"; then
+  echo "ok - guard-bash"
+else
+  echo "FALLA - guard-bash"
   failures=$((failures + 1))
 fi
 
