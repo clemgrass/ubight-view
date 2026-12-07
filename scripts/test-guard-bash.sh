@@ -328,6 +328,25 @@ expect_block redireccion_al_inicio_bloquea "force push" "2>/dev/null git push -f
 expect_block redireccion_suelta_al_inicio_bloquea "force push" "> x git push -f origin x" "$repo_rama"
 expect_allow while_read_pasa 'while read -r l; do echo "$l"; done < x'
 
+# --- Revisión de seguridad tras el push (2026-12-07) ---
+
+# xargs agrega argumentos que el hook no ve.
+expect_block xargs_git_bloquea "xargs" "echo -f | xargs git push origin x" "$repo_rama"
+expect_block xargs_sh_bloquea "xargs" "echo x | xargs -I{} sh -c 'echo {}'"
+expect_allow xargs_grep_pasa "ls | xargs grep -l jq"
+# Lanzadores con opciones que reciben valor o con el comando adentro.
+expect_block env_split_string_bloquea "force push" "env -S 'git push -f origin x'" "$repo_rama"
+expect_block env_split_string_pegado_bloquea "force push" "env -S'git push -f origin x'" "$repo_rama"
+expect_block exec_a_bloquea "force push" "exec -a nombre git push -f origin x" "$repo_rama"
+expect_block lanzador_desconocido_bloquea "lanzador" "stdbuf -oL git push origin x" "$repo_rama"
+expect_block find_exec_bloquea "lanzador" "find . -name x -exec git add {} ;" "$repo_rama"
+expect_allow find_normal_pasa "find . -name '*.md'"
+# Shells: grupos de opciones con c, y comandos por stdin.
+expect_block bash_lc_bloquea "mise exec -- cargo" "bash -lc 'cargo build'"
+expect_block bash_por_stdin_bloquea "stdin" "echo 'git push -f' | bash"
+expect_block bash_here_string_bloquea "stdin" "bash <<<'git push -f'"
+expect_allow bash_script_pasa "bash scripts/test-scripts.sh"
+
 # --- settings.json ---
 
 expect_block bloqueo_gana_a_pregunta "mise exec -- cargo" "sed -i x mise.toml; cargo build"

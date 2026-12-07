@@ -78,14 +78,23 @@ strip_prefixes() {
     case "${first##*/}" in
       env)
         WORDS=("${WORDS[@]:1}")
-        drop_options "-u --unset -C --chdir -S --split-string"
+        # -S o --split-string llevan el comando adentro: se revisa como comando.
+        while ((${#WORDS[@]})) && [[ "${WORDS[0]}" == -* ]]; do
+          case "${WORDS[0]}" in
+            -S | --split-string) WORDS=("${WORDS[@]:1}") && break ;;
+            -S?*) WORDS[0]="${WORDS[0]#-S}" && break ;;
+            --split-string=*) WORDS[0]="${WORDS[0]#--split-string=}" && break ;;
+            -u | --unset | -C | --chdir) WORDS=("${WORDS[@]:2}") ;;
+            *) WORDS=("${WORDS[@]:1}") ;;
+          esac
+        done
         ;;
       "{" | "}" | "!" | if | then | else | elif | do | while | until)
         WORDS=("${WORDS[@]:1}")
         ;;
       command | exec | nohup | time | eval)
         WORDS=("${WORDS[@]:1}")
-        drop_options ""
+        drop_options "-a"
         ;;
       nice)
         WORDS=("${WORDS[@]:1}")
@@ -99,14 +108,30 @@ strip_prefixes() {
       xargs)
         WORDS=("${WORDS[@]:1}")
         drop_options "-I -n -P -L -d -a -E -s"
+        # xargs agrega argumentos que llegan por stdin: el hook no los ve.
+        case "${WORDS[0]##*/}" in
+          git | gh | mise | cargo | cargo-* | sh | bash | zsh | dash | env | eval) block "$MSG_XARGS" ;;
+        esac
         ;;
       sh | bash | zsh | dash)
-        local i
+        # El comando va después de -c, también en un grupo como -lc. Sin -c, el
+        # shell corre un script o lee comandos de stdin, que el hook no ve.
+        local i script=0 stdin=0
         for ((i = 1; i < ${#WORDS[@]}; i++)); do
-          [[ "${WORDS[i]}" == -c ]] && break
+          [[ ! "${WORDS[i]}" =~ ^-[A-Za-z]*c[A-Za-z]*$ ]] || break
+          if [[ "${WORDS[i]}" =~ ^[0-9]*\< ]]; then
+            stdin=1
+          elif [[ "${WORDS[i]}" != -* && ! "${WORDS[i]}" =~ ^[0-9]*\> && "${WORDS[i]}" != \&\>* ]]; then
+            script=1
+          fi
         done
-        ((i < ${#WORDS[@]})) || break
-        WORDS=("${WORDS[@]:i+1}")
+        if ((i < ${#WORDS[@]})); then
+          WORDS=("${WORDS[@]:i+1}")
+          continue
+        fi
+        ((script && !stdin)) || block "$MSG_STDIN"
+        WORDS[0]="${first##*/}"
+        break
         ;;
       *)
         WORDS[0]="${first##*/}"
@@ -117,6 +142,9 @@ strip_prefixes() {
 }
 
 MSG_INSTALL="no instales ni actualices nada: dale el comando al dueño con ! adelante."
+MSG_XARGS="xargs con git, gh, mise, cargo o un shell agrega argumentos que el hook no ve: escribe el comando completo, sin xargs."
+MSG_STDIN="un shell que lee comandos de stdin corre cosas que el hook no ve: corre los comandos directo o con bash -c."
+MSG_LAUNCHER="este lanzador corre git, gh, mise, cargo o un shell de una forma que el hook no revisa: corre el comando directo."
 MSG_EXPANSION="sin variables ni expansiones de shell (\$, \$(…), comillas invertidas, {a,b}) en git, gh, mise ni cargo, ni como nombre de comando: escribe el valor literal. Para mensajes largos usa git commit -F .tmp/mensaje o gh … --body-file .tmp/cuerpo."
 MSG_ENV="no cambies variables GIT_*, CARGO_*, MISE_* ni RUSTUP_* en el comando: cambian la configuración de git, cargo o mise que estas reglas revisan."
 
@@ -510,6 +538,18 @@ check_protected_write() {
 
 # check_segment: revisa WORDS.
 check_segment() {
+  local w
+  # Lanzadores que el hook no entiende y que pueden correr un comando revisado.
+  case "${WORDS[0]}" in
+    stdbuf | ionice | chrt | setsid | flock | watch | script | doas | unbuffer | parallel | find | fd | \
+      taskset | nsenter | unshare | firejail | systemd-run | run0 | pkexec | caffeinate | busybox)
+      for w in "${WORDS[@]:1}"; do
+        case "${w##*/}" in
+          git | gh | mise | cargo | cargo-* | sh | bash | zsh | dash | eval | env) block "$MSG_LAUNCHER" ;;
+        esac
+      done
+      ;;
+  esac
   # Un nombre de comando que sale de una expansión puede ser cualquier cosa.
   [[ "${WORDS[0]}" != *\$* ]] || block "$MSG_EXPANSION"
   case "${WORDS[0]}" in

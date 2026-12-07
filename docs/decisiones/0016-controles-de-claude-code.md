@@ -62,6 +62,7 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
     - variables `GIT_*`, `CARGO_*`, `MISE_*` y `RUSTUP_*` asignadas en el comando, también dentro de un texto;
     - en git, gh, mise y cargo, toda expansión de shell (`$`, `$(…)`, comillas invertidas, `{a,b}`), y un nombre de comando que salga de una expansión;
     - push o merge cuando no sabe la rama (por ejemplo después de `cd -`).
+    - comandos que el hook no puede ver: `xargs` con git, gh, mise, cargo o un shell; un shell sin `-c` que lee de stdin (`… | bash`, `bash <<<…`); y lanzadores como `find -exec`, `stdbuf`, `watch` o `setsid` que corren git, gh, mise, cargo o un shell. `env -S`, `exec -a` y `bash -lc` se revisan como el comando de adentro.
   - **Pregunta:**
     - `cargo add`, `cargo remove` y `cargo update`;
     - un comando Bash que modifica un archivo de control (`>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `git restore`…).
