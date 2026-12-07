@@ -90,7 +90,14 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
   - `gh auth` con una opción cuyo valor parece subcomando (`gh auth --hostname status token`);
   - variables `GIT_*`, `CARGO_*`, `MISE_*` o `RUSTUP_*` asignadas con `+=`, `read` o `printf -v`;
   - `cd` relativo con `CDPATH`, `pushd` y `popd`;
-  - comodines o llaves en rutas de secretos que no empiezan con `~`, `$HOME` o `/home/`.
+  - comodines o llaves en rutas de secretos que no empiezan con `~`, `$HOME` o `/home/`;
+  - un comando que empieza con `{`, `if`, `while`, `!` o una redirección (`{ git push -f …; }`);
+  - en `git push`, una opción con valor aparte (`-o x`, `--repo x`) que esconde el remoto, y refspecs con `*` o `:` solo;
+  - `cargo --config` con otras claves, por ejemplo `registry.global-min-publish-age`;
+  - una ruta de secreto partida por un `cd` (`cd ~/.config && cat gh/hosts.yml`);
+  - `gh config get oauth_token`;
+  - escribir en `.git/config` o `.git/hooks`;
+  - `mise config set`, `mise settings set`, `mise unuse`, `mise uninstall`, `mise trust` y `mise implode`.
 - Mala: un `ask` se puede aprobar por costumbre.
 - Mala: jq es una herramienta más. Si falta, el hook bloquea todo Bash hasta instalarla.
 - Mala: sin hooks de git, un push sin verificar se detecta recién en la CI.

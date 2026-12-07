@@ -291,6 +291,25 @@ expect_block git_config_get_en_valor_bloquea "configuración de git" "git config
 expect_block git_config_list_como_valor_bloquea "configuración de git" "git config alias.x list" "$repo_rama"
 expect_allow git_config_get_nuevo_pasa "git config get remote.origin.url" "$repo_rama"
 
+# --- /code-review ---
+
+# Cambiar de rama en el mismo comando deja la rama desconocida.
+expect_block checkout_main_y_push_bloquea "git -C" "git checkout main && git push origin" "$repo_rama"
+expect_block switch_main_y_merge_bloquea "git -C" "git switch main && git merge feat/x" "$repo_rama"
+expect_allow checkout_archivo_y_push_pasa "git checkout -- README.md && git push" "$repo_rama"
+expect_allow checkout_b_y_push_rama_pasa "git checkout -b feat/y && git push -u origin feat/y" "$repo_rama"
+
+# Un error interno bloquea (falla cerrado): PATH con bash y jq, sin tr.
+mkdir -p "$work/sin-tr"
+ln -s "$(command -v bash)" "$work/sin-tr/bash"
+ln -s "$(command -v jq)" "$work/sin-tr/jq"
+code=0
+jq -n '{tool_input: {command: "git status"}, cwd: ""}' |
+  env PATH="$work/sin-tr" "$hook" >/dev/null 2>"$work/err" || code=$?
+if [[ "$code" == 2 ]] && grep -qF "error interno" "$work/err"; then ok error_interno_bloquea; else
+  fail error_interno_bloquea "salida $code: $(cat "$work/err")"
+fi
+
 # --- settings.json ---
 
 expect_block bloqueo_gana_a_pregunta "mise exec -- cargo" "sed -i x mise.toml; cargo build"

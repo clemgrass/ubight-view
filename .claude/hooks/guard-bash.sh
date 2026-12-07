@@ -5,7 +5,10 @@
 # - pregunta: imprime el JSON "ask" de Claude Code y sale con 0;
 # - si no, sale con 0 sin imprimir nada.
 # Ante la duda bloquea de más. Tests: scripts/test-guard-bash.sh.
-set -euo pipefail
+set -Eeuo pipefail
+# Falla cerrado: Claude Code solo bloquea con la salida 2. Cualquier otro error
+# (por ejemplo, una herramienta que falta) dejaría correr el comando.
+trap 'echo "guard-bash: error interno del hook; bloqueo por las dudas." >&2; exit 2' ERR
 
 # El hook también lee el texto entre comillas y el de los heredocs. Si el bloqueo
 # viene de un mensaje o un cuerpo, la salida es escribirlo en un archivo.
@@ -212,9 +215,13 @@ MSG_GIT_CONFIG="no cambies la configuración de git en la línea de comandos ni 
 MSG_UNKNOWN_BRANCH="no sé en qué rama queda esto: usa \`git -C <repo>\` sin un cd antes, así se revisa la rama."
 MSG_NO_VERIFY="sin --no-verify: arregla lo que falla. Si el mensaje de commit nombra la opción, usa git commit -F .tmp/mensaje."
 
-# git_branch DIR: rama actual de DIR, o nada si DIR no es un repo.
+# BRANCH_CHANGED: 1 si un checkout o switch anterior del mismo comando cambia la
+# rama. Desde ahí la rama es desconocida.
+BRANCH_CHANGED=0
+
+# git_branch DIR: rama actual de DIR, o nada si DIR no es un repo o la rama cambió.
 git_branch() {
-  [[ -n "$1" ]] || return 0
+  [[ -n "$1" ]] && ((BRANCH_CHANGED == 0)) || return 0
   git -C "$1" branch --show-current 2>/dev/null || true
 }
 
@@ -322,6 +329,11 @@ check_git() {
       done
       ;;
     credential | credential-*) block "$MSG_SECRETS" ;;
+    switch) BRANCH_CHANGED=1 ;;
+    checkout)
+      # `git checkout -- archivo` restaura archivos; sin `--` puede cambiar la rama.
+      [[ " ${rest[*]} " == *" -- "* ]] || BRANCH_CHANGED=1
+      ;;
     push) check_push "$dir" "${rest[@]}" ;;
     merge)
       w="$(git_branch "$dir")"
@@ -529,6 +541,9 @@ export HOOK_CWD
 
 check_full_text "$command"
 
+# Los segmentos se calculan antes del ciclo: así un error al cortarlos activa el
+# trap de arriba, que en un `< <(…)` se perdería.
+segments="$(split_segments "$command")"
 while IFS= read -r segment; do
   WORDS=()
   segment_words "$segment"
@@ -539,7 +554,7 @@ while IFS= read -r segment; do
   fi
   check_protected_write "$segment"
   check_segment
-done < <(split_segments "$command")
+done <<<"$segments"
 
 if [[ -n "$ASK_REASON" ]]; then
   jq -n --arg r "$ASK_REASON" \
