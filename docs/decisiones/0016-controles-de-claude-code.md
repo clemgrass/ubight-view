@@ -54,8 +54,14 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
     - `mise run smoke` y `mise run setup`;
     - force push, push de tags, push a `main`, `git merge` estando en `main` y `gh pr merge`;
     - `--no-verify` y `git commit -n`;
-    - leer secretos o pedir el token: rutas de secretos, `secret-tool`, `busctl`, `dbus-send`, `gdbus`, `qdbus`, `gh auth token` y `gh auth status --show-token`;
-    - settings de GitHub: `gh release`, `gh repo edit`, `gh secret`, `gh variable` y `gh api` con escritura (salvo `gh api graphql` sin `mutation`).
+    - leer secretos o pedir el token: rutas de secretos, `secret-tool`, `busctl`, `dbus-send`, `dbus-monitor`, `gdbus`, `qdbus`, `gh auth token` y `gh auth status --show-token`;
+    - settings de GitHub: `gh release`, `gh repo edit`, `gh secret`, `gh variable`, `gh alias` y `gh api` con escritura (salvo `gh api graphql` sin `mutation`);
+    - todo `gh auth` salvo `gh auth status` sin `--show-token`, y `git credential`;
+    - `gh extension install|upgrade`;
+    - cambiar la configuración de git en el comando: `git -c`, `--config-env` y `git config` de `alias.*`, `core.hooksPath`, `remote.*`, `push.*` o `include*`. Leerla con `--get` o `--list` pasa;
+    - variables `GIT_*`, `CARGO_*`, `MISE_*` y `RUSTUP_*` asignadas en el comando, también dentro de un texto;
+    - en git, gh, mise y cargo, toda expansión de shell (`$`, `$(…)`, comillas invertidas, `{a,b}`), y un nombre de comando que salga de una expansión;
+    - push o merge cuando no sabe la rama (por ejemplo después de `cd -`).
   - **Pregunta:**
     - `cargo add`, `cargo remove` y `cargo update`;
     - un comando Bash que modifica un archivo de control (`>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `git restore`…).
@@ -75,6 +81,7 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
 - Mala (riesgo aceptado): sin sandbox, un script que corra la IA puede pedirle el token al llavero por D-Bus. Los controles solo ponen trabas.
 - Mala: el hook ve un archivo de control que se modifica desde Bash solo si el comando lo nombra. Un script que lo cambie por dentro no se detecta.
 - Mala: el hook bloquea de más. Un mensaje de commit que nombra `--no-verify` se bloquea; se pasa con `git commit -F`.
+- Mala: el hook también lee el texto entre comillas y el de los heredocs. Un cuerpo de PR o un mensaje con `` `código` ``, paréntesis o el nombre de un comando bloqueado se bloquea. Cada bloqueo dice la salida: escribir el texto con la herramienta Write en `.tmp/` y pasarlo con `git commit -F` o `--body-file`.
 - Mala: en git, gh, mise y cargo el hook bloquea toda expansión de shell (`$`, `$(…)`, comillas invertidas, `{a,b}`). El modismo `git commit -m "$(cat <<EOF …)"` queda bloqueado; los mensajes largos van con `git commit -F` o `--body-file`. Un `gh api graphql` con variables `$x` también.
 - Mala (riesgo aceptado): el hook lee el comando como texto y bash lo interpreta de otra forma. El 2026-12-07 una revisión de seguridad automática encontró, en cada commit, otra forma de esquivarlo. Se cerraron las clases más amplias. Las que quedaron se anotan y no se persiguen (decisión del dueño en #4):
   - un `cd` a una carpeta protegida y después una escritura con ruta relativa;

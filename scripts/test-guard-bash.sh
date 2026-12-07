@@ -277,6 +277,17 @@ expect_allow git_add_pasa "git add mise.toml"
 expect_allow redireccion_a_otro_pasa "grep jq mise.toml > .tmp/salida"
 expect_allow protegidos_ignora_texto_en_gh_comment 'gh issue comment 4 --body "cambia mise.toml"'
 
+# --- Revisión final ---
+
+# El texto con comillas invertidas o paréntesis se bloquea; el mensaje da la salida.
+expect_block heredoc_con_codigo_sugiere_write "Write" $'cat > .tmp/cuerpo <<\'EOF\'\n- `mise run ci` en verde\nEOF'
+expect_block parentesis_en_mensaje_sugiere_write "--body-file" 'gh issue comment 4 --body "Listo (cargo build ya no corre suelto)"'
+expect_allow body_file_pasa "gh pr create --title t --body-file .tmp/cuerpo"
+expect_allow commit_con_archivo_pasa "git commit -F .tmp/mensaje" "$repo_rama"
+# Leer la configuración de git no la cambia.
+expect_allow git_config_get_remote_pasa "git config --get remote.origin.url" "$repo_rama"
+expect_allow git_config_list_pasa "git config --list" "$repo_rama"
+
 # --- settings.json ---
 
 expect_block bloqueo_gana_a_pregunta "mise exec -- cargo" "sed -i x mise.toml; cargo build"

@@ -7,8 +7,11 @@
 # Ante la duda bloquea de más. Tests: scripts/test-guard-bash.sh.
 set -euo pipefail
 
+# El hook también lee el texto entre comillas y el de los heredocs. Si el bloqueo
+# viene de un mensaje o un cuerpo, la salida es escribirlo en un archivo.
 block() {
   echo "guard-bash: $1" >&2
+  echo "Si lo que se bloqueó es texto (un mensaje, un cuerpo o un heredoc), escríbelo con la herramienta Write en .tmp/ y pásalo con git commit -F o gh … --body-file." >&2
   exit 2
 }
 
@@ -307,7 +310,12 @@ check_git() {
       done
       ;;
     config)
-      # Alias, hooks, remotos y push pueden saltarse estas reglas.
+      # Alias, hooks, remotos y push pueden saltarse estas reglas. Leerlos no.
+      for w in "${rest[@]}"; do
+        case "$w" in
+          --get* | --list | -l | get | list) return 0 ;;
+        esac
+      done
       for w in "${rest[@]}"; do
         case "${w,,}" in
           alias.* | core.hookspath* | remote.* | push.* | include.* | includeif.*) block "$MSG_GIT_CONFIG" ;;
