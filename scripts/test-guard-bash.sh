@@ -127,6 +127,13 @@ expect_allow mise_run_ci_pasa "mise run ci"
 expect_ask cargo_add_pregunta "dependencia" "mise exec -- cargo add serde"
 expect_ask cargo_update_pregunta "dependencia" "mise exec -- cargo update -p ureq"
 expect_allow cargo_tree_pasa "mise exec -- cargo tree"
+# Bordes de la revisión de seguridad del 2026-12-07.
+expect_block cargo_toolchain_install_bloquea "con !" "mise exec -- cargo +nightly install ripgrep"
+expect_ask cargo_config_add_pregunta "dependencia" "mise exec -- cargo --config x=1 add serde"
+expect_block mise_exec_c_bloquea "force push" "mise exec -c 'git push -f'"
+expect_block mise_exec_command_bloquea "force push" "mise exec --command='git push -f' --"
+expect_block mise_tasks_run_smoke_bloquea "los corre el dueño" "mise tasks run smoke"
+expect_block mise_exec_herramienta_bloquea "con !" "mise exec node@20 -- node -v"
 
 # --- git ---
 

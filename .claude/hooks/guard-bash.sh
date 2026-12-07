@@ -106,49 +106,74 @@ first_arg() {
 }
 
 # check_cargo_via_mise: WORDS es un cargo que corre con `mise exec`.
+# Busca las palabras en cualquier lugar, no solo como subcomando: así `+toolchain`
+# u opciones con valor (`--config x`) no lo esquivan.
 check_cargo_via_mise() {
-  case "$(first_arg)" in
-    install) block "$MSG_INSTALL" ;;
-    add | remove | rm | update | upgrade) ask "cambia una dependencia de Cargo: el dueño aprueba cada crate (AGENTS.md)." ;;
-  esac
+  local w
+  for w in "${WORDS[@]:1}"; do
+    [[ "$w" != install ]] || block "$MSG_INSTALL"
+  done
+  for w in "${WORDS[@]:1}"; do
+    case "$w" in
+      add | remove | rm | update | upgrade)
+        ask "cambia una dependencia de Cargo: el dueño aprueba cada crate (AGENTS.md)."
+        return
+        ;;
+    esac
+  done
+}
+
+# check_mise_exec: WORDS es `mise … exec|x …`. Revisa el comando interno, que va
+# después de `--`, `-c` o `--command`. Una herramienta@versión antes de eso puede
+# instalarse sola, así que bloquea.
+check_mise_exec() {
+  local i w seen=0
+  local -a inner=()
+  for ((i = 1; i < ${#WORDS[@]}; i++)); do
+    w="${WORDS[i]}"
+    if ((!seen)) && [[ "$w" == exec || "$w" == x ]]; then
+      seen=1
+      continue
+    fi
+    case "$w" in
+      -- | -c | --command)
+        inner=("${WORDS[@]:i+1}")
+        break
+        ;;
+      --command=*)
+        inner=("${w#--command=}" "${WORDS[@]:i+1}")
+        break
+        ;;
+      *@*) block "$MSG_INSTALL" ;;
+    esac
+  done
+  ((${#inner[@]})) || return 0
+  WORDS=("${inner[@]}")
+  strip_prefixes
+  ((${#WORDS[@]})) || return 0
+  if [[ "${WORDS[0]}" == cargo ]]; then
+    check_cargo_via_mise
+  else
+    check_segment
+  fi
 }
 
 # check_mise: WORDS es un comando de mise.
 check_mise() {
-  local sub
+  local w
   # Opciones globales de mise antes del subcomando, algunas con valor aparte.
   WORDS=("${WORDS[@]:1}")
   drop_options "-C --cd -E --env -j --jobs"
   WORDS=(mise "${WORDS[@]}")
-  sub="$(first_arg)"
-  case "$sub" in
+  # smoke y setup en cualquier lugar: cubre `run`, `r`, `tasks run`, `watch`…
+  for w in "${WORDS[@]:1}"; do
+    [[ "$w" != smoke && "$w" != setup ]] || block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
+  done
+  case "$(first_arg)" in
     install | i | use | u | upgrade | up | self-update | plugins | plugin | p)
       block "$MSG_INSTALL"
       ;;
-    smoke | setup)
-      block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
-      ;;
-    run | r)
-      local w
-      for w in "${WORDS[@]:2}"; do
-        [[ "$w" != smoke && "$w" != setup ]] || block "\`mise run smoke\` y \`mise run setup\` los corre el dueño."
-      done
-      ;;
-    exec | x)
-      local i
-      for ((i = 1; i < ${#WORDS[@]}; i++)); do
-        [[ "${WORDS[i]}" == -- ]] && break
-      done
-      ((i < ${#WORDS[@]})) || return 0
-      WORDS=("${WORDS[@]:i+1}")
-      strip_prefixes
-      ((${#WORDS[@]})) || return 0
-      if [[ "${WORDS[0]}" == cargo ]]; then
-        check_cargo_via_mise
-      else
-        check_segment
-      fi
-      ;;
+    exec | x) check_mise_exec ;;
   esac
 }
 
