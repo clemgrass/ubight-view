@@ -9,6 +9,14 @@ rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
 publish = false
 
+# Perfil de la 0001: la menor RAM medida en la prueba del #6.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

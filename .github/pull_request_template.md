@@ -9,7 +9,7 @@ Closes #
 
 ## Medición de RAM
 
-Si toca la UI, agrega una dependencia o sube egui o Slint: salida de `mise run ram`. Si no aplica, borra esta sección.
+Si toca la UI, agrega una dependencia o sube Slint: salida de `mise run ram` y la medición anterior. Si salta mucho, por qué. Si no aplica, borra esta sección.
 
 ## Crate nuevo
 
