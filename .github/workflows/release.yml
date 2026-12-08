@@ -55,6 +55,9 @@ jobs:
           fi
         env:
           TAG: ${{ github.ref_name }}
+      - name: Cabeceras de fontconfig para Slint
+        # fontique (vía Slint) compila yeslogic-fontconfig-sys, que busca fontconfig.pc (#26).
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev
       - name: Compilar
         run: mise exec -- cargo build --locked --release -p ui
       - name: Binario y sha256

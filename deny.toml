@@ -4,8 +4,32 @@
 targets = ["x86_64-unknown-linux-gnu"]
 all-features = true
 
+[advisories]
+# serde_json 1.0.154 llega solo en build (i-slint-compiler y la proc-macro
+# i-slint-core-macros), no en el binario. El arreglo es la 1.0.157, publicada el
+# 2026-12-07: cumple 7 días el 2026-12-14 (0005). Ese día se actualiza y se
+# borran estas líneas (#26).
+ignore = [
+  { id = "RUSTSEC-2026-0649", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
+  { id = "RUSTSEC-2026-0650", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
+  { id = "RUSTSEC-2026-0659", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
+]
+
 [licenses]
-allow = ["MIT", "Apache-2.0"]
+# Slint con su licencia royalty-free 2.0 (0001, 0010). El resto son licencias
+# permisivas de dependencias de Slint: ICU4X y unicode-ident (Unicode-3.0),
+# tiny-skia (BSD-3-Clause), arrayref (BSD-2-Clause), foldhash y slotmap (Zlib)
+# y libloading (ISC).
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "LicenseRef-Slint-Royalty-free-2.0",
+  "Unicode-3.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Zlib",
+  "ISC",
+]
 
 [bans]
 multiple-versions = "warn"
@@ -16,6 +40,19 @@ deny = [
   { crate = "keyring", wrappers = ["auth"], reason = "El llavero solo en auth (0004)" },
   { crate = "eframe", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
   { crate = "slint", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
+  { crate = "slint-build", wrappers = ["ui"], reason = "Los .slint se compilan solo en ui (0001, 0004)" },
+  # Los crates internos de Slint, solo detrás de slint y slint-build (0001).
+  { crate = "slint-macros", wrappers = ["slint"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-compiler", wrappers = ["slint-macros", "slint-build"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-backend-selector", wrappers = ["slint"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-backend-winit", wrappers = ["i-slint-backend-selector"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-renderer-software", wrappers = ["slint", "i-slint-backend-winit"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-core", wrappers = ["slint", "i-slint-backend-selector", "i-slint-backend-winit", "i-slint-renderer-software"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-core-macros", wrappers = ["slint", "i-slint-core", "i-slint-backend-selector", "i-slint-backend-winit"], reason = "Crate interno de Slint (0001)" },
+  { crate = "i-slint-common", wrappers = ["slint", "i-slint-core", "i-slint-compiler", "i-slint-backend-selector", "i-slint-backend-winit", "i-slint-renderer-software"], reason = "Crate interno de Slint (0001)" },
+  # Ningún renderer con GPU (0001).
+  { crate = "i-slint-renderer-femtovg", reason = "Sin renderer con GPU (0001)" },
+  { crate = "i-slint-renderer-skia", reason = "Sin renderer con GPU (0001)" },
   # Fronteras entre crates propios (0004).
   { crate = "app", wrappers = ["ui"], reason = "Solo ui usa app (0004)" },
   { crate = "github", wrappers = ["app"], reason = "Solo app usa github (0004)" },
