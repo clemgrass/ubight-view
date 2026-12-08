@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# no-token-env.sh, ram.sh, contraste.sh, no-magic-numbers.sh, check-release-tag.sh y
-# cliff.toml. Al final corre los de scripts/sondas/ (test-sondas.sh) y los del hook
-# de Claude Code (test-guard-bash.sh).
+# no-token-env.sh, ram.sh, contraste.sh, no-magic-numbers.sh, no-evidence.sh,
+# check-release-tag.sh y cliff.toml. Al final corre los de scripts/sondas/
+# (test-sondas.sh) y los del hook de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -394,6 +394,15 @@ check no_magic_ignora_px_dentro_de_un_identificador 0 "" -- \
 check no_magic_salta_target 0 "" -- nmn "$(magic_case saltos target/x.slint 'Rectangle { width: 8px; }')"
 check no_magic_falla_sin_directorio 1 "no existe" -- nmn "$work/no-existe"
 check no_magic_sin_argumentos 1 "uso:" -- nmn
+
+# no-evidence.sh (0008): el binario de release no trae el guion de evidencia.
+noev() { "$root/scripts/no-evidence.sh" "$@"; }
+printf 'ELF\0ubight-view: argumento desconocido\0' >"$work/bin-release"
+printf 'ELF\0guion de evidencia: \0capturas en \0' >"$work/bin-evidencia"
+check no_evidence_acepta_binario_sin_guion 0 "" -- noev "$work/bin-release"
+check no_evidence_rechaza_binario_con_guion 1 "trae el guion de evidencia" -- noev "$work/bin-evidencia"
+check no_evidence_falla_sin_binario 1 "no existe" -- noev "$work/no-existe"
+check no_evidence_sin_argumentos 1 "uso:" -- noev
 
 # check-release-tag.sh (0018). cargo pkgid escribe `…/ui#VERSION` si la carpeta
 # se llama como el crate, y `…#ui@VERSION` si no: las dos formas valen.
