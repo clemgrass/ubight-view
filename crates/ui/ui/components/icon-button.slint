@@ -1,0 +1,52 @@
+// Botón cuadrado con un ícono: menú, modo, carpeta del panel plegado. Sin
+// lógica: avisa con clicked. Toma el foco con Tab y se activa con Enter o
+// Espacio, como Button.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Icon } from "icon.slint";
+
+export component IconButton {
+    // Un camino de Icons.
+    in property <string> icon;
+    // Lo que lee un lector de pantalla.
+    in property <string> label;
+    in property <brush> color: Theme.text2;
+    // Fondo de elegido, como una fila.
+    in property <bool> selected;
+    callback clicked();
+
+    width: Metrics.icon-button-size;
+    height: Metrics.icon-button-size;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            border-radius: Metrics.radius-8;
+            background: root.selected ? Theme.sel : touch.has-hover ? Theme.hover : transparent;
+            border-width: Metrics.focus-ring;
+            border-color: focus.has-focus ? Theme.accent : transparent;
+        }
+
+        Icon {
+            path: root.icon;
+            color: root.color;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}

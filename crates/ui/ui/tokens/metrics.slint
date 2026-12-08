@@ -34,12 +34,21 @@ export global Metrics {
     out property <int> weight-semibold: 600;
     out property <int> weight-bold: 700;
 
-    // Íconos.
+    // Íconos. El trazo va en píxeles lógicos: no escala con el viewbox.
     out property <length> icon-12: 12px;
     out property <length> icon-16: 16px;
+    out property <length> icon-stroke: 1.5px;
 
     // Botones: de 24 a 40 de lado; filas de al menos 36.
     out property <length> button-min-height: 36px;
+    out property <length> icon-button-size: 36px;
+    out property <length> row-min-height: 36px;
+
+    // Anillo del foco del teclado.
+    out property <length> focus-ring: 2px;
+
+    // Etiquetas en mayúscula: 0,08 em sobre 11 px.
+    out property <length> label-letter-spacing: 0.88px;
 
     // Ventana al abrir. El renderer por software guarda sus píxeles: más
     // grande, más RAM (0001). Es el tamaño de la medición de 0001.

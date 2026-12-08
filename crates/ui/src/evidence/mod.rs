@@ -17,8 +17,8 @@ use slint::{ComponentHandle, LogicalPosition, SharedString, Timer, TimerMode};
 use self::capture::DirSink;
 use self::runner::{Image, Progress, Runner, Stage};
 use self::script::{Key, Point, Script};
-use crate::generated::{MainWindow, Theme};
-use crate::theme;
+use crate::generated::MainWindow;
+use crate::tray;
 
 /// Cada cuánto corre un paso. Entre uno y otro, Slint procesa eventos y
 /// redibuja.
@@ -35,7 +35,7 @@ const MARKER: &str = "guion de evidencia";
 /// La ventana real detrás de `Stage`.
 struct WindowStage {
     window: slint::Weak<MainWindow>,
-    palette: theme::Theme,
+    tray: tray::Shared,
 }
 
 impl WindowStage {
@@ -110,8 +110,8 @@ impl Stage for WindowStage {
 
     fn set_dark(&mut self, dark: bool) {
         if let Some(window) = self.window.upgrade() {
-            crate::apply_colors(&window.global::<Theme>(), self.palette.mode(dark));
-            window.set_dark(dark);
+            self.tray.borrow_mut().appearance.set(dark);
+            tray::render(&window, &self.tray.borrow());
         }
     }
 
@@ -127,11 +127,11 @@ impl Stage for WindowStage {
 
 /// Abre la ventana, corre el guion y la cierra. Las capturas quedan en
 /// `capture::DIR`.
-pub fn run(window: &MainWindow, palette: theme::Theme, script: &Script) -> Result<()> {
+pub fn run(window: &MainWindow, tray: tray::Shared, script: &Script) -> Result<()> {
     let mut sink = DirSink::create(capture::DIR)?;
     let mut stage = WindowStage {
         window: window.as_weak(),
-        palette,
+        tray,
     };
     let mut runner = Runner::new(script);
     // Lo que dejó el guion al terminar: cuántas capturas o el error.

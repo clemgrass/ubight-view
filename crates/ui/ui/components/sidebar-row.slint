@@ -1,0 +1,91 @@
+// Una fila del panel izquierdo: "Todo", "Te necesita", el título "Mis
+// vistas", una vista como carpeta o uno de sus proyectos. Sin lógica: dibuja
+// lo que llega de app::sidebar y avisa con clicked.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Icon, Icons } from "icon.slint";
+
+// Lo mismo que app::sidebar::RowKind.
+export enum RowKind { all, needs-you, heading, view, project }
+
+// Lo mismo que app::sidebar::Row. Sin número, has-count va en false.
+export struct SidebarItem {
+    kind: RowKind,
+    label: string,
+    count: int,
+    has-count: bool,
+    open: bool,
+    selected: bool,
+}
+
+export component SidebarRow {
+    in property <SidebarItem> item;
+    callback clicked();
+
+    property <bool> is-heading: root.item.kind == RowKind.heading;
+    property <bool> is-view: root.item.kind == RowKind.view;
+    property <bool> is-project: root.item.kind == RowKind.project;
+
+    min-height: root.is-heading ? 0 : Metrics.row-min-height;
+    accessible-role: list-item;
+    accessible-label: root.item.label;
+    accessible-item-selectable: !root.is-heading;
+    accessible-item-selected: root.item.selected;
+    accessible-expandable: root.is-view;
+    accessible-expanded: root.item.open;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Metrics.radius-6;
+        background: root.item.selected ? Theme.sel : touch.has-hover && !root.is-heading ? Theme.hover : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: root.is-project ? Metrics.space-26 : Metrics.space-10;
+        padding-right: Metrics.space-10;
+        padding-top: root.is-heading ? Metrics.space-14 : 0;
+        padding-bottom: root.is-heading ? Metrics.space-6 : 0;
+        spacing: Metrics.space-8;
+
+        if root.is-view: VerticalLayout {
+            alignment: center;
+            Icon {
+                size: Metrics.icon-12;
+                color: Theme.muted;
+                path: root.item.open ? Icons.chevron-down : Icons.chevron-right;
+            }
+        }
+        if root.is-view: VerticalLayout {
+            alignment: center;
+            Icon {
+                color: Theme.accent;
+                path: Icons.folder;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            // El título va en mayúsculas, como las etiquetas del prototipo.
+            text: root.is-heading ? root.item.label.to-uppercase() : root.item.label;
+            color: root.is-heading ? Theme.muted : Theme.text;
+            font-size: root.is-heading ? Metrics.font-11 : root.is-project ? Metrics.font-12 : Metrics.font-14;
+            letter-spacing: root.is-heading ? Metrics.label-letter-spacing : 0;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.item.has-count: Text {
+            text: root.item.count;
+            color: Theme.muted;
+            font-size: Metrics.font-11;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.is-heading;
+        mouse-cursor: root.is-heading ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}

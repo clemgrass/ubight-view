@@ -5,10 +5,12 @@ mod args;
 mod evidence;
 mod summary;
 mod theme;
+mod tray;
 
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use app::sidebar::Sidebar;
 use slint::{Color, ComponentHandle};
 
 use crate::args::Args;
@@ -48,18 +50,26 @@ fn run() -> Result<()> {
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;
-    apply_colors(&window.global::<Theme>(), palette.mode(args.dark));
-    window.set_dark(args.dark);
-    let summary = if args.demo {
-        summary::demo(&app::demo::snapshot())
+    let (summary, views) = if args.demo {
+        (summary::demo(&app::demo::snapshot()), app::demo::views())
     } else {
-        summary::NO_SOURCE.to_owned()
+        (summary::NO_SOURCE.to_owned(), Vec::new())
     };
     window.set_summary(summary.into());
+    // El sistema se lee de nuevo cuando responde el portal: system-dark-changed.
+    let tray = tray::Tray::new(
+        Sidebar::new(views),
+        palette,
+        args.dark,
+        window.get_system_dark(),
+    );
+    let tray = tray::connect(&window, tray);
     #[cfg(feature = "evidence")]
     if let Some(script) = script {
-        return evidence::run(&window, palette, &script);
+        return evidence::run(&window, tray, &script);
     }
+    #[cfg(not(feature = "evidence"))]
+    let _ = tray;
     window.run().context("la ventana se cerró con un error")?;
     Ok(())
 }

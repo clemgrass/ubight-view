@@ -1,5 +1,5 @@
-//! El texto que resume la fuente de datos. Provisorio: lo reemplazan los
-//! paneles de #28 y #29.
+//! El texto que resume la fuente de datos. Provisorio: va en el centro hasta
+//! que lleguen las pestañas (#29).
 
 use app::Snapshot;
 

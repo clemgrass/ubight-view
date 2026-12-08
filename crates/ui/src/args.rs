@@ -11,7 +11,8 @@ use anyhow::{Result, bail};
 pub struct Args {
     /// `--demo`: datos sintéticos, sin token ni red (0008).
     pub demo: bool,
-    /// `--dark`: modo oscuro. Provisorio hasta el botón de modo (#28).
+    /// `--dark`: fuerza el modo oscuro al abrir. Sin él, la app sigue al
+    /// sistema hasta que se usa el botón de modo (#28).
     pub dark: bool,
     /// `--script GUION.toml`: guion de evidencia, siempre con `--demo` (0008).
     /// Solo existe con la feature `evidence`.
