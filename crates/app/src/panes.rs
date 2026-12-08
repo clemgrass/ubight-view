@@ -99,16 +99,24 @@ impl Panes {
                     .min(LEFT_MAX)
                     .min(room - now.center)
                     .max(LEFT_MIN);
+                // Sin cambio no se guarda: el ancho dibujado puede venir
+                // achicado por la ventana y pisaría el pedido.
+                if left == now.left {
+                    return false;
+                }
                 self.left = left;
-                left != now.left
+                true
             }
             Border::Center => {
                 let center = (now.center + delta)
                     .min(CENTER_MAX)
                     .min(room - now.left)
                     .max(CENTER_MIN);
+                if center == now.center {
+                    return false;
+                }
                 self.center = center;
-                center != now.center
+                true
             }
         }
     }
@@ -236,5 +244,34 @@ mod tests {
         assert!(!panes.drag(Border::Left, f32::NAN, WIDE));
         assert!(!panes.drag(Border::Center, f32::INFINITY, WIDE));
         assert_eq!(panes, Panes::default());
+    }
+
+    #[test]
+    fn drag_that_changes_nothing_keeps_the_requested_center() {
+        // Con 900 de ventana el centro se dibuja en 340, sin espacio para
+        // crecer. El arrastre no cambia nada y no tiene que pisar los 470.
+        let mut panes = Panes::default();
+
+        assert!(!panes.drag(Border::Center, 5.0, 900.0));
+        assert_eq!(panes.widths(WIDE).center, CENTER_START);
+    }
+
+    #[test]
+    fn drag_that_changes_nothing_keeps_the_requested_left() {
+        // Con 780 de ventana el izquierdo se dibuja en 190, sin espacio para
+        // crecer. El arrastre no cambia nada y no tiene que pisar los 250.
+        let mut panes = Panes::default();
+
+        assert!(!panes.drag(Border::Left, 3.0, 780.0));
+        assert_eq!(panes.widths(WIDE).left, LEFT_START);
+    }
+
+    #[test]
+    fn drag_in_a_narrow_window_is_kept_when_the_window_grows() {
+        let mut panes = Panes::default();
+
+        assert!(panes.drag(Border::Center, -40.0, 900.0));
+        assert_eq!(panes.widths(900.0).center, 300.0);
+        assert_eq!(panes.widths(WIDE).center, 300.0);
     }
 }
