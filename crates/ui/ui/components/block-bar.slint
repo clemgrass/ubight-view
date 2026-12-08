@@ -1,6 +1,7 @@
 // La barra de una agrupación: un bloque por ticket (0017). Cerrado = lleno,
 // con PR abierto = solo borde, abierto = línea fina abajo. Sin lógica: los
-// bloques llegan en orden de domain::blocks.
+// bloques llegan en orden de domain::blocks. El alto y el espacio cambian
+// entre la lista (8), el detalle (14) y "Lo que falta" (un bloque de 10).
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
@@ -10,12 +11,14 @@ export enum BlockKind { closed, open-with-pr, open }
 
 export component BlockBar {
     in property <[BlockKind]> blocks;
+    in property <length> block-height: Metrics.block-height-8;
+    in property <length> gap: Metrics.space-2;
 
-    height: Metrics.block-height-8;
+    height: root.block-height;
     accessible-role: none;
 
     HorizontalLayout {
-        spacing: Metrics.space-2;
+        spacing: root.gap;
 
         for kind in root.blocks: Rectangle {
             horizontal-stretch: 1;

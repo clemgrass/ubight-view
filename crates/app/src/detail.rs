@@ -159,7 +159,7 @@ fn grouping_boxes(
             ))
         });
         boxes.push(GroupingBox {
-            label: format!("{} {}", kind_name(g.kind), g.name),
+            label: grouping_label(g),
             bar: Bar {
                 percent,
                 blocks: blocks(&g.id, &s.tickets, &s.pull_requests),
@@ -169,6 +169,17 @@ fn grouping_boxes(
         });
     }
     boxes
+}
+
+/// El tipo y el nombre: "Milestone Bandeja jugable". Si el nombre ya empieza
+/// con el tipo, como "Sprint 7", va solo el nombre.
+fn grouping_label(g: &Grouping) -> String {
+    let kind = kind_name(g.kind);
+    if g.name.to_lowercase().starts_with(&kind.to_lowercase()) {
+        g.name.clone()
+    } else {
+        format!("{kind} {}", g.name)
+    }
 }
 
 /// "Si se cierra, X sube de 43% a 57%." o, si el % no se mueve, "… sigue en
@@ -507,7 +518,7 @@ mod tests {
         assert_eq!(
             boxes(&csv),
             vec![
-                "Sprint Sprint 7 · 33% · 1 de 3 tickets cerrados · \
+                "Sprint 7 · 33% · 1 de 3 tickets cerrados · \
                  Si se cierra, Sprint 7 sube de 33% a 67%.",
                 "Epic Exportar reportes · 0% · 0 de 2 tickets cerrados · \
                  Si se cierra, Exportar reportes sube de 0% a 50%.",

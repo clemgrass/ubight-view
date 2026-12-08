@@ -37,6 +37,14 @@ warn bg1 4.5
 warn warn_bg 4.5
 good bg1 4.5
 bad bg1 4.5
+# Chips con borde, el % y el texto de una fila elegida o bajo el puntero (#30).
+good sel 4.5
+bad sel 4.5
+good hover 4.5
+bad hover 4.5
+accent_text hover 4.5
+# Cuánto sube, en la caja de la agrupación del detalle (#30).
+strong bg2 4.5
 btn_text btn 4.5
 
 # Elementos (3)
