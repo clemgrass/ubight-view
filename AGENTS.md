@@ -7,10 +7,13 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Specs y planes: `docs/superpowers/specs/` y `docs/superpowers/plans/`, con `AAAA-MM-DD-tema` en el nombre.
 - Tareas: GitHub Issues y milestones de este repo.
 
-## Ritmo
-- Una tarea por sesión. Al terminar, muéstrame el resultado y espera mi aprobación explícita antes de seguir.
-- No te adelantes: un plan aprobado no aprueba el código, ni el texto del PR, ni el paso siguiente.
-- Si algo grande no está claro, pregunta. Una duda menor que no cambia lo que se construye la decides tú y me la cuentas.
+## Ritmo (modo orquestador, 0019)
+- Tomas los issues de los milestones en orden y los llevas hasta el PR sin pedirme permiso entre uno y otro. Un PR abierto a la vez.
+- Por issue: worktree, spec y plan cortos, TDD, `mise run ci`, `/code-review` y PR. Cada issue lo implementa un subagente; tú lo revisas.
+- Me llamas solo para lo mío: revisar y hacer merge, mis controles, instalar, settings de GitHub, tags, `smoke` y pruebas con mis cuentas. Me avisas en la sesión y con una notificación, con el comando listo.
+- Te detienes y preguntas ante un crate fuera de la lista de 0019, algo que cambie una decisión o un requisito, una duda grande, algo de seguridad o del token, o la misma CI roja tres veces.
+- No te adelantes en lo que es mío: no hagas merge, no toques mis controles, no empujes tags.
+- Una duda menor que no cambia lo que se construye la decides tú y queda en "Decisiones de la IA" del PR.
 - El trabajo grande se parte en piezas que reviso de una sentada.
 - Tú escribes el código; yo reviso y apruebo.
 
@@ -18,7 +21,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Decido yo. Tú investigas en fuentes primarias vigentes, anotas URL y fecha, marcas "(no verificado)" lo que no confirmaste y recomiendas una opción.
 - Entre opciones válidas, la más estándar, simple y mantenible. Prioridad: simplicidad, mantenibilidad, seguridad, automatización, velocidad.
 - No cambies lo decidido. Si ves una mejora grande, detente y explica beneficios, costos y contras.
-- Lo difícil de revertir, lo que cruza piezas o lo que alguien cuestionará en seis meses va a `docs/decisiones/`. Nace `proposed`, pasa a `accepted` cuando yo confirmo y dice cómo se verifica (Confirmación). Una aceptada no se reescribe: se reemplaza por otra. Alternativas reales, contras siempre; una obvia que faltó va marcada "(no discutida)".
+- Lo difícil de revertir, lo que cruza piezas o lo que alguien cuestionará en seis meses va a `docs/decisiones/`. Dentro de un PR nace `accepted` y mi merge la confirma (0019); si cambia algo decidido, pregúntame antes. Dice cómo se verifica (Confirmación). Una aceptada no se reescribe: se reemplaza por otra. Alternativas reales, contras siempre; una obvia que faltó va marcada "(no discutida)".
 - Las decisiones que tomo en la conversación se anotan apenas las tomo.
 
 ## Antes de construir
@@ -45,7 +48,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Nunca directo en `main`. Cada rama en su worktree dentro de `.worktrees/` (ignorada); la carpeta principal queda en `main`.
 - Ramas `tipo/tema-corto`. Conventional Commits: tipo en inglés, descripción en español (`feat: agregar barra de milestone`). Trailer `Co-Authored-By` de la IA.
 - Push al final, con `mise run ci` en verde y su salida mostrada.
-- Muéstrame título y cuerpo del PR antes de crearlo. El cuerpo lleva "Prueba manual" y, si aplica, la medición de RAM.
+- El PR lo creas tú y yo lo reviso en GitHub. El cuerpo lleva "Prueba manual", "Decisiones de la IA" y, si aplica, la medición de RAM.
 - `main` entra a la rama con merge, no con rebase. El merge del PR lo hago yo, con squash. Después se borran el worktree y la rama local.
 - superpowers se usa, pero este archivo manda: nunca merge local a `main`, siempre PR.
 - Issues: título en español; cuerpo con Qué, Por qué y Criterio de aceptación.
@@ -59,7 +62,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - `mise run ci`: check, cargo-deny, build de release y lint de workflows. Antes de cada push; la CI corre el mismo.
 - `mise run ram`, `mise run changelog`. `mise run smoke` lo corro yo.
 - Dependabot actualiza Cargo, Actions y `rust-toolchain.toml`. Las herramientas de `mise.toml` y la `version` de mise en `ci.yml` no las ve: se revisan a mano con `mise outdated --bump`, respetando los 7 días.
-- Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo lo apruebo yo: el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
+- Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo entra solo si está en la lista de 0019; si no, lo apruebo yo. Igual el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
 
 ## Arquitectura
 - Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `transport` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con Slint, que dibuja por software: 0001). Ver 0012.
