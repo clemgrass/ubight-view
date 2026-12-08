@@ -51,7 +51,10 @@ impl Tab {
 
     /// Lugar en el orden fijo.
     fn position(self) -> usize {
-        Self::ALL.iter().position(|&t| t == self).unwrap_or(Self::ALL.len())
+        Self::ALL
+            .iter()
+            .position(|&t| t == self)
+            .unwrap_or(Self::ALL.len())
     }
 }
 
@@ -321,11 +324,14 @@ mod tests {
 
         assert!(tabs.add(0));
         assert_eq!(tabs.active(), Tab::PullRequests);
-        assert_eq!(sketch(&tabs), sketch(&{
-            let mut all = Tabs::default();
-            all.select(1);
-            all
-        }));
+        assert_eq!(
+            sketch(&tabs),
+            sketch(&{
+                let mut all = Tabs::default();
+                all.select(1);
+                all
+            })
+        );
     }
 
     #[test]
