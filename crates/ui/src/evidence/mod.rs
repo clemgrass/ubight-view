@@ -12,17 +12,20 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use slint::platform::{PointerEventButton, WindowEvent, WindowEventDispatchResult};
-use slint::{ComponentHandle, LogicalPosition, Timer, TimerMode};
+use slint::{ComponentHandle, LogicalPosition, SharedString, Timer, TimerMode};
 
 use self::capture::DirSink;
 use self::runner::{Image, Progress, Runner, Stage};
-use self::script::Script;
-use crate::generated::{MainWindow, Theme};
-use crate::theme;
+use self::script::{Key, Point, Script};
+use crate::generated::MainWindow;
+use crate::tray;
 
 /// Cada cuánto corre un paso. Entre uno y otro, Slint procesa eventos y
 /// redibuja.
 const TICK: Duration = Duration::from_millis(50);
+
+/// Movimientos del puntero entre el inicio y el fin de un arrastre.
+const DRAG_STEPS: u16 = 4;
 
 /// Abre la frase que imprime el guion al terminar. `scripts/no-evidence.sh`
 /// la busca en el binario de release: si está, el release trae la evidencia.
@@ -32,7 +35,7 @@ const MARKER: &str = "guion de evidencia";
 /// La ventana real detrás de `Stage`.
 struct WindowStage {
     window: slint::Weak<MainWindow>,
-    palette: theme::Theme,
+    tray: tray::Shared,
 }
 
 impl WindowStage {
@@ -65,10 +68,50 @@ impl Stage for WindowStage {
         Ok(pressed == WindowEventDispatchResult::Accepted)
     }
 
+    fn drag(&mut self, from: Point, to: Point) -> Result<bool> {
+        let window = self.window()?;
+        let window = window.window();
+        let at = |p: Point| LogicalPosition::new(p.x, p.y);
+        let button = PointerEventButton::Left;
+        // Como un mouse: llegar, apretar, moverse en pasos y soltar. El borde
+        // se mueve con cada paso, igual que con un arrastre real.
+        window.dispatch_event_with_result(WindowEvent::PointerMoved { position: at(from) })?;
+        let pressed = window.dispatch_event_with_result(WindowEvent::PointerPressed {
+            position: at(from),
+            button,
+        })?;
+        for step in 1..=DRAG_STEPS {
+            let t = step as f32 / DRAG_STEPS as f32;
+            let position = at(Point {
+                x: from.x + (to.x - from.x) * t,
+                y: from.y + (to.y - from.y) * t,
+            });
+            window.dispatch_event_with_result(WindowEvent::PointerMoved { position })?;
+        }
+        window.dispatch_event_with_result(WindowEvent::PointerReleased {
+            position: at(to),
+            button,
+        })?;
+        Ok(pressed == WindowEventDispatchResult::Accepted)
+    }
+
+    fn key(&mut self, key: Key) -> Result<()> {
+        let text: SharedString = match key {
+            Key::Tab => slint::platform::Key::Tab.into(),
+            Key::Enter => slint::platform::Key::Return.into(),
+            Key::Space => " ".into(),
+        };
+        let window = self.window()?;
+        let window = window.window();
+        window.dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() })?;
+        window.dispatch_event_with_result(WindowEvent::KeyReleased { text })?;
+        Ok(())
+    }
+
     fn set_dark(&mut self, dark: bool) {
         if let Some(window) = self.window.upgrade() {
-            crate::apply_colors(&window.global::<Theme>(), self.palette.mode(dark));
-            window.set_dark(dark);
+            self.tray.borrow_mut().appearance.set(dark);
+            tray::render(&window, &self.tray.borrow());
         }
     }
 
@@ -84,11 +127,11 @@ impl Stage for WindowStage {
 
 /// Abre la ventana, corre el guion y la cierra. Las capturas quedan en
 /// `capture::DIR`.
-pub fn run(window: &MainWindow, palette: theme::Theme, script: &Script) -> Result<()> {
+pub fn run(window: &MainWindow, tray: tray::Shared, script: &Script) -> Result<()> {
     let mut sink = DirSink::create(capture::DIR)?;
     let mut stage = WindowStage {
         window: window.as_weak(),
-        palette,
+        tray,
     };
     let mut runner = Runner::new(script);
     // Lo que dejó el guion al terminar: cuántas capturas o el error.

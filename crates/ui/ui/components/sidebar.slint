@@ -1,0 +1,117 @@
+// El panel izquierdo, abierto o plegado (requisitos, "La bandeja"). Sin
+// lógica: dibuja las filas de app::sidebar y avisa con el índice de la fila.
+// Plegado muestra el menú, el modo y un ícono de carpeta por vista.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Icons } from "icon.slint";
+import { IconButton } from "icon-button.slint";
+import { RowKind, SidebarItem, SidebarRow } from "sidebar-row.slint";
+
+// El botón de modo: muestra el modo al que se cambia, como el prototipo.
+component ModeButton inherits IconButton {
+    in property <bool> dark;
+    icon: root.dark ? Icons.sun : Icons.moon;
+    label: root.dark ? "Cambiar a modo claro" : "Cambiar a modo oscuro";
+}
+
+// En el panel plegado, una vista es un ícono de carpeta. Las demás filas no
+// se dibujan.
+component FoldedRow {
+    in property <SidebarItem> item;
+    callback clicked();
+
+    // El layout le pasa al panel el tamaño del botón; sin botón, mide 0.
+    VerticalLayout {
+        if root.item.kind == RowKind.view: IconButton {
+            icon: Icons.folder;
+            label: root.item.label;
+            color: Theme.accent;
+            selected: root.item.selected;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[SidebarItem]> rows;
+    in property <bool> folded;
+    in property <bool> dark;
+    // Botón de menú: plegar o desplegar.
+    callback menu-clicked();
+    callback mode-clicked();
+    // Clic en una fila del panel abierto.
+    callback row-clicked(index: int);
+    // Clic en una carpeta del panel plegado.
+    callback row-selected(index: int);
+
+    // Donde empiezan las filas: debajo de la cabecera, o de los dos botones
+    // cuando está plegado.
+    property <length> rows-top: root.folded ? Metrics.space-10 + 2 * menu.height : Metrics.space-10 + menu.height + Metrics.space-10;
+
+    background: Theme.bg0;
+    clip: true;
+
+    // Los botones de menú y de modo existen plegado y desplegado: así no
+    // pierden el foco del teclado al cambiar. Solo cambian de lugar.
+    menu := IconButton {
+        x: Metrics.space-10;
+        y: Metrics.space-10;
+        icon: Icons.menu;
+        label: root.folded ? "Desplegar el panel" : "Plegar el panel";
+        clicked => { root.menu-clicked(); }
+    }
+
+    mode := ModeButton {
+        x: root.folded ? Metrics.space-10 : root.width - Metrics.space-8 - self.width;
+        y: root.folded ? Metrics.space-10 + menu.height : Metrics.space-10;
+        dark: root.dark;
+        clicked => { root.mode-clicked(); }
+    }
+
+    if !root.folded: Text {
+        x: menu.x + menu.width + Metrics.space-6;
+        y: menu.y;
+        width: max(0, mode.x - self.x - Metrics.space-6);
+        height: menu.height;
+        text: "ubight-view";
+        color: Theme.strong;
+        font-size: Metrics.font-14;
+        font-weight: Metrics.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if !root.folded: VerticalLayout {
+        y: root.rows-top;
+        height: root.height - root.rows-top;
+        padding-bottom: Metrics.space-10;
+        padding-left: Metrics.space-8;
+        padding-right: Metrics.space-8;
+        spacing: Metrics.space-2;
+        alignment: start;
+
+        for item[index] in root.rows: SidebarRow {
+            item: item;
+            clicked => { root.row-clicked(index); }
+        }
+    }
+
+    if root.folded: VerticalLayout {
+        y: root.rows-top;
+        height: root.height - root.rows-top;
+        padding-bottom: Metrics.space-10;
+        // Sin espacio: las filas que no son vistas no dibujan nada y no
+        // tienen que dejar hueco.
+        spacing: 0;
+        alignment: start;
+
+        for item[index] in root.rows: HorizontalLayout {
+            alignment: center;
+            FoldedRow {
+                item: item;
+                clicked => { root.row-selected(index); }
+            }
+        }
+    }
+}

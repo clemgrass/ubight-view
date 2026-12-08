@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use domain::{
     AlertKind, Block, GroupingKind, GroupingStatus, ItemRef, Mergeable, Person, Progress,
-    PullRequestState, ReviewDecision, ServiceId, Severity, TicketStatus, blocks,
+    PullRequestState, ReviewDecision, ServiceId, Severity, TicketStatus, View, blocks,
 };
 
-use super::{now, snapshot};
+use super::{now, snapshot, views};
 use crate::Snapshot;
 
 // --- Chequeos que usan los tests ---
@@ -425,4 +425,87 @@ fn foreign_uses_rejects_network_and_other_crates() {
         foreign_uses(source),
         vec!["use std::net::TcpStream;", "use transport::Sender;"]
     );
+}
+
+// --- Vistas ---
+
+/// Proyectos de las vistas que no tienen ninguna pieza en el snapshot. En
+/// GitHub, un repo tiene piezas con id `repo#n` o `repo/…`; en Jira, un
+/// proyecto tiene tickets con clave `CLAVE-n`.
+fn missing_projects(s: &Snapshot, views: &[View]) -> Vec<ItemRef> {
+    let has_piece = |project: &ItemRef| match project.service.as_str() {
+        "github" => {
+            let (issue, path) = (format!("{}#", project.id), format!("{}/", project.id));
+            s.tickets
+                .iter()
+                .map(|t| &t.id)
+                .chain(s.groupings.iter().map(|g| &g.id))
+                .chain(s.pull_requests.iter().map(|p| &p.id))
+                .chain(s.checks.iter().map(|c| &c.id))
+                .chain(s.alerts.iter().map(|a| &a.id))
+                .any(|id| {
+                    id.service == project.service
+                        && (id.id.starts_with(&issue) || id.id.starts_with(&path))
+                })
+        }
+        "jira" => {
+            let key = format!("{}-", project.id);
+            s.tickets
+                .iter()
+                .any(|t| t.id.service == project.service && t.key.starts_with(&key))
+        }
+        _ => false,
+    };
+    views
+        .iter()
+        .flat_map(|v| &v.projects)
+        .filter(|p| !has_piece(p))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn demo_views_point_to_projects_in_the_snapshot() {
+    let views = views();
+
+    assert_eq!(
+        views.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
+        vec!["Producto", "Motor", "Ideas"]
+    );
+    assert_eq!(missing_projects(&snapshot(), &views), Vec::new());
+}
+
+#[test]
+fn demo_views_have_an_empty_view_and_a_shared_project() {
+    let views = views();
+    let bandeja = ItemRef::new(ServiceId::new("github"), "demo/bandeja");
+    let jira = ItemRef::new(ServiceId::new("jira"), "DEMO");
+
+    assert!(views.iter().any(|v| v.projects.is_empty()));
+    assert_eq!(
+        views
+            .iter()
+            .filter(|v| v.projects.contains(&bandeja))
+            .count(),
+        2
+    );
+    assert!(views.iter().any(|v| v.projects.contains(&jira)));
+}
+
+#[test]
+fn missing_projects_rejects_unknown_repo_key_and_service() {
+    let view = |service: &str, id: &str| View {
+        name: "x".to_owned(),
+        projects: vec![ItemRef::new(ServiceId::new(service), id)],
+    };
+    // "demo/band" es prefijo de "demo/bandeja", pero no es el repo.
+    let unknown = [
+        view("github", "demo/band"),
+        view("github", "demo/otro"),
+        view("jira", "DEM"),
+        view("jira", "demo/bandeja"),
+        view("plane", "demo/bandeja"),
+    ];
+
+    assert_eq!(missing_projects(&snapshot(), &unknown).len(), unknown.len());
 }

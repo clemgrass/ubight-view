@@ -19,10 +19,30 @@ pub enum Step {
     Capture(String),
     /// `click = { x, y }`: clic izquierdo en píxeles lógicos.
     Click { x: f32, y: f32 },
+    /// `drag = { from = { x, y }, to = { x, y } }`: arrastre con el botón
+    /// izquierdo, en píxeles lógicos.
+    Drag { from: Point, to: Point },
+    /// `key = "tab" | "enter" | "space"`: aprieta y suelta una tecla.
+    Key(Key),
     /// `dark = true | false`: cambia de modo.
     Dark(bool),
     /// `quit = true`: cierra la app.
     Quit,
+}
+
+/// Un punto en píxeles lógicos.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Las teclas que el guion sabe apretar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Tab,
+    Enter,
+    Space,
 }
 
 /// Un guion validado.
@@ -106,6 +126,13 @@ fn step(value: &Value) -> Result<Step> {
             None => bail!("capture tiene que ser un nombre entre comillas"),
         },
         "click" => click(value),
+        "drag" => drag(value),
+        "key" => match value.as_str() {
+            Some("tab") => Ok(Step::Key(Key::Tab)),
+            Some("enter") => Ok(Step::Key(Key::Enter)),
+            Some("space") => Ok(Step::Key(Key::Space)),
+            _ => bail!("key solo admite \"tab\", \"enter\" o \"space\""),
+        },
         "dark" => match value.as_bool() {
             Some(dark) => Ok(Step::Dark(dark)),
             None => bail!("dark tiene que ser true o false"),
@@ -114,33 +141,59 @@ fn step(value: &Value) -> Result<Step> {
             Some(true) => Ok(Step::Quit),
             _ => bail!("quit solo admite true"),
         },
-        other => bail!("acción desconocida {other} (usa wait, capture, click, dark o quit)"),
+        other => {
+            bail!("acción desconocida {other} (usa wait, capture, click, drag, key, dark o quit)")
+        }
     }
 }
 
 fn click(value: &Value) -> Result<Step> {
+    let Point { x, y } = point(value, "click")?;
+    Ok(Step::Click { x, y })
+}
+
+fn drag(value: &Value) -> Result<Step> {
     let Value::Table(table) = value else {
-        bail!("click tiene que ser {{ x = …, y = … }}");
+        bail!("drag tiene que ser {{ from = {{ x = …, y = … }}, to = {{ x = …, y = … }} }}");
+    };
+    if table.keys().any(|key| key != "from" && key != "to") {
+        bail!("drag lleva solo from y to");
+    }
+    let end = |name: &str| match table.get(name) {
+        None => bail!("a drag le falta {name}"),
+        Some(value) => point(value, &format!("{name} de drag")),
+    };
+    Ok(Step::Drag {
+        from: end("from")?,
+        to: end("to")?,
+    })
+}
+
+/// Un punto `{ x, y }`. `what` nombra el punto en los errores: "click" o
+/// "from de drag".
+fn point(value: &Value, what: &str) -> Result<Point> {
+    let Value::Table(table) = value else {
+        bail!("{what} tiene que ser {{ x = …, y = … }}");
     };
     if table.keys().any(|key| key != "x" && key != "y") {
-        bail!("click lleva solo x e y");
+        bail!("{what} lleva solo x e y");
     }
-    Ok(Step::Click {
-        x: coordinate(table, "x")?,
-        y: coordinate(table, "y")?,
+    Ok(Point {
+        x: coordinate(table, "x", what)?,
+        y: coordinate(table, "y", what)?,
     })
 }
 
 /// Una coordenada en píxeles lógicos: entero o decimal, de 0 o más.
-fn coordinate(table: &Table, name: &str) -> Result<f32> {
+fn coordinate(table: &Table, name: &str, what: &str) -> Result<f32> {
     let number = match table.get(name) {
-        None => bail!("a click le falta {name}"),
+        None => bail!("a {what} le falta {name}"),
         Some(Value::Integer(n)) => *n as f64,
         Some(Value::Float(n)) => *n,
         Some(_) => f64::NAN,
     };
     if !(number.is_finite() && number >= 0.0) {
-        bail!("{name} de click tiene que ser un número de 0 o más");
+        bail!("{name} de {what} tiene que ser un número de 0 o más");
     }
     Ok(number as f32)
 }
@@ -272,11 +325,92 @@ mod tests {
 
     #[test]
     fn rejects_unknown_action() {
-        let source = "[[step]]\nwait = \"drawn\"\n[[step]]\ndrag = 1\n";
+        let source = "[[step]]\nwait = \"drawn\"\n[[step]]\nscroll = 1\n";
         assert_eq!(
             error_of(source),
-            "paso 2: acción desconocida drag (usa wait, capture, click, dark o quit)"
+            "paso 2: acción desconocida scroll (usa wait, capture, click, drag, key, dark o quit)"
         );
+    }
+
+    #[test]
+    fn reads_drag_and_keys() {
+        let source = r#"
+            [[step]]
+            drag = { from = { x = 252, y = 300.5 }, to = { x = 320, y = 300 } }
+            [[step]]
+            key = "tab"
+            [[step]]
+            key = "enter"
+            [[step]]
+            key = "space"
+        "#;
+        assert_eq!(
+            steps_of(source),
+            vec![
+                Step::Drag {
+                    from: Point { x: 252.0, y: 300.5 },
+                    to: Point { x: 320.0, y: 300.0 },
+                },
+                Step::Key(Key::Tab),
+                Step::Key(Key::Enter),
+                Step::Key(Key::Space),
+            ]
+        );
+    }
+
+    #[test]
+    fn drag_can_stay_in_place_and_use_dotted_keys() {
+        let source = "[[step]]\ndrag.from = { x = 0, y = 0 }\ndrag.to = { x = 0, y = 0 }\n";
+        let origin = Point { x: 0.0, y: 0.0 };
+        assert_eq!(
+            steps_of(source),
+            vec![Step::Drag {
+                from: origin,
+                to: origin
+            }]
+        );
+    }
+
+    #[test]
+    fn rejects_drag_with_wrong_shape() {
+        assert_eq!(
+            error_of("[[step]]\ndrag = 1\n"),
+            "paso 1: drag tiene que ser { from = { x = …, y = … }, to = { x = …, y = … } }"
+        );
+        assert_eq!(
+            error_of("[[step]]\ndrag = { from = { x = 1, y = 1 } }\n"),
+            "paso 1: a drag le falta to"
+        );
+        assert_eq!(
+            error_of(
+                "[[step]]\ndrag = { from = { x = 1, y = 1 }, to = { x = 2, y = 2 }, by = 3 }\n"
+            ),
+            "paso 1: drag lleva solo from y to"
+        );
+        assert_eq!(
+            error_of("[[step]]\ndrag = { from = 1, to = { x = 2, y = 2 } }\n"),
+            "paso 1: from de drag tiene que ser { x = …, y = … }"
+        );
+        assert_eq!(
+            error_of("[[step]]\ndrag = { from = { x = 1 }, to = { x = 2, y = 2 } }\n"),
+            "paso 1: a from de drag le falta y"
+        );
+        assert_eq!(
+            error_of("[[step]]\ndrag = { from = { x = 1, y = 1 }, to = { x = -2, y = 2 } }\n"),
+            "paso 1: x de to de drag tiene que ser un número de 0 o más"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        for value in ["\"esc\"", "\"Tab\"", "\"\"", "1", "true"] {
+            let source = format!("[[step]]\nkey = {value}\n");
+            assert_eq!(
+                error_of(&source),
+                "paso 1: key solo admite \"tab\", \"enter\" o \"space\"",
+                "valor {value}"
+            );
+        }
     }
 
     #[test]

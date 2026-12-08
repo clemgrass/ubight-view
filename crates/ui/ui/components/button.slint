@@ -1,5 +1,6 @@
 // Botón principal: texto btn-text sobre btn (0017). Sin lógica: avisa con
-// clicked.
+// clicked. Toma el foco con Tab y se activa con Enter o Espacio; con foco
+// dibuja un anillo en accent.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
@@ -13,25 +14,47 @@ export component Button {
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
 
-    Rectangle {
-        background: Theme.btn;
-        border-radius: Metrics.radius-6;
-    }
-
-    HorizontalLayout {
-        padding-left: Metrics.space-14;
-        padding-right: Metrics.space-14;
-        Text {
-            text: root.text;
-            color: Theme.btn-text;
-            font-size: Metrics.font-14;
-            font-weight: Metrics.weight-semibold;
-            vertical-alignment: center;
+    focus := FocusScope {
+        // El anillo sale con el teclado y no con el mouse.
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
         }
-    }
 
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        Rectangle {
+            background: Theme.btn;
+            border-radius: Metrics.radius-6;
+        }
+
+        Rectangle {
+            border-radius: Metrics.radius-8;
+            border-width: Metrics.focus-ring;
+            border-color: focus.has-focus ? Theme.accent : transparent;
+            x: -Metrics.focus-ring;
+            y: -Metrics.focus-ring;
+            width: parent.width + 2 * Metrics.focus-ring;
+            height: parent.height + 2 * Metrics.focus-ring;
+        }
+
+        HorizontalLayout {
+            padding-left: Metrics.space-14;
+            padding-right: Metrics.space-14;
+            Text {
+                text: root.text;
+                color: Theme.btn-text;
+                font-size: Metrics.font-14;
+                font-weight: Metrics.weight-semibold;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
     }
 }

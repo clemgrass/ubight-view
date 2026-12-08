@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 
-use super::script::{Script, Step};
+use super::script::{Key, Point, Script, Step};
 
 /// Ticks que espera `wait = "drawn"` antes de rendirse. Con ticks de 50 ms
 /// son 5 s. Se cuentan ticks y no tiempo, para no depender del reloj.
@@ -30,6 +30,11 @@ pub trait Stage {
     fn size(&self) -> Option<(u32, u32)>;
     /// Clic izquierdo en píxeles lógicos. `false` si ningún elemento lo tomó.
     fn click(&mut self, x: f32, y: f32) -> Result<bool>;
+    /// Arrastra con el botón izquierdo de `from` a `to`, en píxeles lógicos.
+    /// `false` si ningún elemento tomó el botón en `from`.
+    fn drag(&mut self, from: Point, to: Point) -> Result<bool>;
+    /// Aprieta y suelta una tecla.
+    fn key(&mut self, key: Key) -> Result<()>;
     /// Cambia de modo, como `--dark`.
     fn set_dark(&mut self, dark: bool);
     /// Dibuja la ventana en una imagen.
@@ -123,6 +128,19 @@ impl Runner {
                     bail!("paso {n}: el clic en ({x}, {y}) no cayó en ningún elemento");
                 }
             }
+            Step::Drag { from, to } => {
+                if !stage
+                    .drag(*from, *to)
+                    .with_context(|| format!("paso {n}"))?
+                {
+                    bail!(
+                        "paso {n}: el arrastre desde ({}, {}) no cayó en ningún elemento",
+                        from.x,
+                        from.y
+                    );
+                }
+            }
+            Step::Key(key) => stage.key(*key).with_context(|| format!("paso {n}"))?,
             Step::Dark(dark) => stage.set_dark(*dark),
             Step::Quit => {
                 self.next = self.steps.len();
@@ -151,6 +169,7 @@ mod tests {
         checks: u32,
         hits: bool,
         snapshot_fails: bool,
+        key_fails: bool,
         log: Vec<String>,
     }
 
@@ -161,6 +180,7 @@ mod tests {
                 checks: 0,
                 hits: true,
                 snapshot_fails: false,
+                key_fails: false,
                 log: Vec::new(),
             }
         }
@@ -173,6 +193,18 @@ mod tests {
         fn click(&mut self, x: f32, y: f32) -> Result<bool> {
             self.log.push(format!("click {x} {y}"));
             Ok(self.hits)
+        }
+        fn drag(&mut self, from: Point, to: Point) -> Result<bool> {
+            self.log
+                .push(format!("drag {} {} {} {}", from.x, from.y, to.x, to.y));
+            Ok(self.hits)
+        }
+        fn key(&mut self, key: Key) -> Result<()> {
+            if self.key_fails {
+                bail!("sin foco");
+            }
+            self.log.push(format!("key {key:?}"));
+            Ok(())
         }
         fn set_dark(&mut self, dark: bool) {
             self.log.push(format!("dark {dark}"));
@@ -360,6 +392,61 @@ mod tests {
                 &mut sink
             ),
             "paso 1: no se pudo guardar la captura a: disco lleno"
+        );
+    }
+
+    #[test]
+    fn drag_and_keys_reach_the_window_in_order() {
+        let (mut stage, mut sink) = (FakeStage::new(), FakeSink::default());
+        let source = r#"
+            [[step]]
+            drag = { from = { x = 252, y = 300 }, to = { x = 320.5, y = 290 } }
+            [[step]]
+            key = "tab"
+            [[step]]
+            key = "enter"
+            [[step]]
+            key = "space"
+        "#;
+        let mut runner = Runner::new(&script(source));
+        let ticks =
+            run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
+        assert_eq!(ticks, 4, "un paso por tick");
+        assert_eq!(
+            stage.log,
+            vec![
+                "drag 252 300 320.5 290",
+                "key Tab",
+                "key Enter",
+                "key Space"
+            ]
+        );
+    }
+
+    #[test]
+    fn drag_on_nothing_is_an_error() {
+        let mut stage = FakeStage::new();
+        stage.hits = false;
+        let source = "[[step]]\ndrag = { from = { x = 1, y = 2 }, to = { x = 3, y = 4 } }\n[[step]]\ncapture = \"a\"\n";
+        let mut sink = FakeSink::default();
+        assert_eq!(
+            error_of(source, &mut stage, &mut sink),
+            "paso 1: el arrastre desde (1, 2) no cayó en ningún elemento"
+        );
+        assert_eq!(sink.saved, Vec::<String>::new());
+    }
+
+    #[test]
+    fn key_error_names_the_step() {
+        let mut stage = FakeStage::new();
+        stage.key_fails = true;
+        assert_eq!(
+            error_of(
+                "[[step]]\nkey = \"enter\"\n",
+                &mut stage,
+                &mut FakeSink::default()
+            ),
+            "paso 1: sin foco"
         );
     }
 }

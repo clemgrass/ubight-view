@@ -13,6 +13,8 @@ text active 4.5
 strong active 4.5
 # Título de la ventana.
 strong bg1 4.5
+# Nombre de la app en el panel izquierdo.
+strong bg0 4.5
 text2 bg0 4.5
 text2 bg1 4.5
 text2 bg2 4.5
@@ -43,6 +45,11 @@ accent sel 3
 accent track 3
 # Carpeta de una vista con el panel plegado.
 accent bg0 3
+# Carpeta de una fila bajo el puntero y anillo del foco sobre un botón con
+# hover (#28).
+accent hover 3
+# Íconos de menú y modo bajo el puntero (#28).
+text2 hover 3
 # Línea del ticket abierto en la barra de la agrupación.
 block_open bg1 3
 block_open bg2 3

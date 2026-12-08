@@ -1,19 +1,60 @@
-// Ventana de ubight-view. Por ahora: título, el resumen de la fuente y
-// "Acerca de" con AboutSlint (0010). Los paneles llegan en #28 y #29.
+// Ventana de ubight-view: los tres paneles de la bandeja (#28). El centro y el
+// derecho son provisorios: las pestañas llegan en #29 y el detalle en #30.
+// Sin lógica (0017): los anchos, las filas y el modo los decide app y los
+// llena Rust; la ventana avisa con callbacks.
 
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
 import { Metrics } from "tokens/metrics.slint";
 import { Button } from "components/button.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { RowKind, SidebarItem } from "components/sidebar-row.slint";
+import { Splitter } from "components/splitter.slint";
 
-export { Theme }
+export { Theme, RowKind, SidebarItem }
 
 export component MainWindow inherits Window {
     // El resumen de la fuente de datos, o el aviso de que no hay fuente.
     in property <string> summary;
-    // Modo oscuro. Rust llena Theme con el modo; esto solo alinea los
-    // widgets de Slint (AboutSlint) con él.
+    // El alcance elegido en el panel izquierdo, para el encabezado del centro.
+    in property <string> scope;
+    // Modo oscuro. Rust llena Theme con el modo; esto elige el ícono del botón.
     in property <bool> dark;
+    // Filas del panel izquierdo (app::sidebar).
+    in property <[SidebarItem]> rows;
+    in property <bool> folded;
+    // Anchos de app::panes.
+    in property <length> left-width;
+    in property <length> center-width;
+    in property <length> right-width;
+    in property <length> border-width;
+
+    // Lo que dice el sistema. Slint lo lee del portal XDG y lo deja en
+    // Palette.color-scheme mientras nadie lo escriba; desconocido cuenta como
+    // claro.
+    out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    callback system-dark-changed(dark: bool);
+    changed system-dark => { root.system-dark-changed(self.system-dark); }
+
+    // El ancho de la ventana, para que Rust ajuste los paneles.
+    out property <length> window-width: root.width;
+    callback window-width-changed(width: length);
+    changed window-width => { root.window-width-changed(self.window-width); }
+
+    callback menu-clicked();
+    callback mode-clicked();
+    callback row-clicked(index: int);
+    callback row-selected(index: int);
+    callback left-border-dragged(delta: length);
+    callback center-border-dragged(delta: length);
+
+    // Cuando la persona elige un modo, alinea los widgets de Slint
+    // (AboutSlint) con él. Escribir Palette.color-scheme corta el enlace con
+    // el sistema: Rust la llama solo después de elegir.
+    public function pin-scheme(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
     property <bool> show-about;
 
     title: "ubight-view";
@@ -21,36 +62,101 @@ export component MainWindow inherits Window {
     preferred-height: Metrics.window-height;
     background: Theme.bg1;
 
-    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    if !root.show-about: Rectangle {
+        Sidebar {
+            x: 0;
+            width: root.left-width;
+            height: parent.height;
+            rows: root.rows;
+            folded: root.folded;
+            dark: root.dark;
+            menu-clicked => { root.menu-clicked(); }
+            mode-clicked => { root.mode-clicked(); }
+            row-clicked(index) => { root.row-clicked(index); }
+            row-selected(index) => { root.row-selected(index); }
+        }
 
-    if !root.show-about: VerticalLayout {
-        padding: Metrics.space-26;
-        spacing: Metrics.space-14;
-        alignment: start;
+        Splitter {
+            x: root.left-width;
+            width: root.border-width;
+            height: parent.height;
+            enabled: !root.folded;
+            dragged(delta) => { root.left-border-dragged(delta); }
+        }
 
-        Text {
-            text: "ubight-view";
-            color: Theme.strong;
-            font-size: Metrics.font-22;
-            font-weight: Metrics.weight-bold;
+        // Centro, provisorio hasta las pestañas (#29).
+        Rectangle {
+            x: root.left-width + root.border-width;
+            width: root.center-width;
+            height: parent.height;
+            background: Theme.bg1;
+            clip: true;
+
+            VerticalLayout {
+                padding-top: Metrics.space-10;
+                padding-bottom: Metrics.space-10;
+                padding-left: Metrics.space-14;
+                padding-right: Metrics.space-14;
+                spacing: Metrics.space-10;
+                alignment: start;
+
+                Text {
+                    text: root.scope;
+                    color: Theme.muted;
+                    font-size: Metrics.font-12;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.summary;
+                    color: Theme.text;
+                    font-size: Metrics.font-14;
+                    wrap: word-wrap;
+                }
+            }
         }
-        Text {
-            text: "Bandeja de trabajo de un proyecto de software.";
-            color: Theme.muted;
-            font-size: Metrics.font-12;
+
+        Splitter {
+            x: root.left-width + root.border-width + root.center-width;
+            width: root.border-width;
+            height: parent.height;
+            dragged(delta) => { root.center-border-dragged(delta); }
         }
-        Text {
-            text: root.summary;
-            color: Theme.text;
-            font-size: Metrics.font-14;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: start;
-            Button {
-                text: "Acerca de";
-                clicked => { root.show-about = true; }
+
+        // Detalle, provisorio hasta #30.
+        Rectangle {
+            x: root.left-width + 2 * root.border-width + root.center-width;
+            width: root.right-width;
+            height: parent.height;
+            background: Theme.bg1;
+            clip: true;
+
+            VerticalLayout {
+                padding-top: Metrics.space-20;
+                padding-bottom: Metrics.space-20;
+                padding-left: Metrics.space-26;
+                padding-right: Metrics.space-26;
+                spacing: Metrics.space-14;
+                alignment: start;
+
+                Text {
+                    text: "Detalle";
+                    color: Theme.strong;
+                    font-size: Metrics.font-22;
+                    font-weight: Metrics.weight-semibold;
+                }
+                Text {
+                    text: "Aquí se verá lo que elijas en la lista.";
+                    color: Theme.text2;
+                    font-size: Metrics.font-14;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Acerca de";
+                        clicked => { root.show-about = true; }
+                    }
+                }
             }
         }
     }

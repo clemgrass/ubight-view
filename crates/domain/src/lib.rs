@@ -7,6 +7,7 @@ mod progress;
 mod pull_request;
 mod security;
 mod ticket;
+mod view;
 
 pub use check::{Check, CheckStatus};
 pub use common::{ItemRef, Person, ServiceId, Timestamp};
@@ -15,3 +16,4 @@ pub use progress::{Block, Progress, blocks};
 pub use pull_request::{Author, Mergeable, PullRequest, PullRequestState, ReviewDecision};
 pub use security::{AlertKind, AlertState, AlertStatus, SecretValidity, SecurityAlert, Severity};
 pub use ticket::{Ticket, TicketState, TicketStatus};
+pub use view::View;

@@ -1,0 +1,21 @@
+// Borde arrastrable entre dos paneles, en line. Sin lógica: avisa cuánto se
+// movió desde donde se apretó y Rust decide el ancho (app::panes). Como el
+// borde se mueve con el ancho nuevo, cada aviso parte de su posición actual.
+
+import { Theme } from "../tokens/theme.slint";
+
+export component Splitter {
+    // Apagado, no toma el mouse: el panel izquierdo plegado no se arrastra.
+    in property <bool> enabled: true;
+    callback dragged(delta: length);
+
+    Rectangle {
+        background: Theme.line;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.col-resize : MouseCursor.default;
+        moved => { root.dragged(self.mouse-x - self.pressed-x); }
+    }
+}
