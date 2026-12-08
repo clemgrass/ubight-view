@@ -1,0 +1,375 @@
+//! El guion: una lista `[[step]]` en TOML, con una acción por paso. Se valida
+//! a mano sobre un `toml::Table`, igual que el tema, para que los errores
+//! salgan cortos y en español.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use anyhow::{Context, Result, anyhow, bail};
+use toml::{Table, Value};
+
+/// Un paso del guion.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    /// `wait = "drawn"`: espera a que la ventana tenga tamaño y esté visible.
+    WaitDrawn,
+    /// `capture = "nombre"`: guarda `nombre.png`.
+    Capture(String),
+    /// `click = { x, y }`: clic izquierdo en píxeles lógicos.
+    Click { x: f32, y: f32 },
+    /// `dark = true | false`: cambia de modo.
+    Dark(bool),
+    /// `quit = true`: cierra la app.
+    Quit,
+}
+
+/// Un guion validado.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Script {
+    steps: Vec<Step>,
+}
+
+impl Script {
+    /// Lee y valida un guion. El error es una frase corta en español.
+    pub fn parse(source: &str) -> Result<Self> {
+        let table: Table = source.parse().map_err(|error: toml::de::Error| {
+            match error.span().map(|span| line_of(source, span.start)) {
+                Some(line) => anyhow!("el guion no es TOML válido (línea {line})"),
+                None => anyhow!("el guion no es TOML válido"),
+            }
+        })?;
+        for key in table.keys() {
+            if key != "step" {
+                bail!("clave desconocida {key} en el guion (usa [[step]])");
+            }
+        }
+        let list = match table.get("step") {
+            None => &[][..],
+            Some(Value::Array(list)) => list.as_slice(),
+            Some(_) => bail!("step tiene que ser una lista [[step]]"),
+        };
+        if list.is_empty() {
+            bail!("el guion no tiene pasos");
+        }
+        let mut steps = Vec::with_capacity(list.len());
+        let mut names = HashSet::new();
+        for (index, value) in list.iter().enumerate() {
+            let n = index + 1;
+            if steps.last() == Some(&Step::Quit) {
+                bail!("paso {n}: no puede haber pasos después de quit");
+            }
+            let step = step(value).with_context(|| format!("paso {n}"))?;
+            if let Step::Capture(name) = &step
+                && !names.insert(name.clone())
+            {
+                bail!("paso {n}: la captura {name} ya existe en el guion");
+            }
+            steps.push(step);
+        }
+        Ok(Self { steps })
+    }
+
+    /// Lee y valida el guion de un archivo.
+    pub fn load(path: &Path) -> Result<Self> {
+        let source = fs::read_to_string(path).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => anyhow!("no existe el guion {}", path.display()),
+            _ => anyhow!(error).context(format!("no se pudo leer el guion {}", path.display())),
+        })?;
+        Self::parse(&source)
+    }
+
+    /// Los pasos, en orden.
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+}
+
+/// Lee un paso: una tabla con una sola acción.
+fn step(value: &Value) -> Result<Step> {
+    let Value::Table(table) = value else {
+        bail!("tiene que ser una tabla [[step]]");
+    };
+    let mut actions = table.iter();
+    let (Some((action, value)), None) = (actions.next(), actions.next()) else {
+        bail!("un paso lleva una sola acción");
+    };
+    match action.as_str() {
+        "wait" => match value.as_str() {
+            Some("drawn") => Ok(Step::WaitDrawn),
+            _ => bail!("wait solo admite \"drawn\""),
+        },
+        "capture" => match value.as_str() {
+            Some(name) if is_capture_name(name) => Ok(Step::Capture(name.to_owned())),
+            Some(_) => bail!("el nombre de la captura solo lleva a-z, 0-9, - y _"),
+            None => bail!("capture tiene que ser un nombre entre comillas"),
+        },
+        "click" => click(value),
+        "dark" => match value.as_bool() {
+            Some(dark) => Ok(Step::Dark(dark)),
+            None => bail!("dark tiene que ser true o false"),
+        },
+        "quit" => match value.as_bool() {
+            Some(true) => Ok(Step::Quit),
+            _ => bail!("quit solo admite true"),
+        },
+        other => bail!("acción desconocida {other} (usa wait, capture, click, dark o quit)"),
+    }
+}
+
+fn click(value: &Value) -> Result<Step> {
+    let Value::Table(table) = value else {
+        bail!("click tiene que ser {{ x = …, y = … }}");
+    };
+    if table.keys().any(|key| key != "x" && key != "y") {
+        bail!("click lleva solo x e y");
+    }
+    Ok(Step::Click {
+        x: coordinate(table, "x")?,
+        y: coordinate(table, "y")?,
+    })
+}
+
+/// Una coordenada en píxeles lógicos: entero o decimal, de 0 o más.
+fn coordinate(table: &Table, name: &str) -> Result<f32> {
+    let number = match table.get(name) {
+        None => bail!("a click le falta {name}"),
+        Some(Value::Integer(n)) => *n as f64,
+        Some(Value::Float(n)) => *n,
+        Some(_) => f64::NAN,
+    };
+    if !(number.is_finite() && number >= 0.0) {
+        bail!("{name} de click tiene que ser un número de 0 o más");
+    }
+    Ok(number as f32)
+}
+
+/// Un nombre que no sale de la carpeta: a-z, 0-9, - y _, sin vacío.
+fn is_capture_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// Número de línea (desde 1) del byte `offset` de `source`.
+fn line_of(source: &str, offset: usize) -> usize {
+    let end = offset.min(source.len());
+    source.as_bytes()[..end]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
+        + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error_of(source: &str) -> String {
+        match Script::parse(source) {
+            Ok(_) => String::from("(sin error)"),
+            Err(error) => format!("{error:#}"),
+        }
+    }
+
+    fn steps_of(source: &str) -> Vec<Step> {
+        match Script::parse(source) {
+            Ok(script) => script.steps().to_vec(),
+            Err(error) => unreachable!("{error:#}"),
+        }
+    }
+
+    #[test]
+    fn reads_every_action_in_order() {
+        let source = r#"
+            [[step]]
+            wait = "drawn"
+            [[step]]
+            capture = "01-claro"
+            [[step]]
+            click = { x = 70, y = 152.5 }
+            [[step]]
+            dark = true
+            [[step]]
+            capture = "02_oscuro"
+            [[step]]
+            dark = false
+            [[step]]
+            quit = true
+        "#;
+        assert_eq!(
+            steps_of(source),
+            vec![
+                Step::WaitDrawn,
+                Step::Capture("01-claro".into()),
+                Step::Click { x: 70.0, y: 152.5 },
+                Step::Dark(true),
+                Step::Capture("02_oscuro".into()),
+                Step::Dark(false),
+                Step::Quit,
+            ]
+        );
+    }
+
+    #[test]
+    fn quit_is_optional_and_comments_are_fine() {
+        let source = "# solo una captura\n[[step]]\ncapture = \"a\" # al tiro\n";
+        assert_eq!(steps_of(source), vec![Step::Capture("a".into())]);
+    }
+
+    #[test]
+    fn click_at_origin_is_valid() {
+        let source = "[[step]]\nclick = { x = 0, y = 0 }\n";
+        assert_eq!(steps_of(source), vec![Step::Click { x: 0.0, y: 0.0 }]);
+    }
+
+    #[test]
+    fn missing_file_says_so_in_spanish() {
+        let error = Script::load(Path::new(".tmp/no-existe/guion.toml"))
+            .err()
+            .map(|e| format!("{e:#}"));
+        assert_eq!(
+            error.as_deref(),
+            Some("no existe el guion .tmp/no-existe/guion.toml")
+        );
+    }
+
+    #[test]
+    fn rejects_broken_toml_with_line() {
+        assert_eq!(
+            error_of("[[step]]\ncapture = \n"),
+            "el guion no es TOML válido (línea 2)"
+        );
+    }
+
+    #[test]
+    fn rejects_script_without_steps() {
+        assert_eq!(error_of(""), "el guion no tiene pasos");
+        assert_eq!(error_of("step = []\n"), "el guion no tiene pasos");
+    }
+
+    #[test]
+    fn rejects_unknown_top_level_key() {
+        assert_eq!(
+            error_of("steps = 1\n[[step]]\nquit = true\n"),
+            "clave desconocida steps en el guion (usa [[step]])"
+        );
+    }
+
+    #[test]
+    fn rejects_step_that_is_not_a_list_of_tables() {
+        assert_eq!(
+            error_of("step = 1\n"),
+            "step tiene que ser una lista [[step]]"
+        );
+        assert_eq!(
+            error_of("step = [1]\n"),
+            "paso 1: tiene que ser una tabla [[step]]"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_action() {
+        let source = "[[step]]\nwait = \"drawn\"\n[[step]]\ndrag = 1\n";
+        assert_eq!(
+            error_of(source),
+            "paso 2: acción desconocida drag (usa wait, capture, click, dark o quit)"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_step_and_two_actions() {
+        assert_eq!(
+            error_of("[[step]]\n"),
+            "paso 1: un paso lleva una sola acción"
+        );
+        assert_eq!(
+            error_of("[[step]]\ncapture = \"a\"\ndark = true\n"),
+            "paso 1: un paso lleva una sola acción"
+        );
+    }
+
+    #[test]
+    fn rejects_click_with_missing_field() {
+        assert_eq!(
+            error_of("[[step]]\nclick = { x = 1 }\n"),
+            "paso 1: a click le falta y"
+        );
+        assert_eq!(
+            error_of("[[step]]\nclick = { y = 1 }\n"),
+            "paso 1: a click le falta x"
+        );
+    }
+
+    #[test]
+    fn rejects_click_with_wrong_values() {
+        assert_eq!(
+            error_of("[[step]]\nclick = { x = \"1\", y = 1 }\n"),
+            "paso 1: x de click tiene que ser un número de 0 o más"
+        );
+        assert_eq!(
+            error_of("[[step]]\nclick = { x = 1, y = -2 }\n"),
+            "paso 1: y de click tiene que ser un número de 0 o más"
+        );
+        assert_eq!(
+            error_of("[[step]]\nclick = { x = 1, y = 2, z = 3 }\n"),
+            "paso 1: click lleva solo x e y"
+        );
+        assert_eq!(
+            error_of("[[step]]\nclick = 1\n"),
+            "paso 1: click tiene que ser { x = …, y = … }"
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_value_types() {
+        assert_eq!(
+            error_of("[[step]]\nwait = \"frame\"\n"),
+            "paso 1: wait solo admite \"drawn\""
+        );
+        assert_eq!(
+            error_of("[[step]]\ndark = \"sí\"\n"),
+            "paso 1: dark tiene que ser true o false"
+        );
+        assert_eq!(
+            error_of("[[step]]\nquit = false\n"),
+            "paso 1: quit solo admite true"
+        );
+        assert_eq!(
+            error_of("[[step]]\ncapture = 1\n"),
+            "paso 1: capture tiene que ser un nombre entre comillas"
+        );
+    }
+
+    #[test]
+    fn rejects_capture_names_that_leave_the_folder() {
+        for name in ["../fuera", "a/b", "", "Claro", "a.png", "ñandú"] {
+            let source = format!("[[step]]\ncapture = \"{name}\"\n");
+            assert_eq!(
+                error_of(&source),
+                "paso 1: el nombre de la captura solo lleva a-z, 0-9, - y _",
+                "nombre {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_repeated_capture() {
+        let source = "[[step]]\ncapture = \"a\"\n[[step]]\ncapture = \"a\"\n";
+        assert_eq!(
+            error_of(source),
+            "paso 2: la captura a ya existe en el guion"
+        );
+    }
+
+    #[test]
+    fn rejects_steps_after_quit() {
+        let source = "[[step]]\nquit = true\n[[step]]\ncapture = \"a\"\n";
+        assert_eq!(
+            error_of(source),
+            "paso 2: no puede haber pasos después de quit"
+        );
+    }
+}
