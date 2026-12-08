@@ -11,7 +11,7 @@ Cada PR con interfaz muestra el antes, la interacción y el después, sin datos 
 - Meta: feature de cargo `evidence` en `ui`, apagada por defecto. El release no la lleva.
 - Meta: `--script GUION.toml`, siempre junto a `--demo`. Ejecuta los pasos y guarda un PNG por captura en `.tmp/evidencia/`.
 - Meta: pasos de hoy: esperar el dibujo, captura, clic, modo oscuro o claro y salir.
-- Meta: un guion de ejemplo versionado: la ventana en claro, "Acerca de" en claro y en oscuro.
+- Meta: un guion de ejemplo versionado, `crates/ui/evidencia/ventana.toml`: la ventana en claro y en oscuro, y "Acerca de" en claro y en oscuro. No usa "Volver": ese botón va centrado y su posición cambia con el tamaño que da el compositor (decisión de la IA).
 - Meta: un chequeo de que el binario de release no trae el código de evidencia.
 - No meta: arrastrar bordes y plegar paneles. Llegan con #28; el formato ya los admite como pasos nuevos.
 - No meta: crear un monitor headless de Hyprland. Solo se investiga.
@@ -76,9 +76,10 @@ Errores cortos en español, con el número de paso:
 ### Ejecución
 
 - `Runner` recorre los pasos, uno por tick de un `slint::Timer` de 50 ms, dentro del bucle de eventos. Entre paso y paso, Slint procesa los eventos y redibuja.
-- La ventana real va detrás del trait `Stage` (`ready`, `click`, `set_dark`, `snapshot`) y las capturas detrás de `Sink` (`save`). Los tests usan dobles propios, sin ventana.
-- `wait = "drawn"` espera hasta 100 ticks (5 s). Después: "paso 1: la ventana no se dibujó en 100 intentos". Se cuentan ticks y no tiempo: el test no depende del reloj.
-- La captura usa `Window::take_snapshot()`, que en el renderer por software redibuja en un buffer RGBA propio. Sale en píxeles físicos: con escala 2, la ventana de 900x600 da 1800x1200.
+- La ventana real va detrás del trait `Stage` (`size`, `click`, `set_dark`, `snapshot`) y las capturas detrás de `Sink` (`save`). Los tests usan dobles propios, sin ventana.
+- `wait = "drawn"` espera a que la ventana esté visible y su tamaño en píxeles físicos no cambie en 4 ticks seguidos (200 ms). En Hyprland la ventana llega primero a escala 1 y después a la del monitor: la primera prueba, que solo esperaba un tamaño, sacó la captura 01 a 800x437 y las demás a 1600x874 (decisión de la IA). Es una heurística: Wayland no avisa cuándo terminó de cambiar la escala.
+- Se rinde a los 100 ticks (5 s): "paso 1: la ventana no terminó de dibujarse en 100 intentos". Se cuentan ticks y no tiempo: el test no depende del reloj.
+- La captura usa `Window::take_snapshot()`, que en el renderer por software redibuja en un buffer RGBA propio. Sale en píxeles físicos y con el tamaño que le da el compositor: en Hyprland, con escala 2 y la ventana en mosaico, 1600x874.
 - Un error detiene el guion, cierra la ventana y sale con código 1 y el mensaje.
 - Al terminar: "guion de evidencia: N capturas en .tmp/evidencia". Esa frase sirve también de marca para el chequeo del release.
 
@@ -95,11 +96,18 @@ Errores cortos en español, con el número de paso:
 
 ### Monitor headless
 
-Se investiga en modo lectura y se anota en el PR. No se crea ningún monitor.
+Se investigó en modo lectura el 2026-12-08. No se creó ningún monitor ni se cambió la configuración de Hyprland.
+
+- La máquina corre Hyprland 0.56.2 (`hyprctl version`).
+- `hyprctl output --help` ofrece `output create <wayland|x11|headless|auto>` y `output remove <nombre>`: un monitor headless se crea y se borra en caliente, sin tocar la configuración.
+- La wiki (https://wiki.hypr.land/configuring/core/dispatchers/, leída el 2026-12-08) dice que `exec_cmd` acepta reglas de ventana y que hay workspaces especiales. Los ejemplos ya están en Lua.
+- La captura no depende de que el compositor muestre la ventana: `take_snapshot` dibuja en un buffer propio y los pasos avanzan con un `Timer`, no con los frames del compositor. Por eso es probable que corra en un monitor headless o en un workspace que no se ve (no verificado).
+- Pasos posibles, para que los pruebe el dueño (no verificado): `hyprctl output create headless`; ver el nombre nuevo con `hyprctl monitors`; abrir la app con una regla que la mande a un workspace de ese monitor sin foco (`silent`); al final, `hyprctl output remove` con ese nombre. Las capturas saldrían a la escala del monitor headless.
+- Hoy el guion corre como ventana normal: aparece en el workspace activo, en mosaico, durante unos 2 s, y se cierra sola.
 
 ## Tests
 
-- `script.rs`: feliz (los cinco pasos), borde (guion sin `quit`, comentarios), negativos (TOML roto, sin pasos, acción desconocida, dos acciones, campo faltante, tipo errado, nombre con `/`, captura repetida, pasos después de `quit`, `wait` con otro valor).
-- `runner.rs` con dobles: orden de pasos, espera hasta que la ventana está lista, tiempo agotado, clic sin elemento, error al guardar, nombres guardados.
+- `script.rs`: feliz (los cinco pasos), borde (guion sin `quit`, comentarios), negativos (archivo que no existe, TOML roto, sin pasos, acción desconocida, dos acciones, campo faltante, tipo errado, nombre con `/`, captura repetida, pasos después de `quit`, `wait` con otro valor).
+- `runner.rs` con dobles: orden de pasos, espera hasta que el tamaño queda quieto (sin ventana, escala 1, escala 2), tiempo agotado justo y un tick tarde, tamaño que nunca se queda quieto, clic sin elemento, error al guardar, nombres guardados.
 - `png`: codifica y decodifica una imagen de 2x2 y compara los píxeles.
 - `args.rs`: `--script` con `--demo`, sin `--demo`, sin ruta; y sin la feature, `--script` desconocido.
