@@ -63,7 +63,7 @@ Lo que un proyecto de software tiene y sirve ver en la bandeja:
 
 ## La bandeja
 
-Tres paneles. El prototipo vigente es "Prototipo · salvia, claro y oscuro" en un lienzo privado de claude.ai; los demás del lienzo son exploraciones descartadas. Sus valores se copian al repo en la tarea del tema.
+Tres paneles. El prototipo vigente es "Prototipo · salvia, claro y oscuro" en un lienzo privado de claude.ai; los demás del lienzo son exploraciones descartadas. Sus valores ya están en el repo (#5): ver `docs/diseno/`.
 
 - **Izquierda:** "Todo", "Te necesita" y mis vistas.
   - "Te necesita" reemplaza a las notificaciones. En la V1 junta: revisión pedida a mí, mi PR con CI fallido o con cambios pedidos, ticket asignado a mí en curso y alerta de seguridad nueva.
@@ -82,7 +82,8 @@ Tres paneles. El prototipo vigente es "Prototipo · salvia, claro y oscuro" en u
 - El avance se ve como una barra de bloques, uno por ticket:
   - lleno: cerrado;
   - solo borde: abierto con un PR abierto;
-  - gris: abierto.
+  - una línea fina abajo: abierto.
+- Los estados se distinguen por la forma, no solo por el color (0017).
 
 ## Bots
 
@@ -92,7 +93,7 @@ Un PR es de bot si su autor es de tipo `Bot` en GitHub o si su login está en un
 
 - Paleta salvia: verde salvia, arena claro, gris carbón y marrón suave.
 - Modo claro y oscuro, con un botón. Al primer arranque sigue al sistema.
-- Los valores exactos (23 colores por modo) están en el prototipo.
+- Los valores exactos (23 colores por modo) están en `crates/ui/themes/salvia.toml`. La referencia visual está en `docs/diseno/`.
 - El tema es un archivo de colores con nombre que se cambia sin recompilar.
 - Contraste WCAG: texto 4,5:1 y elementos 3:1.
 
