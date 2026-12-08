@@ -1,7 +1,47 @@
 //! Avance de una agrupación: el % y la barra de bloques. Reglas puras (0003, 0012, 0017).
 
 use crate::common::ItemRef;
+use crate::pull_request::{PullRequest, PullRequestState};
 use crate::ticket::Ticket;
+
+/// Un bloque de la barra: uno por ticket (0017).
+///
+/// El orden de las variantes es el de la barra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Block {
+    /// Ticket hecho o descartado. Se dibuja lleno.
+    Closed,
+    /// Ticket abierto con al menos un PR abierto. Se dibuja solo con borde.
+    OpenWithPr,
+    /// Ticket abierto sin PR abierto. Se dibuja como una línea fina abajo.
+    Open,
+}
+
+/// La barra de bloques de `grouping`: cerrados, con PR y abiertos, en ese orden.
+///
+/// Un PR cuenta si está abierto, aunque sea borrador, y lista el ticket en
+/// `tickets`. Un ticket cerrado es `Closed` aunque tenga un PR abierto.
+pub fn blocks(grouping: &ItemRef, tickets: &[Ticket], prs: &[PullRequest]) -> Vec<Block> {
+    let has_open_pr = |ticket: &Ticket| {
+        prs.iter()
+            .any(|pr| pr.state == PullRequestState::Open && pr.tickets.contains(&ticket.id))
+    };
+    let mut bar: Vec<Block> = tickets
+        .iter()
+        .filter(|t| t.groupings.contains(grouping))
+        .map(|t| {
+            if t.state.status.is_closed() {
+                Block::Closed
+            } else if has_open_pr(t) {
+                Block::OpenWithPr
+            } else {
+                Block::Open
+            }
+        })
+        .collect();
+    bar.sort_unstable();
+    bar
+}
 
 /// Tickets cerrados y total de una agrupación.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +100,7 @@ impl Progress {
 mod tests {
     use super::*;
     use crate::common::{ServiceId, Timestamp};
+    use crate::pull_request::Mergeable;
     use crate::ticket::{TicketState, TicketStatus};
 
     fn grouping(service: &str, id: &str) -> ItemRef {
@@ -141,79 +182,126 @@ mod tests {
         assert_eq!((in_version.closed(), in_version.total()), (1, 1));
     }
 
+    fn percent(closed: usize, total: usize) -> Option<u8> {
+        Progress { closed, total }.percent()
+    }
+
     #[test]
     fn percent_rounds_to_nearest() {
-        assert_eq!(
-            Progress {
-                closed: 3,
-                total: 7
-            }
-            .percent(),
-            Some(43)
-        );
-        assert_eq!(
-            Progress {
-                closed: 1,
-                total: 3
-            }
-            .percent(),
-            Some(33)
-        );
-        assert_eq!(
-            Progress {
-                closed: 2,
-                total: 3
-            }
-            .percent(),
-            Some(67)
-        );
-        assert_eq!(
-            Progress {
-                closed: 1,
-                total: 8
-            }
-            .percent(),
-            Some(13)
-        );
+        assert_eq!(percent(3, 7), Some(43));
+        assert_eq!(percent(1, 3), Some(33));
+        assert_eq!(percent(2, 3), Some(67));
+        assert_eq!(percent(1, 8), Some(13));
     }
 
     #[test]
     fn percent_is_100_only_when_all_closed() {
-        assert_eq!(
-            Progress {
-                closed: 199,
-                total: 200
-            }
-            .percent(),
-            Some(99)
-        );
-        assert_eq!(
-            Progress {
-                closed: 4,
-                total: 4
-            }
-            .percent(),
-            Some(100)
-        );
+        assert_eq!(percent(199, 200), Some(99));
+        assert_eq!(percent(4, 4), Some(100));
     }
 
     #[test]
     fn percent_is_0_only_when_none_closed() {
+        assert_eq!(percent(1, 300), Some(1));
+        assert_eq!(percent(0, 4), Some(0));
+    }
+
+    fn pr(id: &str, state: PullRequestState, is_draft: bool, tickets: &[&ItemRef]) -> PullRequest {
+        PullRequest {
+            id: ItemRef::new(ServiceId::new("svc"), format!("pr:{id}")),
+            key: format!("#{id}"),
+            title: format!("pr {id}"),
+            url: format!("https://example.test/pr/{id}"),
+            state,
+            is_draft,
+            mergeable: Mergeable::Unknown,
+            review: None,
+            requested_reviewers: Vec::new(),
+            author: None,
+            branch: format!("rama-{id}"),
+            checks: None,
+            updated_at: Timestamp::from_unix_seconds(0),
+            groupings: Vec::new(),
+            labels: Vec::new(),
+            tickets: tickets.iter().map(|t| (*t).clone()).collect(),
+        }
+    }
+
+    #[test]
+    fn each_ticket_gets_its_block_in_bar_order() {
+        let g = grouping("svc", "m1");
+        let other = grouping("svc", "m2");
+        let tickets = [
+            ticket("1", TicketStatus::Pending, &[&g]),
+            ticket("2", TicketStatus::InProgress, &[&g]),
+            ticket("3", TicketStatus::Done, &[&g]),
+            ticket("4", TicketStatus::Discarded, &[&g]),
+            ticket("5", TicketStatus::Done, &[&other]),
+        ];
+        let prs = [pr("9", PullRequestState::Open, false, &[&tickets[1].id])];
+
+        let bar = blocks(&g, &tickets, &prs);
+
         assert_eq!(
-            Progress {
-                closed: 1,
-                total: 300
-            }
-            .percent(),
-            Some(1)
+            bar,
+            [Block::Closed, Block::Closed, Block::OpenWithPr, Block::Open]
         );
-        assert_eq!(
-            Progress {
-                closed: 0,
-                total: 4
-            }
-            .percent(),
-            Some(0)
-        );
+    }
+
+    #[test]
+    fn closed_ticket_with_open_pr_stays_closed() {
+        let g = grouping("svc", "m1");
+        let tickets = [ticket("1", TicketStatus::Done, &[&g])];
+        let prs = [pr("9", PullRequestState::Open, false, &[&tickets[0].id])];
+
+        assert_eq!(blocks(&g, &tickets, &prs), [Block::Closed]);
+    }
+
+    #[test]
+    fn draft_pr_counts_as_open_pr() {
+        let g = grouping("svc", "m1");
+        let tickets = [ticket("1", TicketStatus::Pending, &[&g])];
+        let prs = [pr("9", PullRequestState::Open, true, &[&tickets[0].id])];
+
+        assert_eq!(blocks(&g, &tickets, &prs), [Block::OpenWithPr]);
+    }
+
+    #[test]
+    fn empty_grouping_has_empty_bar() {
+        let g = grouping("svc", "m1");
+        let tickets = [ticket("1", TicketStatus::Pending, &[])];
+
+        assert_eq!(blocks(&g, &tickets, &[]), []);
+    }
+
+    #[test]
+    fn merged_or_closed_pr_does_not_count() {
+        let g = grouping("svc", "m1");
+        let tickets = [
+            ticket("1", TicketStatus::Pending, &[&g]),
+            ticket("2", TicketStatus::Pending, &[&g]),
+        ];
+        let prs = [
+            pr("8", PullRequestState::Merged, false, &[&tickets[0].id]),
+            pr("9", PullRequestState::Closed, false, &[&tickets[1].id]),
+        ];
+
+        assert_eq!(blocks(&g, &tickets, &prs), [Block::Open, Block::Open]);
+    }
+
+    #[test]
+    fn pr_of_another_ticket_does_not_count() {
+        let g = grouping("svc", "m1");
+        let tickets = [ticket("1", TicketStatus::Pending, &[&g])];
+        let another = ItemRef::new(ServiceId::new("svc"), "2");
+        let same_id_other_service = ItemRef::new(ServiceId::new("otro"), "1");
+        let prs = [pr(
+            "9",
+            PullRequestState::Open,
+            false,
+            &[&another, &same_id_other_service],
+        )];
+
+        assert_eq!(blocks(&g, &tickets, &prs), [Block::Open]);
     }
 }
