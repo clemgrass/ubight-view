@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let args = Args::parse(std::env::args().skip(1))?;
+    let args = Args::parse(std::env::args_os().skip(1))?;
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;

@@ -1,5 +1,7 @@
 //! Argumentos de la línea de comandos.
 
+use std::ffi::OsStr;
+
 use anyhow::{Result, bail};
 
 /// Lo que pide la línea de comandos.
@@ -12,18 +14,24 @@ pub struct Args {
 }
 
 impl Args {
-    /// Lee los argumentos, sin el nombre del programa.
+    /// Lee los argumentos, sin el nombre del programa. Recibe `OsStr` para no
+    /// hacer panic con un argumento que no es UTF-8: ese también es
+    /// desconocido.
     pub fn parse<I, S>(args: I) -> Result<Self>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<str>,
+        S: AsRef<OsStr>,
     {
         let mut out = Self::default();
         for arg in args {
-            match arg.as_ref() {
-                "--demo" => out.demo = true,
-                "--dark" => out.dark = true,
-                other => bail!("argumento desconocido: {other} (usa --demo o --dark)"),
+            let arg = arg.as_ref();
+            match arg.to_str() {
+                Some("--demo") => out.demo = true,
+                Some("--dark") => out.dark = true,
+                _ => bail!(
+                    "argumento desconocido: {} (usa --demo o --dark)",
+                    arg.to_string_lossy()
+                ),
             }
         }
         Ok(out)
@@ -64,6 +72,19 @@ mod tests {
                 demo: false,
                 dark: true
             }
+        );
+    }
+
+    #[test]
+    fn rejects_non_utf8_argument_without_panicking() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let invalid = OsString::from_vec(vec![b'-', b'-', 0xff]);
+        let error = Args::parse([OsString::from("--demo"), invalid]).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "argumento desconocido: --\u{fffd} (usa --demo o --dark)"
         );
     }
 
