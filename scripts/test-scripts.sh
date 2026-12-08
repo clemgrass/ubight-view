@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# no-token-env.sh y ram.sh. Al final corre los de scripts/sondas/ (test-sondas.sh) y los
+# no-token-env.sh, ram.sh y contraste.sh. Al final corre los de scripts/sondas/ (test-sondas.sh) y los
 # del hook de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
@@ -24,6 +24,24 @@ check() {
     failures=$((failures + 1))
   elif [[ -n "$want_err" ]] && ! grep -qF -- "$want_err" "$work/stderr"; then
     echo "FALLA - $name (stderr sin '$want_err'): $(cat "$work/stderr")"
+    failures=$((failures + 1))
+  else
+    echo "ok - $name"
+  fi
+}
+
+# check_out NAME EXPECTED_CODE STDOUT_FRAGMENT -- COMMAND...
+# Como check, pero busca el fragmento en el stdout.
+check_out() {
+  local name="$1" want_code="$2" want_out="$3"
+  shift 4
+  local code=0
+  "$@" >"$work/stdout" 2>"$work/stderr" || code=$?
+  if [[ "$code" != "$want_code" ]]; then
+    echo "FALLA - $name (salida $code, se esperaba $want_code): $(cat "$work/stderr")"
+    failures=$((failures + 1))
+  elif ! grep -qF -- "$want_out" "$work/stdout"; then
+    echo "FALLA - $name (stdout sin '$want_out'): $(cat "$work/stdout")"
     failures=$((failures + 1))
   else
     echo "ok - $name"
@@ -272,6 +290,38 @@ check ram_falla_sin_binario 1 "uso:" -- ram
 check ram_falla_si_el_binario_no_existe 1 "no existe" -- ram "$work/no-existe"
 check ram_rechaza_settle_no_numerico 1 "RAM_SETTLE" -- env RAM_SETTLE=cinco "$root/scripts/ram.sh" "$work/ram-vivo"
 check ram_rechaza_grace_no_numerico 1 "RAM_GRACE" -- env RAM_GRACE=-1 "$root/scripts/ram.sh" "$work/ram-vivo"
+
+# contraste.sh: razones WCAG de un tema sobre una lista de pares.
+contraste() { "$root/scripts/contraste.sh" "$@"; }
+colores=$'fg = "#000000"\nbg = "#ffffff"\ngris = "#767676"\nclaro = "#777777"\n'
+# #707972 sobre blanco da 4,49979: se imprime 4.49, no 4.50.
+colores+=$'casi = "#707972"\n'
+printf '[light]\n%s[dark]\n%s' "$colores" "$colores" >"$work/tema.toml"
+printf '# pares base\n\nfg bg 4.5\ngris bg 4.5\n' >"$work/pares.txt"
+printf 'claro bg 4.5\n' >"$work/pares-claro.txt"
+printf 'casi bg 4.5\n' >"$work/pares-casi.txt"
+printf 'fg nada 4.5\n' >"$work/pares-nada.txt"
+printf '# nada\n\n' >"$work/pares-vacio.txt"
+printf '[light]\r\nFG   =  "#FFFFFF"  # blanco\r\nbg = "#000000"\r\n[dark]\r\nFG = "#FFFFFF"\r\nbg = "#000000"\r\n' \
+  >"$work/tema-formato.toml"
+printf 'FG bg 4.5\r\n' >"$work/pares-formato.txt"
+printf '[light]\nfg = "#000000"\nbg = "#ffffff"\n' >"$work/tema-sin-dark.toml"
+printf '[light]\nfg = "#000000"\nbg = "#fff"\n[dark]\nfg = "#000000"\nbg = "#ffffff"\n' >"$work/tema-hex.toml"
+
+check_out contraste_pasa 0 "ok    light fg/bg 21.00 (mín 4.5)" -- contraste "$work/tema.toml" "$work/pares.txt"
+check_out contraste_borde_pasa 0 "ok    dark gris/bg 4.54 (mín 4.5)" -- contraste "$work/tema.toml" "$work/pares.txt"
+check_out contraste_falla 1 "FALLA light claro/bg 4.47 (mín 4.5)" -- \
+  contraste "$work/tema.toml" "$work/pares-claro.txt"
+check_out contraste_resumen 0 "4 pares revisados, 0 fallan" -- contraste "$work/tema.toml" "$work/pares.txt"
+check_out contraste_trunca_no_redondea 1 "FALLA light casi/bg 4.49 (mín 4.5)" -- \
+  contraste "$work/tema.toml" "$work/pares-casi.txt"
+check contraste_color_desconocido 2 "color desconocido: nada en [light]" -- \
+  contraste "$work/tema.toml" "$work/pares-nada.txt"
+check contraste_sin_pares 2 "no hay pares" -- contraste "$work/tema.toml" "$work/pares-vacio.txt"
+check contraste_tolera_formato 0 "" -- contraste "$work/tema-formato.toml" "$work/pares-formato.txt"
+check contraste_falta_modo 2 "falta [dark]" -- contraste "$work/tema-sin-dark.toml" "$work/pares.txt"
+check contraste_hex_invalido 2 "hex inválido" -- contraste "$work/tema-hex.toml" "$work/pares.txt"
+check contraste_sin_argumentos 2 "uso:" -- contraste
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
