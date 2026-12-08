@@ -1,0 +1,50 @@
+# Colores que la UI dibuja juntos y el contraste mínimo de cada par (WCAG 2.2).
+# Formato: frente fondo mínimo. Vale para todos los temas: depende de lo que se
+# dibuja, no de los colores. Se revisa con scripts/contraste.sh (0017).
+# line queda fuera: es un separador decorativo.
+
+# Texto (4,5)
+text bg0 4.5
+text bg1 4.5
+text bg2 4.5
+text hover 4.5
+text sel 4.5
+text active 4.5
+strong active 4.5
+text2 bg0 4.5
+text2 bg1 4.5
+text2 bg2 4.5
+text2 active 4.5
+muted bg0 4.5
+muted bg1 4.5
+muted bg2 4.5
+muted hover 4.5
+muted sel 4.5
+accent_text bg1 4.5
+accent_text bg2 4.5
+accent_text sel 4.5
+accent_text accent_bg 4.5
+warn bg0 4.5
+warn bg1 4.5
+warn warn_bg 4.5
+good bg1 4.5
+bad bg1 4.5
+btn_text btn 4.5
+
+# Elementos (3)
+# Bloque cerrado, borde del bloque con PR y barra del chip.
+accent bg1 3
+accent bg2 3
+accent sel 3
+accent track 3
+# Línea del ticket abierto en la barra de la agrupación.
+block_open bg1 3
+block_open bg2 3
+block_open sel 3
+block_open hover 3
+# Botones de cerrar (×).
+faint bg0 3
+faint bg1 3
+faint active 3
+# Anillo del bloque destacado en el detalle.
+warn bg2 3

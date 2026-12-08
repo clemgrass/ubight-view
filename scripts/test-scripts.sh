@@ -322,6 +322,9 @@ check contraste_tolera_formato 0 "" -- contraste "$work/tema-formato.toml" "$wor
 check contraste_falta_modo 2 "falta [dark]" -- contraste "$work/tema-sin-dark.toml" "$work/pares.txt"
 check contraste_hex_invalido 2 "hex inválido" -- contraste "$work/tema-hex.toml" "$work/pares.txt"
 check contraste_sin_argumentos 2 "uso:" -- contraste
+# El tema de la app cumple el contraste (#5, 0017).
+check tema_salvia_cumple_contraste 0 "" -- \
+  contraste "$root/crates/ui/themes/salvia.toml" "$root/crates/ui/themes/pares.txt"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
