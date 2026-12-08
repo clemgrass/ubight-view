@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-08
 decision-makers: dueño del repo
 ---
@@ -28,6 +28,8 @@ El dueño decidió el orden y la barra el 2026-12-08, en los comentarios de #5.
 - Chequeo de contraste como test en Rust que lee el TOML
 
 ## Decisión
+
+El dueño la confirmó el 2026-12-08, antes del #26.
 
 Tema en TOML, dos globals y componentes sin lógica:
 

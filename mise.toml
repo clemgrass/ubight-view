@@ -28,6 +28,7 @@ description = "Scripts, fmt, clippy y tests"
 depends = ["guard"]
 run = [
   "scripts/test-scripts.sh",
+  "scripts/no-magic-numbers.sh crates/ui/ui",
   "cargo fmt --all --check",
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
   "cargo test --locked --workspace",

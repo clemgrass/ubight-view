@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# no-token-env.sh, ram.sh, contraste.sh, check-release-tag.sh y cliff.toml. Al
-# final corre los de scripts/sondas/ (test-sondas.sh) y los del hook de Claude
-# Code (test-guard-bash.sh).
+# no-token-env.sh, ram.sh, contraste.sh, no-magic-numbers.sh, check-release-tag.sh y
+# cliff.toml. Al final corre los de scripts/sondas/ (test-sondas.sh) y los del hook
+# de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -339,6 +339,61 @@ check contraste_falta_light 2 "falta [light]" -- contraste "$work/tema-sin-light
 # El tema de la app cumple el contraste (#5, 0017).
 check tema_salvia_cumple_contraste 0 "" -- \
   contraste "$root/crates/ui/themes/salvia.toml" "$root/crates/ui/themes/pares.txt"
+
+# no-magic-numbers.sh (0017): hex y px solo en los dos archivos de tokens.
+magic="$work/magic"
+magic_case() {
+  mkdir -p "$magic/$1/$(dirname "$2")"
+  printf '%s\n' "$3" >"$magic/$1/$2"
+  echo "$magic/$1"
+}
+nmn() { "$root/scripts/no-magic-numbers.sh" "$@"; }
+tokens_ok="$(magic_case tokens tokens/theme.slint 'export global Theme { in property <color> text: #2b2c2a; }')"
+magic_case tokens tokens/metrics.slint 'export global Metrics { out property <length> space-14: 14px; }' >/dev/null
+magic_case tokens main.slint 'Text { color: Theme.text; font-size: Metrics.font-14; width: 0; }' >/dev/null
+check no_magic_acepta_tokens_y_componentes_limpios 0 "" -- nmn "$tokens_ok"
+check no_magic_rechaza_hex 1 "main.slint:2" -- \
+  nmn "$(magic_case hex main.slint $'Text {\n  color: #5a7a57;\n}')"
+check no_magic_rechaza_hex_corto 1 "main.slint" -- nmn "$(magic_case hex-corto main.slint 'Rectangle { background: #fff; }')"
+check no_magic_rechaza_hex_con_alfa 1 "main.slint" -- \
+  nmn "$(magic_case hex-alfa main.slint 'Rectangle { background: #5a7a57cc; }')"
+check no_magic_rechaza_px 1 "fila.slint:1" -- nmn "$(magic_case px components/fila.slint 'Rectangle { width: 14px; }')"
+check no_magic_rechaza_px_decimal 1 "main.slint" -- nmn "$(magic_case px-decimal main.slint 'Rectangle { width: 1.5px; }')"
+check no_magic_rechaza_px_negativo 1 "main.slint" -- nmn "$(magic_case px-negativo main.slint 'Rectangle { x: -4px; }')"
+check no_magic_rechaza_px_en_expresion 1 "main.slint" -- \
+  nmn "$(magic_case px-expr main.slint 'Rectangle { width: parent.width - 2*3px; }')"
+check no_magic_rechaza_token_fuera_de_tokens 1 "theme.slint" -- \
+  nmn "$(magic_case fuera components/theme.slint 'export global Theme { in property <color> text: #2b2c2a; }')"
+check no_magic_ignora_comentarios_y_textos 0 "" -- nmn "$(magic_case textos main.slint \
+  $'// issue #26: el borde mide 5px\nText { text: "PR #12 a 3px"; } /* #fff */\nText { text: "con \\"#abc\\" y 2px"; }\n/* varias\n   líneas #fff 9px\n*/ Text { text: "url // no es comentario"; }')"
+check no_magic_ve_codigo_tras_comentario_de_bloque 1 "main.slint:3" -- \
+  nmn "$(magic_case tras-bloque main.slint $'/* abre\n cierra */\nRectangle { width: 8px; }')"
+check no_magic_ignora_identificadores_con_numeros 0 "" -- \
+  nmn "$(magic_case ids main.slint 'Rectangle { width: Metrics.space-14; border-radius: Metrics.radius-2; }')"
+# Interpolación de Slint en un texto: "\{ … }" es código, no texto.
+check no_magic_acepta_px_literal_en_texto_sin_interpolacion 0 "" -- \
+  nmn "$(magic_case texto-px main.slint 'Text { text: "mide 4px y \{root.label}"; }')"
+# \\ es una barra escapada: el { que sigue es texto, no una interpolación.
+check no_magic_acepta_barra_escapada_antes_de_llave 0 "" -- \
+  nmn "$(magic_case barra main.slint 'Text { text: "c:\\{4px #fff}"; }')"
+check no_magic_rechaza_px_en_interpolacion 1 "main.slint:1" -- \
+  nmn "$(magic_case interp-px main.slint 'Text { text: "ancho \{root.width - 4px}"; }')"
+check no_magic_rechaza_hex_en_interpolacion 1 "main.slint:1" -- \
+  nmn "$(magic_case interp-hex main.slint 'Text { text: "color \{ #fff }"; }')"
+check no_magic_rechaza_px_tras_texto_anidado_en_interpolacion 1 "main.slint" -- \
+  nmn "$(magic_case interp-anidada main.slint 'Text { text: "a \{ ok ? "x}" : "y" } b \{ { 1 } + 2px }"; }')"
+# Un número con px pegado a lo que sigue sigue siendo un número con px.
+check no_magic_rechaza_px_pegado_a_una_resta 1 "main.slint:1" -- \
+  nmn "$(magic_case px-pegado main.slint 'Rectangle { width: 10px-parent.x; }')"
+check no_magic_rechaza_px_negativo_pegado 1 "main.slint:1" -- \
+  nmn "$(magic_case negativo-pegado main.slint 'Rectangle { x: (-4px-parent.x); }')"
+# En Slint el guion es parte del nombre: a-2px-b y x-4px son un solo
+# identificador, no una resta.
+check no_magic_ignora_px_dentro_de_un_identificador 0 "" -- \
+  nmn "$(magic_case id-px main.slint 'Rectangle { width: Metrics.gap-2px-algo; height: x-4px; }')"
+check no_magic_salta_target 0 "" -- nmn "$(magic_case saltos target/x.slint 'Rectangle { width: 8px; }')"
+check no_magic_falla_sin_directorio 1 "no existe" -- nmn "$work/no-existe"
+check no_magic_sin_argumentos 1 "uso:" -- nmn
 
 # check-release-tag.sh (0018). cargo pkgid escribe `…/ui#VERSION` si la carpeta
 # se llama como el crate, y `…#ui@VERSION` si no: las dos formas valen.

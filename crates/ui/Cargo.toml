@@ -12,3 +12,14 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+app = { path = "../app" }
+anyhow = "1"
+# Features medidos en 0001: solo Wayland, accesibilidad y renderer por software.
+# Sin los de por defecto, así no entra ningún renderer con GPU (femtovg, skia).
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "accessibility", "renderer-software"] }
+toml = "1"
+
+[build-dependencies]
+slint-build = "=1.19.1"
