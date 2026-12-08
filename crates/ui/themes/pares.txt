@@ -11,6 +11,8 @@ text hover 4.5
 text sel 4.5
 text active 4.5
 strong active 4.5
+# Título de la ventana.
+strong bg1 4.5
 text2 bg0 4.5
 text2 bg1 4.5
 text2 bg2 4.5

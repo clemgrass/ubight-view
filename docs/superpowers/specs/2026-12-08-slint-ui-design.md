@@ -24,6 +24,7 @@ Es la base de toda la bandeja: el framework y el renderer de 0001, el tema y las
 - `crates/ui/ui/tokens/theme.slint`: `export global Theme`, 23 `in property <color>`, sin valores por defecto. Los llena Rust al arrancar.
 - `crates/ui/ui/tokens/metrics.slint`: `export global Metrics` con `out property` constantes.
 - `crates/ui/ui/main.slint`: la ventana. Solo usa `Theme` y `Metrics`.
+- `crates/ui/ui/components/button.slint`: el botón principal, sin lógica (0017).
 - `crates/ui/src/theme.rs`: carga y valida el tema.
 - `crates/ui/src/args.rs`: lee `--demo` y `--dark`.
 - `crates/ui/src/summary.rs`: el texto que resume la fuente.
@@ -70,6 +71,9 @@ Ignora comentarios (`//` y `/* */`, también de varias líneas) y textos entre c
 - `--dark`: modo oscuro, provisorio hasta el botón de modo del #28 (decisión de la IA). Seguir al sistema obliga a escuchar el cambio de esquema; el #28 decide si se suma.
 - Un argumento desconocido cierra la app con "argumento desconocido: X (usa --demo o --dark)".
 - "Acerca de": un botón que muestra `AboutSlint` dentro de la misma ventana, con un botón "Volver" (decisión de la IA: un `PopupWindow` o una ventana aparte suma código y RAM sin aportar aquí).
+- El botón es propio y no el `Button` de `std-widgets`, porque ese toma los colores del estilo de Slint y no los de `Theme` (decisión de la IA). Tiene rol y acción de accesibilidad, pero todavía no toma el foco del teclado: eso llega con los componentes del #28.
+- `Palette.color-scheme` sigue a `--dark`, para que `AboutSlint` elija su logo claro u oscuro.
+- El código que genera slint-build no cumple `unwrap_used` ni `panic` del workspace. Va en un módulo `generated` con `#[allow]` y su motivo (decisión de la IA).
 - El resumen es un texto armado en `ui` (`summary.rs`) y no en `app`. Es provisorio: lo reemplazan los paneles del #28 y #29 (decisión de la IA).
 
 ### Contraste

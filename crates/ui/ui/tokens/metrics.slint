@@ -1,0 +1,48 @@
+// Medidas de la UI (0017): constantes compiladas, porque no cambian en
+// ejecución. Las escalas salen de docs/diseno/README.md. El nombre lleva el
+// valor: si una escala cambia, el nombre cambia y el compilador marca cada uso.
+// Uno de los dos archivos donde pueden ir números con px:
+// scripts/no-magic-numbers.sh.
+
+export global Metrics {
+    // Espacios: padding y gap.
+    out property <length> space-2: 2px;
+    out property <length> space-4: 4px;
+    out property <length> space-6: 6px;
+    out property <length> space-8: 8px;
+    out property <length> space-10: 10px;
+    out property <length> space-14: 14px;
+    out property <length> space-20: 20px;
+    out property <length> space-26: 26px;
+
+    // Radios.
+    out property <length> radius-2: 2px;
+    out property <length> radius-6: 6px;
+    out property <length> radius-8: 8px;
+    out property <length> radius-10: 10px;
+
+    // Letra.
+    out property <length> font-11: 11px;
+    out property <length> font-12: 12px;
+    out property <length> font-14: 14px;
+    out property <length> font-22: 22px;
+    out property <length> font-28: 28px;
+
+    // Peso de la letra.
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-semibold: 600;
+    out property <int> weight-bold: 700;
+
+    // Íconos.
+    out property <length> icon-12: 12px;
+    out property <length> icon-16: 16px;
+
+    // Botones: de 24 a 40 de lado; filas de al menos 36.
+    out property <length> button-min-height: 36px;
+
+    // Ventana al abrir. El renderer por software guarda sus píxeles: más
+    // grande, más RAM (0001). Es el tamaño de la medición de 0001.
+    out property <length> window-width: 900px;
+    out property <length> window-height: 600px;
+}

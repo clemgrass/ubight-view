@@ -1,0 +1,72 @@
+// Ventana de ubight-view. Por ahora: título, el resumen de la fuente y
+// "Acerca de" con AboutSlint (0010). Los paneles llegan en #28 y #29.
+
+import { AboutSlint, Palette } from "std-widgets.slint";
+import { Theme } from "tokens/theme.slint";
+import { Metrics } from "tokens/metrics.slint";
+import { Button } from "components/button.slint";
+
+export { Theme }
+
+export component MainWindow inherits Window {
+    // El resumen de la fuente de datos, o el aviso de que no hay fuente.
+    in property <string> summary;
+    // Modo oscuro. Rust llena Theme con el modo; esto solo alinea los
+    // widgets de Slint (AboutSlint) con él.
+    in property <bool> dark;
+    property <bool> show-about;
+
+    title: "ubight-view";
+    preferred-width: Metrics.window-width;
+    preferred-height: Metrics.window-height;
+    background: Theme.bg1;
+
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+
+    if !root.show-about: VerticalLayout {
+        padding: Metrics.space-26;
+        spacing: Metrics.space-14;
+        alignment: start;
+
+        Text {
+            text: "ubight-view";
+            color: Theme.strong;
+            font-size: Metrics.font-22;
+            font-weight: Metrics.weight-bold;
+        }
+        Text {
+            text: "Bandeja de trabajo de un proyecto de software.";
+            color: Theme.muted;
+            font-size: Metrics.font-12;
+        }
+        Text {
+            text: root.summary;
+            color: Theme.text;
+            font-size: Metrics.font-14;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Acerca de";
+                clicked => { root.show-about = true; }
+            }
+        }
+    }
+
+    if root.show-about: VerticalLayout {
+        padding: Metrics.space-26;
+        spacing: Metrics.space-14;
+        alignment: start;
+
+        AboutSlint { }
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Volver";
+                clicked => { root.show-about = false; }
+            }
+        }
+    }
+}

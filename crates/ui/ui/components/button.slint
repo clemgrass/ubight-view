@@ -1,0 +1,37 @@
+// Botón principal: texto btn-text sobre btn (0017). Sin lógica: avisa con
+// clicked.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+
+export component Button {
+    in property <string> text;
+    callback clicked();
+
+    min-height: Metrics.button-min-height;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        background: Theme.btn;
+        border-radius: Metrics.radius-6;
+    }
+
+    HorizontalLayout {
+        padding-left: Metrics.space-14;
+        padding-right: Metrics.space-14;
+        Text {
+            text: root.text;
+            color: Theme.btn-text;
+            font-size: Metrics.font-14;
+            font-weight: Metrics.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
