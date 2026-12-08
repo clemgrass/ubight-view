@@ -4,6 +4,7 @@ pub mod appearance;
 pub mod demo;
 pub mod panes;
 pub mod sidebar;
+pub mod tabs;
 mod snapshot;
 
 pub use snapshot::{Capability, Reason, Snapshot, Unavailable};
