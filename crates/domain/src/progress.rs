@@ -22,25 +22,27 @@ pub enum Block {
 /// Un PR cuenta si está abierto, aunque sea borrador, y lista el ticket en
 /// `tickets`. Un ticket cerrado es `Closed` aunque tenga un PR abierto.
 pub fn blocks(grouping: &ItemRef, tickets: &[Ticket], prs: &[PullRequest]) -> Vec<Block> {
-    let has_open_pr = |ticket: &Ticket| {
-        prs.iter()
-            .any(|pr| pr.state == PullRequestState::Open && pr.tickets.contains(&ticket.id))
-    };
     let mut bar: Vec<Block> = tickets
         .iter()
         .filter(|t| t.groupings.contains(grouping))
-        .map(|t| {
-            if t.state.status.is_closed() {
-                Block::Closed
-            } else if has_open_pr(t) {
-                Block::OpenWithPr
-            } else {
-                Block::Open
-            }
-        })
+        .map(|t| block(t, prs))
         .collect();
     bar.sort_unstable();
     bar
+}
+
+/// El bloque de un ticket, con las reglas de `blocks`.
+pub fn block(ticket: &Ticket, prs: &[PullRequest]) -> Block {
+    let has_open_pr = prs
+        .iter()
+        .any(|pr| pr.state == PullRequestState::Open && pr.tickets.contains(&ticket.id));
+    if ticket.state.status.is_closed() {
+        Block::Closed
+    } else if has_open_pr {
+        Block::OpenWithPr
+    } else {
+        Block::Open
+    }
 }
 
 /// Tickets cerrados y total de una agrupación.
