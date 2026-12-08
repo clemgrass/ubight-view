@@ -1,0 +1,46 @@
+# Formato del CHANGELOG y de las notas de cada release (0009, 0018).
+# `mise run changelog` escribe CHANGELOG.md; el workflow de release usa
+# `git-cliff --current --strip all` para las notas.
+# Los commits de main son los títulos de los PRs (squash), y ya traen el (#N).
+
+[changelog]
+header = """
+# Changelog
+
+Cambios de ubight-view por versión. Lo genera git-cliff con `mise run changelog`.
+"""
+# Los grupos llevan un comentario HTML con un número para fijar el orden;
+# striptags lo quita al imprimir.
+body = """
+{% if version %}\
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [Sin publicar]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {{ commit.message | split(pat="\n") | first | trim }}\
+{% endfor %}
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+# Gana la primera regla que calce: Dependabot antes que el resto de chore y ci.
+commit_parsers = [
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^(chore|ci|build)\\(deps\\)", group = "<!-- 4 -->Dependencias" },
+  { message = "^feat", group = "<!-- 0 -->Nuevo" },
+  { message = "^fix", group = "<!-- 1 -->Arreglos" },
+  { message = "^perf", group = "<!-- 2 -->Rendimiento" },
+  { message = "^docs", group = "<!-- 3 -->Documentación" },
+  { message = ".*", group = "<!-- 5 -->Mantenimiento" },
+]
+filter_commits = false
+tag_pattern = "v[0-9].*"
+sort_commits = "oldest"

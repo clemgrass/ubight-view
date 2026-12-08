@@ -357,6 +357,42 @@ check release_tag_cargo_falla 1 "no se pudo leer la versión" -- \
   release_tag "$work/cargo-roto" v0.1.0-prueba.1
 check release_tag_sin_argumento 1 "Uso: check-release-tag.sh TAG" -- "$root/scripts/check-release-tag.sh"
 
+# cliff.toml (0018): grupos en español, Dependabot aparte y sin el commit de
+# release. Repo de prueba con commits vacíos.
+cliff_repo="$work/cliff"
+git init -q "$cliff_repo"
+for msg in "feat: agregar barra (#1)" "fix: arreglar orden (#2)" "chore(deps): subir serde" \
+  "ci(deps): subir checkout" "docs: explicar release (#3)" "chore: ordenar scripts (#4)" \
+  "perf: medir menos (#5)" "commit sin tipo" "chore(release): v0.0.1"; do
+  git -C "$cliff_repo" -c user.name=prueba -c user.email=prueba@example.invalid \
+    commit -q --allow-empty -m "$msg"
+done
+cliff() {
+  git-cliff --config "$root/cliff.toml" --repository "$cliff_repo" --unreleased --tag v0.0.1 --strip all
+}
+check_out cliff_titulo_de_version 0 "## [0.0.1] - " -- cliff
+cliff_out="$(cliff 2>&1 || true)"
+cliff_fail=""
+for want in "### Nuevo" "- agregar barra (#1)" "### Arreglos" "- arreglar orden (#2)" \
+  "### Rendimiento" "### Documentación" "### Dependencias" "- subir serde" "- subir checkout" \
+  "### Mantenimiento" "- ordenar scripts (#4)"; do
+  grep -qF -- "$want" <<<"$cliff_out" || cliff_fail+=" falta '$want';"
+done
+for unwanted in "chore(release)" "- v0.0.1" "commit sin tipo"; do
+  if grep -qF -- "$unwanted" <<<"$cliff_out"; then cliff_fail+=" sobra '$unwanted';"; fi
+done
+# Dependabot va en Dependencias, no en Mantenimiento.
+if awk '/^### Mantenimiento/ { m = 1; next } /^### / { m = 0 } m && /subir/ { f = 1 } END { exit !f }' \
+  <<<"$cliff_out"; then
+  cliff_fail+=" Dependabot en Mantenimiento;"
+fi
+if [[ -n "$cliff_fail" ]]; then
+  echo "FALLA - cliff_agrupa_en_espanol:$cliff_fail"
+  failures=$((failures + 1))
+else
+  echo "ok - cliff_agrupa_en_espanol"
+fi
+
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
 else
