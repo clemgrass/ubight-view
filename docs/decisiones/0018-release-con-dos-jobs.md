@@ -37,7 +37,7 @@ Se elige A.
 - **`build`** (`contents: read`):
   - checkout sin credenciales y con toda la historia;
   - mise sin caché y sin `Swatinem/rust-cache`;
-  - pasos en orden: `no-token-env.sh`, `mise run guard`, `scripts/check-release-tag.sh` (el tag tiene que ser `v` más la versión exacta del crate `ui`), `cargo build --locked --release -p ui`, el sha256 y las notas con git-cliff;
+  - pasos en orden: `no-token-env.sh`, `mise run guard`, `scripts/check-release-tag.sh` (el tag tiene que ser `v` más la versión exacta del crate `ui`), que el commit del tag esté en `main`, `cargo build --locked --release -p ui`, el sha256 y las notas con git-cliff;
   - todo se pasa a `publish` como artifact, que dura 1 día.
 - **`publish`** (`contents`, `id-token` y `attestations: write`):
   - no hace checkout ni compila;
