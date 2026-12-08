@@ -1,0 +1,84 @@
+# Guion de evidencia de los tres paneles (#28).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/paneles.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-08-tres-paneles-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x437: el panel izquierdo abre en 210, el centro en 280 y el derecho en
+# 300 (app::panes). Con otro tamaño, un clic o un arrastre que no cae en nada
+# detiene el guion; la captura 01 muestra dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Al abrir, la app sigue al sistema. Para que la evidencia no dependa de la
+# máquina, se fija el modo claro.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicial-claro"
+
+# Arrastra el borde izquierdo (x 210 a 215) 40 píxeles a la izquierda. El
+# panel llega a su mínimo, 180, y el derecho crece.
+[[step]]
+drag = { from = { x = 212, y = 300 }, to = { x = 172, y = 300 } }
+
+[[step]]
+capture = "02-borde-arrastrado"
+
+# Botón de menú: pliega el panel a 56. El borde izquierdo ya no se arrastra.
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+capture = "03-plegado"
+
+# Plegado, la carpeta de "Motor" elige la vista sin abrirla.
+[[step]]
+click = { x = 28, y = 136 }
+
+[[step]]
+capture = "04-plegado-motor"
+
+# Despliega y abre la vista "Producto": muestra sus dos proyectos.
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+click = { x = 100, y = 187 }
+
+[[step]]
+capture = "05-vista-abierta"
+
+# Clic en el botón de modo (la luna, arriba a la derecha del panel).
+[[step]]
+click = { x = 154, y = 28 }
+
+[[step]]
+capture = "06-oscuro"
+
+# Teclado: Tab lleva el foco al botón de menú, Enter lo pliega y Espacio lo
+# despliega.
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "07-foco-menu"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "08-plegado-con-enter"
+
+[[step]]
+key = "space"
+
+[[step]]
+capture = "09-desplegado-con-espacio"
+
+[[step]]
+quit = true
