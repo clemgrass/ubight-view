@@ -278,9 +278,13 @@ pub fn render(window: &MainWindow, tray: &Tray) {
 }
 
 /// Pone `items` en un modelo de la ventana. Si el modelo ya tiene ese largo,
-/// cambia solo las filas distintas: Slint no recrea los elementos y uno con el
-/// foco del teclado no lo pierde (#29). Si el largo cambió, lo reemplaza con
-/// `set`.
+/// escribe fila por fila en el mismo modelo: Slint no recrea los elementos y
+/// uno con el foco del teclado no lo pierde (#29). Si el largo cambió, lo
+/// reemplaza con `set`.
+///
+/// Se salta las filas iguales, pero una `ListRow` trae `ModelRc` (chips y
+/// bloques) y `ModelRc` se compara por puntero: las filas de la lista nunca
+/// salen iguales y se reescriben siempre. No recrea elementos igual.
 fn sync<T: Clone + PartialEq + 'static>(
     current: ModelRc<T>,
     items: Vec<T>,
