@@ -41,6 +41,7 @@ Se elige A.
   - todo se pasa a `publish` como artifact, que dura 1 día.
 - **`publish`** (`contents`, `id-token` y `attestations: write`):
   - no hace checkout ni compila;
+  - falla si ya hay un release o borrador para el tag, para que re-correr el job nunca publique un borrador viejo;
   - firma el binario con `actions/attest`;
   - crea el release como borrador con el binario y su `.sha256`, y lo marca como prerelease si el tag lleva `-`;
   - recién al final lo publica.

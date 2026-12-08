@@ -183,7 +183,7 @@ Editar `Cargo.toml` y correr `mise exec -- cargo update --workspace`. Comprobar:
 
 - [ ] **Step 2: Generar el CHANGELOG**
 
-Run: `mise run changelog -- --tag v0.1.0-prueba.1`. Si mise no pasa los argumentos a git-cliff (no verificado), usar `mise exec -- git-cliff --tag v0.1.0-prueba.1 --output CHANGELOG.md` y anotarlo. Revisar que la sección `## [v0.1.0-prueba.1]` liste los PRs de `main` y nada de esta rama.
+Run: `mise run changelog -- --tag v0.1.0-prueba.1`. Si mise no pasa los argumentos a git-cliff (no verificado), usar `mise exec -- git-cliff --tag v0.1.0-prueba.1 --output CHANGELOG.md` y anotarlo. Revisar que la sección `## [0.1.0-prueba.1]` (el template quita la `v`) liste los PRs de `main` y nada de esta rama.
 
 - [ ] **Step 3: `mise run ci`** en verde, con la salida mostrada. Además `mise run ram -- target/release/ubight-view`, porque la 0009 pide medir antes de cada release. Se compara con la medición anterior.
 
