@@ -1,0 +1,98 @@
+# Guion de evidencia de las pestañas del centro (#29).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/pestanas.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-08-pestanas-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x437, como paneles.toml. El centro mide 280 y las pestañas ocupan tres
+# líneas: Tickets y PRs (y 53), Agrupaciones y CI (y 89), Seguridad y el +
+# (y 125). Con otro tamaño, un clic que no cae en nada detiene el guion; la
+# captura 01 muestra dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# Al abrir: Tickets elegida, en curso primero.
+[[step]]
+capture = "01-tickets"
+
+[[step]]
+click = { x = 360, y = 53 }
+
+[[step]]
+capture = "02-prs"
+
+[[step]]
+click = { x = 290, y = 89 }
+
+[[step]]
+capture = "03-agrupaciones"
+
+[[step]]
+click = { x = 390, y = 89 }
+
+[[step]]
+capture = "04-ci"
+
+# Seguridad: el aviso de demo/motor sin permiso arriba de la lista.
+[[step]]
+click = { x = 270, y = 125 }
+
+[[step]]
+capture = "05-seguridad-no-disponible"
+
+# La × de CI la quita. Seguridad sigue elegida.
+[[step]]
+click = { x = 421, y = 89 }
+
+[[step]]
+capture = "06-ci-quitada"
+
+# El + abre la franja con las quitadas, debajo de las pestañas.
+[[step]]
+click = { x = 365, y = 125 }
+
+[[step]]
+capture = "07-franja-agregar"
+
+# "+ CI" la agrega en su lugar, la elige y cierra la franja.
+[[step]]
+click = { x = 252, y = 167 }
+
+[[step]]
+capture = "08-ci-de-vuelta"
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "09-oscuro"
+
+# Teclado: Tab pasa por el menú y el modo, y el tercero llega a Tickets. Enter
+# la elige.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "10-foco-tickets"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "11-tickets-con-enter"
+
+[[step]]
+quit = true

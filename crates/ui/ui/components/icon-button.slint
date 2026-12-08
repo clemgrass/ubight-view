@@ -1,4 +1,5 @@
-// Botón cuadrado con un ícono: menú, modo, carpeta del panel plegado. Sin
+// Botón cuadrado con un ícono: menú, modo, carpeta del panel plegado, la × y
+// el + de las pestañas. Mide 36 salvo que se le dé otro ancho y alto. Sin
 // lógica: avisa con clicked. Toma el foco con Tab y se activa con Enter o
 // Espacio, como Button.
 
@@ -12,6 +13,7 @@ export component IconButton {
     // Lo que lee un lector de pantalla.
     in property <string> label;
     in property <brush> color: Theme.text2;
+    in property <length> icon-size: Metrics.icon-16;
     // Fondo de elegido, como una fila.
     in property <bool> selected;
     callback clicked();
@@ -42,6 +44,7 @@ export component IconButton {
         Icon {
             path: root.icon;
             color: root.color;
+            size: root.icon-size;
         }
 
         touch := TouchArea {

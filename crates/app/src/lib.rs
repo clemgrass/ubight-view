@@ -1,9 +1,16 @@
 //! Estado de la bandeja, ciclo de refresco y mods. Sin GUI.
 
 pub mod appearance;
+pub mod dates;
 pub mod demo;
+pub mod list;
 pub mod panes;
 pub mod sidebar;
 mod snapshot;
+pub mod tabs;
 
-pub use snapshot::Snapshot;
+pub use snapshot::{Capability, Reason, Snapshot, Unavailable};
+
+// Lo que `ui` usa de `domain`. `ui` depende solo de `app` (AGENTS.md,
+// "Arquitectura").
+pub use domain::{Block, Timestamp};

@@ -1,0 +1,50 @@
+// Un chip de una fila: estado, servicio, label o agrupación. Sin lógica:
+// dibuja el texto y el tono que llegan de app::list. El texto dice lo mismo
+// que el color (WCAG 1.4.1).
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+
+// Lo mismo que app::list::Tone.
+export enum ChipTone { neutral, accent, warn, good, bad }
+
+// Lo mismo que app::list::Chip.
+export struct ChipItem {
+    text: string,
+    tone: ChipTone,
+}
+
+export component Chip inherits Rectangle {
+    in property <ChipItem> item;
+
+    // Bien y mal van con borde y sin fondo, sobre bg1: así salen good y bad
+    // con su contraste de texto.
+    property <bool> outlined: root.item.tone == ChipTone.good || root.item.tone == ChipTone.bad;
+
+    border-radius: Metrics.radius-10;
+    background: root.item.tone == ChipTone.neutral ? Theme.active
+        : root.item.tone == ChipTone.accent ? Theme.accent-bg
+        : root.item.tone == ChipTone.warn ? Theme.warn-bg
+        : transparent;
+    border-width: root.outlined ? Metrics.hairline : 0;
+    border-color: root.item.tone == ChipTone.good ? Theme.good : Theme.bad;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.item.text;
+
+    HorizontalLayout {
+        padding-left: Metrics.space-8;
+        padding-right: Metrics.space-8;
+        padding-top: Metrics.space-2;
+        padding-bottom: Metrics.space-2;
+
+        Text {
+            text: root.item.text;
+            font-size: Metrics.font-12;
+            color: root.item.tone == ChipTone.neutral ? Theme.text2
+                : root.item.tone == ChipTone.accent ? Theme.accent-text
+                : root.item.tone == ChipTone.warn ? Theme.warn
+                : root.item.tone == ChipTone.good ? Theme.good
+                : Theme.bad;
+        }
+    }
+}

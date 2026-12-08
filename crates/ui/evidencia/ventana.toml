@@ -1,4 +1,4 @@
-# Guion de evidencia de la ventana con el tema salvia (#27, actualizado en #28).
+# Guion de evidencia de la ventana con el tema salvia (#27, actualizado en #28 y #29).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/ventana.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -25,9 +25,10 @@ capture = "02-ventana-oscuro"
 [[step]]
 dark = false
 
-# "Acerca de" con el teclado: Tab pasa por el menú, el modo y "Acerca de", y
-# Enter lo abre. Así no depende de dónde queda el botón con cada ancho de
-# ventana.
+# "Acerca de" con el teclado: Tab pasa por el menú y el modo (2), las cinco
+# pestañas con su × (10) y el + (1); el Tab 14 llega a "Acerca de" y Enter lo
+# abre (#29). Así no depende de dónde queda el botón con cada ancho de
+# ventana. La captura 03 muestra el foco antes de abrirlo.
 [[step]]
 key = "tab"
 
@@ -36,18 +37,54 @@ key = "tab"
 
 [[step]]
 key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "03-foco-acerca-de"
 
 [[step]]
 key = "enter"
 
 [[step]]
-capture = "03-acerca-de-claro"
+capture = "04-acerca-de-claro"
 
 [[step]]
 dark = true
 
 [[step]]
-capture = "04-acerca-de-oscuro"
+capture = "05-acerca-de-oscuro"
 
 [[step]]
 quit = true
