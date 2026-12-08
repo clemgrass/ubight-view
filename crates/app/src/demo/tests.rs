@@ -6,7 +6,7 @@ use domain::{
 };
 
 use super::{now, snapshot, views};
-use crate::Snapshot;
+use crate::{Capability, Reason, Snapshot, Unavailable};
 
 // --- Chequeos que usan los tests ---
 
@@ -508,4 +508,58 @@ fn missing_projects_rejects_unknown_repo_key_and_service() {
     ];
 
     assert_eq!(missing_projects(&snapshot(), &unknown).len(), unknown.len());
+}
+
+// --- Capacidad no disponible ---
+
+/// Piezas de `project` en la capacidad `capability`. Usa la misma regla que
+/// `missing_projects`: en GitHub, ids que empiezan con `repo#` o `repo/`.
+fn pieces_of(s: &Snapshot, capability: Capability, project: &ItemRef) -> usize {
+    let (issue, path) = (format!("{}#", project.id), format!("{}/", project.id));
+    let in_project = |id: &ItemRef| {
+        id.service == project.service && (id.id.starts_with(&issue) || id.id.starts_with(&path))
+    };
+    match capability {
+        Capability::Tickets => s.tickets.iter().filter(|t| in_project(&t.id)).count(),
+        Capability::PullRequests => s.pull_requests.iter().filter(|p| in_project(&p.id)).count(),
+        Capability::Groupings => s.groupings.iter().filter(|g| in_project(&g.id)).count(),
+        Capability::Checks => s.checks.iter().filter(|c| in_project(&c.id)).count(),
+        Capability::Security => s.alerts.iter().filter(|a| in_project(&a.id)).count(),
+    }
+}
+
+#[test]
+fn demo_marks_security_of_motor_without_permission() {
+    let motor = ItemRef::new(ServiceId::new("github"), "demo/motor");
+
+    assert_eq!(
+        snapshot().unavailable,
+        vec![Unavailable {
+            capability: Capability::Security,
+            project: motor,
+            reason: Reason::NoPermission,
+        }]
+    );
+}
+
+#[test]
+fn unavailable_capabilities_have_no_pieces_and_their_project_is_in_a_view() {
+    let s = snapshot();
+    let projects: Vec<ItemRef> = views().into_iter().flat_map(|v| v.projects).collect();
+
+    assert!(!s.unavailable.is_empty());
+    for u in &s.unavailable {
+        assert_eq!(pieces_of(&s, u.capability, &u.project), 0, "{u:?}");
+        assert!(projects.contains(&u.project), "{u:?}");
+    }
+}
+
+#[test]
+fn pieces_of_counts_only_the_project() {
+    let s = snapshot();
+    let bandeja = ItemRef::new(ServiceId::new("github"), "demo/bandeja");
+    let band = ItemRef::new(ServiceId::new("github"), "demo/band");
+
+    assert!(pieces_of(&s, Capability::Security, &bandeja) > 0);
+    assert_eq!(pieces_of(&s, Capability::Security, &band), 0);
 }

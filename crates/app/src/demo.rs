@@ -14,6 +14,7 @@
 //! - "Ideas sueltas" es la agrupación vacía.
 //! - `ana-demo` cae en cada regla de "Te necesita": revisión pedida, PR suyo
 //!   con CI fallido o cambios pedidos, ticket en curso y alerta nueva.
+//! - La seguridad de `demo/motor` no está disponible, sin permiso (0012).
 //!
 //! Todo vínculo apunta a algo del snapshot. El epic `epic:10001` está como
 //! agrupación y no como ticket, porque un epic va a `Grouping` (matriz §2).
@@ -25,7 +26,7 @@ use domain::{
     Timestamp, View,
 };
 
-use crate::Snapshot;
+use crate::{Capability, Reason, Snapshot, Unavailable};
 
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,7 @@ pub fn snapshot() -> Snapshot {
         pull_requests: pull_requests(),
         checks: checks(),
         alerts: alerts(),
+        unavailable: unavailable(),
     }
 }
 
@@ -523,6 +525,9 @@ fn checks() -> Vec<Check> {
 
 // --- Alertas ---
 
+// Todas son de `demo/bandeja`: la seguridad de `demo/motor` no está
+// disponible (ver `unavailable`).
+
 fn alert(repo: &str, path: &str, kind: AlertKind, title: &str) -> SecurityAlert {
     SecurityAlert {
         id: github(&format!("{repo}/{path}")),
@@ -541,7 +546,7 @@ fn alerts() -> Vec<SecurityAlert> {
         SecurityAlert {
             severity: Some(Severity::High),
             ..alert(
-                MOTOR,
+                BANDEJA,
                 "dependabot/1",
                 AlertKind::Dependency,
                 "parser-demo · GHSA-d3m0-0001-0001",
@@ -552,7 +557,7 @@ fn alerts() -> Vec<SecurityAlert> {
             severity: Some(Severity::Medium),
             created_at: at(-15 * DAY),
             ..alert(
-                MOTOR,
+                BANDEJA,
                 "dependabot/2",
                 AlertKind::Dependency,
                 "yaml-demo · GHSA-d3m0-0002-0002",
@@ -589,11 +594,23 @@ fn alerts() -> Vec<SecurityAlert> {
             state: AlertState::new(AlertStatus::Closed, "resolved"),
             created_at: at(-40 * DAY),
             ..alert(
-                MOTOR,
-                "secret-scanning/1",
+                BANDEJA,
+                "secret-scanning/2",
                 secret(SecretValidity::Inactive),
                 "Clave de API de demo",
             )
         },
     ]
+}
+
+// --- Capacidades no disponibles ---
+
+/// La seguridad de demo/motor no está disponible por falta de permiso. Así la
+/// pestaña muestra su aviso (0012). Por eso demo/motor no tiene alertas.
+fn unavailable() -> Vec<Unavailable> {
+    vec![Unavailable {
+        capability: Capability::Security,
+        project: github(MOTOR),
+        reason: Reason::NoPermission,
+    }]
 }
