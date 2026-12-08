@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# no-token-env.sh, ram.sh y contraste.sh. Al final corre los de scripts/sondas/ (test-sondas.sh) y los
-# del hook de Claude Code (test-guard-bash.sh).
+# no-token-env.sh, ram.sh, contraste.sh, check-release-tag.sh y cliff.toml. Al
+# final corre los de scripts/sondas/ (test-sondas.sh) y los del hook de Claude
+# Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -338,6 +339,76 @@ check contraste_falta_light 2 "falta [light]" -- contraste "$work/tema-sin-light
 # El tema de la app cumple el contraste (#5, 0017).
 check tema_salvia_cumple_contraste 0 "" -- \
   contraste "$root/crates/ui/themes/salvia.toml" "$root/crates/ui/themes/pares.txt"
+
+# check-release-tag.sh (0018). cargo pkgid escribe `…/ui#VERSION` si la carpeta
+# se llama como el crate, y `…#ui@VERSION` si no: las dos formas valen.
+pkgid_ruta="$(fake_bin cargo-pkgid 'path+file:///x/crates/ui#0.1.0-prueba.1')"
+pkgid_nombre="$(fake_bin cargo-pkgid-nombre 'path+file:///x/otra#ui@0.1.0-prueba.1')"
+printf '#!/usr/bin/env bash\nexit 101\n' >"$work/cargo-roto"
+chmod +x "$work/cargo-roto"
+release_tag() { CARGO="$1" "$root/scripts/check-release-tag.sh" "$2"; }
+
+check release_tag_acepta_version_exacta 0 "" -- release_tag "$pkgid_ruta" v0.1.0-prueba.1
+check release_tag_lee_pkgid_con_nombre 0 "" -- release_tag "$pkgid_nombre" v0.1.0-prueba.1
+check release_tag_rechaza_prefijo 1 "no calza con la versión 0.1.0-prueba.1" -- \
+  release_tag "$pkgid_ruta" v0.1.0
+check release_tag_rechaza_sin_v 1 "debe empezar con v" -- release_tag "$pkgid_ruta" 0.1.0-prueba.1
+check release_tag_cargo_falla 1 "no se pudo leer la versión" -- \
+  release_tag "$work/cargo-roto" v0.1.0-prueba.1
+check release_tag_sin_argumento 1 "Uso: check-release-tag.sh TAG" -- "$root/scripts/check-release-tag.sh"
+
+# cliff.toml (0018): grupos en español, Dependabot aparte y sin el commit de
+# release. Repo de prueba con commits vacíos. Dependabot titula `chore: bump …`
+# con la configuración de hoy, y `chore(deps): bump …` si algún día se le suma
+# `include: scope`: las dos formas van en Dependencias.
+cliff_repo="$work/cliff"
+# Sin firma, hooks ni plantilla de quien corre los tests: el resultado no depende
+# de su configuración de git.
+cliff_git() {
+  git -c init.templateDir= -c commit.gpgsign=false -c tag.gpgsign=false -c core.hooksPath=/dev/null \
+    -c user.name=prueba -c user.email=prueba@example.invalid "$@"
+}
+cliff_git init -q "$cliff_repo"
+for msg in "feat: agregar barra (#1)" "fix: arreglar orden (#2)" "chore: bump serde from 1.0.1 to 1.0.2" \
+  "ci: bump the actions group with 2 updates" "chore(deps-dev): bump insta from 1.0.0 to 1.1.0" \
+  "chore(deps): bump ureq from 3.0.0 to 3.1.0" "docs: explicar release (#3)" "chore: ordenar scripts (#4)" \
+  "perf: medir menos (#5)" "commit sin tipo" "chore(release): v0.0.1"; do
+  cliff_git -C "$cliff_repo" commit -q --allow-empty -m "$msg"
+done
+cliff() {
+  git-cliff --config "$root/cliff.toml" --repository "$cliff_repo" --unreleased --tag v0.0.1 --strip all
+}
+check_out cliff_titulo_de_version 0 "## [0.0.1] - " -- cliff
+cliff_out="$(cliff 2>&1 || true)"
+cliff_fail=""
+for want in "### Nuevo" "- agregar barra (#1)" "### Arreglos" "- arreglar orden (#2)" \
+  "### Rendimiento" "### Documentación" "### Dependencias" "- bump serde from 1.0.1 to 1.0.2" \
+  "- bump the actions group with 2 updates" "- bump insta from 1.0.0 to 1.1.0" "- bump ureq from 3.0.0 to 3.1.0" \
+  "### Mantenimiento" "- ordenar scripts (#4)"; do
+  grep -qF -- "$want" <<<"$cliff_out" || cliff_fail+=" falta '$want';"
+done
+for unwanted in "chore(release)" "- v0.0.1" "commit sin tipo"; do
+  if grep -qF -- "$unwanted" <<<"$cliff_out"; then cliff_fail+=" sobra '$unwanted';"; fi
+done
+# Dependabot va en Dependencias, no en Mantenimiento.
+if awk '/^### Mantenimiento/ { m = 1; next } /^### / { m = 0 } m && /bump/ { f = 1 } END { exit !f }' \
+  <<<"$cliff_out"; then
+  cliff_fail+=" Dependabot en Mantenimiento;"
+fi
+if [[ -n "$cliff_fail" ]]; then
+  echo "FALLA - cliff_agrupa_en_espanol:$cliff_fail"
+  failures=$((failures + 1))
+else
+  echo "ok - cliff_agrupa_en_espanol"
+fi
+# El workflow genera las notas con --current sobre el commit del tag (tag
+# liviano, como el que empuja el dueño).
+cliff_git -C "$cliff_repo" tag v0.0.1
+cliff_current() {
+  git-cliff --config "$root/cliff.toml" --repository "$cliff_repo" --current --strip all
+}
+check_out cliff_current_titulo 0 "## [0.0.1] - " -- cliff_current
+check_out cliff_current_lista_cambios 0 "- agregar barra (#1)" -- cliff_current
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
