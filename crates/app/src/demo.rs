@@ -22,7 +22,7 @@ use domain::{
     AlertKind, AlertState, AlertStatus, Author, Check, CheckStatus, Grouping, GroupingKind,
     GroupingStatus, ItemRef, Mergeable, Person, PullRequest, PullRequestState, ReviewDecision,
     SecretValidity, SecurityAlert, ServiceId, Severity, Ticket, TicketState, TicketStatus,
-    Timestamp,
+    Timestamp, View,
 };
 
 use crate::Snapshot;
@@ -35,6 +35,8 @@ const DAY: i64 = 24 * HOUR;
 
 const BANDEJA: &str = "demo/bandeja";
 const MOTOR: &str = "demo/motor";
+/// La clave del proyecto de Jira.
+const JIRA_PROJECT: &str = "DEMO";
 
 /// El instante al que están anclados los datos: 2026-12-08 12:00 UTC.
 ///
@@ -52,6 +54,22 @@ pub fn snapshot() -> Snapshot {
         checks: checks(),
         alerts: alerts(),
     }
+}
+
+/// Las vistas demo del panel izquierdo. Las reales vienen de la config (#34).
+///
+/// Cada proyecto existe en `snapshot()`. "Producto" mezcla GitHub y Jira,
+/// `demo/bandeja` está en dos vistas e "Ideas" no tiene proyectos.
+pub fn views() -> Vec<View> {
+    let view = |name: &str, projects: Vec<ItemRef>| View {
+        name: name.to_owned(),
+        projects,
+    };
+    vec![
+        view("Producto", vec![github(BANDEJA), jira(JIRA_PROJECT)]),
+        view("Motor", vec![github(MOTOR), github(BANDEJA)]),
+        view("Ideas", Vec::new()),
+    ]
 }
 
 // --- Piezas comunes ---
@@ -189,9 +207,9 @@ fn closed_issue(repo: &str, number: u32, title: &str, closed_at: Timestamp) -> T
 fn jira_ticket(number: u32, title: &str, updated_at: Timestamp) -> Ticket {
     Ticket {
         id: jira(&format!("{}", 10_000 + number)),
-        key: format!("DEMO-{number}"),
+        key: format!("{JIRA_PROJECT}-{number}"),
         title: title.to_owned(),
-        url: format!("https://jira.example/browse/DEMO-{number}"),
+        url: format!("https://jira.example/browse/{JIRA_PROJECT}-{number}"),
         state: TicketState::new(TicketStatus::Pending, "Por hacer"),
         assignees: Vec::new(),
         labels: Vec::new(),
