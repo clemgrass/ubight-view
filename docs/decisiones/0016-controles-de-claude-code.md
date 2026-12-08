@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-07
 decision-makers: dueño del repo
 ---
@@ -113,8 +113,9 @@ Hechos verificados el 2026-12-07 en la documentación de Claude Code:
   - `cargo build`, `git push -f` y `git commit --no-verify` quedan bloqueados;
   - `mise run check` pasa;
   - en auto mode, editar `mise.toml` (con la herramienta o con `sed -i`) y `cargo add` preguntan;
-  - `/permissions` muestra las reglas;
-  - se anota si un `!` del dueño pasa por el hook.
+  - `/permissions` muestra las reglas (no verificado);
+  - se anota si un `!` del dueño pasa por el hook (no verificado).
+- El dueño la aceptó el 2026-12-07 sin esas dos pruebas en vivo.
 - `.claude/settings.json` y el hook se revisan en cada PR que los toque.
 
 ## Pros y contras de las opciones

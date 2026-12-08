@@ -62,7 +62,7 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 - Cargo exige 7 días desde la publicación de una versión (`.cargo/config.toml`). Un crate directo nuevo lo apruebo yo: el PR dice qué hace, alternativas, licencia, última release y si trae `build.rs` o proc-macros.
 
 ## Arquitectura
-- Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `transport` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con el framework de GUI). Ver 0012.
+- Workspace en `crates/`: `domain` (modelo neutral y traits por capacidad, sin IO), `transport` (único con ureq), `auth`, un crate por servicio (`github`, `jira`), `store`, `app` (estado, refresco y mods, sin GUI) y `ui` (binario, el único con Slint, que dibuja por software: 0001). Ver 0012.
 - Dependencias: `ui → app → {github, jira, store} → domain`, `{github, jira} → {auth, transport}`, `auth → transport`, `app → auth` y `app → transport`. `deny.toml` (`wrappers`) limita quién usa ureq, keyring, `transport` y el framework de GUI.
 - HTTP con ureq en un hilo de trabajo y canales hacia la UI, sin async. GraphQL de GitHub escrito a mano en `.graphql` + structs serde con solo los campos usados. REST para Actions, seguridad, instalaciones de la GitHub App y Jira.
 - Todo desacoplado: cada capacidad de cada servicio es un mod, y ninguna depende de otra. Los vínculos entre piezas son opcionales.
@@ -86,7 +86,4 @@ Bandeja de escritorio en Linux para el trabajo de un proyecto de software: ticke
 ## Evidencia
 - Si el cambio tiene interfaz, recorre la app de verdad y muéstrame en la sesión (no en el PR) el estado inicial, la interacción y el resultado.
 - Siempre en modo `--demo`: las capturas salen de la máquina hacia el proveedor del modelo. Guion con la feature `evidence` (`--script`); capturas en `.tmp/evidencia/`.
-- Mide con `mise run ram` si el PR toca la UI, agrega una dependencia o sube egui o Slint.
-
-## Abierto
-- egui o Slint: se decide con la prueba de RAM (decisión 0001, propuesta).
+- Mide con `mise run ram` si el PR toca la UI, agrega una dependencia o sube Slint. Compara con la medición anterior: si salta mucho, analiza por qué. No hay presupuesto fijo (0001).

@@ -1,0 +1,15 @@
+[package]
+name = "bandeja-egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Un renderer por build: se compila con --features glow o --features wgpu.
+[features]
+glow = ["eframe/glow"]
+wgpu = ["eframe/wgpu"]
+
+[dependencies]
+# Solo Wayland; accesskit queda porque la UI real lo usa para probarse.
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "wayland"] }
