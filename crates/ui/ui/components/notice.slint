@@ -1,0 +1,31 @@
+// Un aviso de la lista, como una capacidad no disponible en un proyecto
+// (0012). No es un error: va en una caja tranquila, sin color de alerta. Sin
+// lógica: dibuja el texto de app::list.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+
+export component Notice inherits Rectangle {
+    in property <string> text;
+
+    background: Theme.bg2;
+    border-radius: Metrics.radius-8;
+    border-width: Metrics.hairline;
+    border-color: Theme.line;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        padding-top: Metrics.space-8;
+        padding-bottom: Metrics.space-8;
+        padding-left: Metrics.space-10;
+        padding-right: Metrics.space-10;
+
+        Text {
+            text: root.text;
+            color: Theme.text2;
+            font-size: Metrics.font-12;
+            wrap: word-wrap;
+        }
+    }
+}

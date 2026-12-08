@@ -79,7 +79,11 @@ Sin `--demo`, el `Snapshot` está vacío. El centro muestra el aviso de siempre 
 
 ### Contraste
 
-Pares nuevos en `pares.txt`: `text2 hover 4.5` (pestaña bajo el puntero), `faint hover 3` (su `×`) y `accent active 3` (anillo del foco en la `×` de la pestaña elegida). Los demás ya estaban.
+Pares nuevos en `pares.txt`: `text2 hover 4.5` (pestaña bajo el puntero), `faint hover 3` (su `×`), `accent active 3` (anillo del foco en la pestaña elegida y su `×`) y `text2 sel 3` (el `+` con la franja abierta). Los demás ya estaban. `scripts/contraste.sh`: 98 pares, 0 fallan.
+
+### Foco del teclado
+
+La pestaña y su `×` toman el foco con Tab; Enter o Espacio la elige. La primera corrida del guion mostró que, al elegir con Enter, la pestaña perdía el foco: `render` reemplazaba el modelo y Slint recreaba los elementos. Ahora `tray.rs` cambia solo las filas distintas cuando el largo no cambia (decisión de la IA). Quitar una pestaña sí la recrea: su `×` desaparece igual.
 
 ### Guion
 

@@ -1,0 +1,212 @@
+// Las pestañas del centro, con su número, la × para quitarlas y el + con la
+// franja de las quitadas. Sin lógica: dibuja lo que llega de app::tabs y
+// avisa con índices. Si el centro es angosto, las pestañas siguen en la
+// línea de abajo.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Icons } from "icon.slint";
+import { IconButton } from "icon-button.slint";
+
+// Lo mismo que app::tabs::TabItem.
+export struct TabItem {
+    label: string,
+    count: int,
+    active: bool,
+    closable: bool,
+}
+
+// Una pestaña: el nombre y el número se eligen con clic, Enter o Espacio; la
+// × es un botón aparte.
+component Tab {
+    in property <TabItem> item;
+    callback clicked();
+    callback close-clicked();
+
+    min-height: Metrics.tab-min-height;
+    accessible-role: tab;
+    accessible-label: root.item.label;
+    accessible-item-selected: root.item.active;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Metrics.radius-6;
+        background: root.item.active ? Theme.active : touch.has-hover ? Theme.hover : transparent;
+    }
+
+    HorizontalLayout {
+        padding-right: root.item.closable ? Metrics.space-2 : Metrics.space-10;
+
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == Key.Space) {
+                    root.clicked();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                border-radius: Metrics.radius-6;
+                border-width: Metrics.focus-ring;
+                border-color: focus.has-focus ? Theme.accent : transparent;
+            }
+
+            HorizontalLayout {
+                padding-left: Metrics.space-10;
+                padding-right: Metrics.space-4;
+                spacing: Metrics.space-4;
+
+                Text {
+                    text: root.item.label;
+                    color: root.item.active ? Theme.strong : Theme.text2;
+                    font-size: Metrics.font-14;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.item.count;
+                    color: Theme.muted;
+                    font-size: Metrics.font-12;
+                    vertical-alignment: center;
+                }
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+
+        if root.item.closable: VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: Metrics.tab-close-size;
+                height: Metrics.tab-close-size;
+                icon: Icons.close;
+                icon-size: Metrics.icon-12;
+                color: Theme.faint;
+                label: "Quitar la pestaña " + root.item.label;
+                clicked => { root.close-clicked(); }
+            }
+        }
+    }
+}
+
+// Una pestaña quitada, en la franja del +: un botón con borde.
+component AddChoice {
+    in property <string> label;
+    callback clicked();
+
+    min-height: Metrics.tab-min-height;
+    accessible-role: button;
+    accessible-label: "Agregar la pestaña " + root.label;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            border-radius: Metrics.radius-10;
+            background: touch.has-hover ? Theme.hover : transparent;
+            border-width: focus.has-focus ? Metrics.focus-ring : Metrics.hairline;
+            border-color: focus.has-focus ? Theme.accent : Theme.line;
+        }
+
+        HorizontalLayout {
+            padding-left: Metrics.space-10;
+            padding-right: Metrics.space-10;
+            spacing: Metrics.space-4;
+
+            Text {
+                text: "+";
+                color: Theme.text2;
+                font-size: Metrics.font-14;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.label;
+                color: Theme.text2;
+                font-size: Metrics.font-14;
+                vertical-alignment: center;
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component TabStrip {
+    in property <[TabItem]> tabs;
+    // Si la franja del + está abierta, y las pestañas quitadas que muestra.
+    in property <bool> adding;
+    in property <[string]> addable;
+    callback tab-clicked(index: int);
+    callback tab-closed(index: int);
+    callback add-clicked();
+    callback add-chosen(index: int);
+
+    accessible-role: tab-list;
+
+    VerticalLayout {
+        spacing: Metrics.space-6;
+
+        Rectangle {
+            background: Theme.bg2;
+            border-radius: Metrics.radius-8;
+
+            FlexboxLayout {
+                padding: Metrics.space-2;
+                spacing: Metrics.space-2;
+
+                for item[index] in root.tabs: Tab {
+                    item: item;
+                    clicked => { root.tab-clicked(index); }
+                    close-clicked => { root.tab-closed(index); }
+                }
+
+                Rectangle {
+                    width: Metrics.add-tab-size;
+                    height: Metrics.add-tab-size;
+                    border-radius: Metrics.radius-8;
+                    border-width: Metrics.hairline;
+                    border-color: Theme.line;
+
+                    IconButton {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: Icons.plus;
+                        selected: root.adding;
+                        label: root.adding ? "Cerrar las pestañas para agregar" : "Agregar una pestaña";
+                        clicked => { root.add-clicked(); }
+                    }
+                }
+            }
+        }
+
+        if root.adding: FlexboxLayout {
+            spacing: Metrics.space-4;
+
+            if root.addable.length == 0: Text {
+                text: "Están todas las pestañas.";
+                color: Theme.muted;
+                font-size: Metrics.font-12;
+                vertical-alignment: center;
+            }
+            for label[index] in root.addable: AddChoice {
+                label: label;
+                clicked => { root.add-chosen(index); }
+            }
+        }
+    }
+}

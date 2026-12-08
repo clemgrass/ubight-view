@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 app = { path = "../app" }
+domain = { path = "../domain" }
 anyhow = "1"
 # Features medidos en 0001: solo Wayland, accesibilidad y renderer por software.
 # Sin los de por defecto, así no entra ningún renderer con GPU (femtovg, skia).

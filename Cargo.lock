@@ -4410,6 +4410,7 @@ version = "0.1.0-prueba.1"
 dependencies = [
  "anyhow",
  "app",
+ "domain",
  "png",
  "slint",
  "slint-build",

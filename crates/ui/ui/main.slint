@@ -1,21 +1,25 @@
-// Ventana de ubight-view: los tres paneles de la bandeja (#28). El centro y el
-// derecho son provisorios: las pestañas llegan en #29 y el detalle en #30.
-// Sin lógica (0017): los anchos, las filas y el modo los decide app y los
-// llena Rust; la ventana avisa con callbacks.
+// Ventana de ubight-view: los tres paneles de la bandeja (#28) y las pestañas
+// del centro (#29). El derecho es provisorio: el detalle llega en #30.
+// Sin lógica (0017): los anchos, las filas, las pestañas y el modo los decide
+// app y los llena Rust; la ventana avisa con callbacks.
 
-import { AboutSlint, Palette } from "std-widgets.slint";
+import { AboutSlint, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
 import { Metrics } from "tokens/metrics.slint";
 import { Button } from "components/button.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { RowKind, SidebarItem } from "components/sidebar-row.slint";
 import { Splitter } from "components/splitter.slint";
+import { TabItem, TabStrip } from "components/tab-strip.slint";
+import { BlockKind, ChipItem, ChipTone, ListRow, ListRowView } from "components/list-row.slint";
+import { Notice } from "components/notice.slint";
 
-export { Theme, RowKind, SidebarItem }
+export { Theme, RowKind, SidebarItem, TabItem, ListRow, ChipItem, ChipTone, BlockKind }
 
 export component MainWindow inherits Window {
-    // El resumen de la fuente de datos, o el aviso de que no hay fuente.
+    // El aviso de que no hay fuente de datos. Con --demo no sale.
     in property <string> summary;
+    in property <bool> has-summary;
     // El alcance elegido en el panel izquierdo, para el encabezado del centro.
     in property <string> scope;
     // Modo oscuro. Rust llena Theme con el modo; esto elige el ícono del botón.
@@ -28,6 +32,14 @@ export component MainWindow inherits Window {
     in property <length> center-width;
     in property <length> right-width;
     in property <length> border-width;
+    // Pestañas del centro (app::tabs) y la lista de la elegida (app::list).
+    in property <[TabItem]> tabs;
+    in property <bool> adding;
+    in property <[string]> addable;
+    in property <[ListRow]> list-rows;
+    in property <[string]> notices;
+    in property <string> empty-text;
+    in property <bool> has-empty;
 
     // Lo que dice el sistema. Slint lo lee del portal XDG y lo deja en
     // Palette.color-scheme mientras nadie lo escriba; desconocido cuenta como
@@ -47,6 +59,10 @@ export component MainWindow inherits Window {
     callback row-selected(index: int);
     callback left-border-dragged(delta: length);
     callback center-border-dragged(delta: length);
+    callback tab-clicked(index: int);
+    callback tab-closed(index: int);
+    callback add-clicked();
+    callback add-chosen(index: int);
 
     // Cuando la persona elige un modo, alinea los widgets de Slint
     // (AboutSlint) con él. Escribir Palette.color-scheme corta el enlace con
@@ -84,7 +100,7 @@ export component MainWindow inherits Window {
             dragged(delta) => { root.left-border-dragged(delta); }
         }
 
-        // Centro, provisorio hasta las pestañas (#29).
+        // Centro: alcance, pestañas y la lista de la elegida (#29).
         Rectangle {
             x: root.left-width + root.border-width;
             width: root.center-width;
@@ -93,24 +109,63 @@ export component MainWindow inherits Window {
             clip: true;
 
             VerticalLayout {
-                padding-top: Metrics.space-10;
-                padding-bottom: Metrics.space-10;
-                padding-left: Metrics.space-14;
-                padding-right: Metrics.space-14;
-                spacing: Metrics.space-10;
-                alignment: start;
+                VerticalLayout {
+                    padding-top: Metrics.space-10;
+                    padding-bottom: Metrics.space-10;
+                    padding-left: Metrics.space-14;
+                    padding-right: Metrics.space-14;
+                    spacing: Metrics.space-10;
 
-                Text {
-                    text: root.scope;
-                    color: Theme.muted;
-                    font-size: Metrics.font-12;
-                    overflow: elide;
+                    Text {
+                        text: root.scope;
+                        color: Theme.muted;
+                        font-size: Metrics.font-12;
+                        overflow: elide;
+                    }
+                    if root.has-summary: Text {
+                        text: root.summary;
+                        color: Theme.text;
+                        font-size: Metrics.font-14;
+                        wrap: word-wrap;
+                    }
+                    TabStrip {
+                        tabs: root.tabs;
+                        adding: root.adding;
+                        addable: root.addable;
+                        tab-clicked(index) => { root.tab-clicked(index); }
+                        tab-closed(index) => { root.tab-closed(index); }
+                        add-clicked => { root.add-clicked(); }
+                        add-chosen(index) => { root.add-chosen(index); }
+                    }
                 }
-                Text {
-                    text: root.summary;
-                    color: Theme.text;
-                    font-size: Metrics.font-14;
-                    wrap: word-wrap;
+
+                Rectangle {
+                    height: Metrics.hairline;
+                    background: Theme.line;
+                }
+
+                if root.notices.length > 0 || root.has-empty: VerticalLayout {
+                    padding-top: Metrics.space-10;
+                    padding-left: Metrics.space-14;
+                    padding-right: Metrics.space-14;
+                    spacing: Metrics.space-6;
+
+                    for notice in root.notices: Notice {
+                        text: notice;
+                    }
+                    if root.has-empty: Text {
+                        text: root.empty-text;
+                        color: Theme.muted;
+                        font-size: Metrics.font-14;
+                        wrap: word-wrap;
+                    }
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+                    for row in root.list-rows: ListRowView {
+                        item: row;
+                    }
                 }
             }
         }

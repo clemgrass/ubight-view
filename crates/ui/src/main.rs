@@ -10,6 +10,7 @@ mod tray;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use app::Snapshot;
 use app::sidebar::Sidebar;
 use slint::{Color, ComponentHandle};
 
@@ -50,15 +51,18 @@ fn run() -> Result<()> {
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;
-    let (summary, views) = if args.demo {
-        (summary::demo(&app::demo::snapshot()), app::demo::views())
+    let (snapshot, views, now) = if args.demo {
+        (app::demo::snapshot(), app::demo::views(), app::demo::now())
     } else {
-        (summary::NO_SOURCE.to_owned(), Vec::new())
+        window.set_summary(summary::NO_SOURCE.into());
+        window.set_has_summary(true);
+        (Snapshot::default(), Vec::new(), summary::system_now())
     };
-    window.set_summary(summary.into());
     // El sistema se lee de nuevo cuando responde el portal: system-dark-changed.
     let tray = tray::Tray::new(
         Sidebar::new(views),
+        snapshot,
+        now,
         palette,
         args.dark,
         window.get_system_dark(),

@@ -26,6 +26,8 @@ muted hover 4.5
 muted sel 4.5
 # Número de la pestaña activa.
 muted active 4.5
+# Pestaña y pestaña quitada bajo el puntero (#29).
+text2 hover 4.5
 accent_text bg1 4.5
 accent_text bg2 4.5
 accent_text sel 4.5
@@ -60,5 +62,11 @@ faint bg0 3
 faint bg1 3
 faint bg2 3
 faint active 3
+# La × de una pestaña bajo el puntero (#29).
+faint hover 3
 # Anillo del bloque destacado en el detalle.
 warn bg2 3
+# Anillo del foco en la pestaña elegida y en su × (#29).
+accent active 3
+# El + con la franja abierta (#29).
+text2 sel 3
