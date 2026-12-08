@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
-# no-token-env.sh, ram.sh y contraste.sh. Al final corre los de scripts/sondas/ (test-sondas.sh) y los
-# del hook de Claude Code (test-guard-bash.sh).
+# no-token-env.sh, ram.sh, contraste.sh, check-release-tag.sh y cliff.toml. Al
+# final corre los de scripts/sondas/ (test-sondas.sh) y los del hook de Claude
+# Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
 
@@ -338,6 +339,23 @@ check contraste_falta_light 2 "falta [light]" -- contraste "$work/tema-sin-light
 # El tema de la app cumple el contraste (#5, 0017).
 check tema_salvia_cumple_contraste 0 "" -- \
   contraste "$root/crates/ui/themes/salvia.toml" "$root/crates/ui/themes/pares.txt"
+
+# check-release-tag.sh (0018). cargo pkgid escribe `…/ui#VERSION` si la carpeta
+# se llama como el crate, y `…#ui@VERSION` si no: las dos formas valen.
+pkgid_ruta="$(fake_bin cargo-pkgid 'path+file:///x/crates/ui#0.1.0-prueba.1')"
+pkgid_nombre="$(fake_bin cargo-pkgid-nombre 'path+file:///x/otra#ui@0.1.0-prueba.1')"
+printf '#!/usr/bin/env bash\nexit 101\n' >"$work/cargo-roto"
+chmod +x "$work/cargo-roto"
+release_tag() { CARGO="$1" "$root/scripts/check-release-tag.sh" "$2"; }
+
+check release_tag_acepta_version_exacta 0 "" -- release_tag "$pkgid_ruta" v0.1.0-prueba.1
+check release_tag_lee_pkgid_con_nombre 0 "" -- release_tag "$pkgid_nombre" v0.1.0-prueba.1
+check release_tag_rechaza_prefijo 1 "no calza con la versión 0.1.0-prueba.1" -- \
+  release_tag "$pkgid_ruta" v0.1.0
+check release_tag_rechaza_sin_v 1 "debe empezar con v" -- release_tag "$pkgid_ruta" 0.1.0-prueba.1
+check release_tag_cargo_falla 1 "no se pudo leer la versión" -- \
+  release_tag "$work/cargo-roto" v0.1.0-prueba.1
+check release_tag_sin_argumento 1 "Uso: check-release-tag.sh TAG" -- "$root/scripts/check-release-tag.sh"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
