@@ -89,7 +89,7 @@ Valores que usa el prototipo, en px:
 - **Botones:** de 24 a 40 de lado; filas de al menos 36 y pestañas de al menos 34.
 - **Íconos:** 12, 15, 17 y 18.
 
-Escalas propuestas para el `global` de medidas (0017). Se fijan en el PR que agregue Slint:
+Escalas del `global` de medidas (0017). Desde el #26 viven en `crates/ui/ui/tokens/metrics.slint`:
 
 - **Espacio:** 2, 4, 6, 8, 10, 14, 20, 26. Los 1, 3, 7, 9, 11, 12, 16 y 24 se acercan al más cercano.
 - **Radio:** 2, 6, 8, 10. El 3 pasa a 2.
