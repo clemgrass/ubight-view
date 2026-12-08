@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Falla si un binario trae el guion de evidencia (0008). La feature evidence
 # queda fuera del release: este chequeo corre sobre el binario de release.
-# La marca es la frase que imprime el guion al terminar, en
-# crates/ui/src/evidence/mod.rs. Si cambia allá, cambia aquí.
+# La marca es la constante MARKER de crates/ui/src/evidence/mod.rs, que el
+# guion imprime al terminar. Un test de esa feature exige que sean iguales.
 set -euo pipefail
 
 marker="guion de evidencia"

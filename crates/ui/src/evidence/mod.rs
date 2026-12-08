@@ -24,6 +24,11 @@ use crate::theme;
 /// redibuja.
 const TICK: Duration = Duration::from_millis(50);
 
+/// Abre la frase que imprime el guion al terminar. `scripts/no-evidence.sh`
+/// la busca en el binario de release: si está, el release trae la evidencia.
+/// Un test ata las dos.
+const MARKER: &str = "guion de evidencia";
+
 /// La ventana real detrás de `Stage`.
 struct WindowStage {
     window: slint::Weak<MainWindow>,
@@ -113,13 +118,27 @@ pub fn run(window: &MainWindow, palette: theme::Theme, script: &Script) -> Resul
 
     match outcome.take() {
         Some(Ok(captures)) => {
-            println!(
-                "guion de evidencia: {captures} capturas en {}",
-                capture::DIR
-            );
+            println!("{MARKER}: {captures} capturas en {}", capture::DIR);
             Ok(())
         }
         Some(Err(error)) => Err(error),
         None => bail!("la ventana se cerró antes de terminar el guion"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El chequeo del release busca la misma marca que imprime el guion. Si
+    /// una cambia y la otra no, la guardia queda vacía sin avisar.
+    #[test]
+    fn release_check_looks_for_the_same_marker() {
+        let script = include_str!("../../../../scripts/no-evidence.sh");
+        let line = format!("\nmarker=\"{MARKER}\"\n");
+        assert!(
+            script.contains(&line),
+            "scripts/no-evidence.sh no busca la marca {MARKER:?}"
+        );
     }
 }
