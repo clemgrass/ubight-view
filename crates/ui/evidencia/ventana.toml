@@ -1,0 +1,42 @@
+# Guion de evidencia de la ventana con el tema salvia (#27).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/ventana.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md
+
+# La ventana recién abierta, en claro.
+[[step]]
+wait = "drawn"
+
+[[step]]
+capture = "01-ventana-claro"
+
+# Modo oscuro: hoy es interno, como --dark. Con el botón de modo (#28) pasa a
+# un clic.
+[[step]]
+dark = true
+
+[[step]]
+capture = "02-ventana-oscuro"
+
+[[step]]
+dark = false
+
+# Clic en "Acerca de", en píxeles lógicos. El botón está arriba a la
+# izquierda, así que no se mueve con el tamaño de la ventana. Si cambia el
+# layout, la captura 01 muestra dónde quedó; un clic que no cae en nada
+# detiene el guion.
+[[step]]
+click = { x = 70, y = 146 }
+
+[[step]]
+capture = "03-acerca-de-claro"
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "04-acerca-de-oscuro"
+
+[[step]]
+quit = true

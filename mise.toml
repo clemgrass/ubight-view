@@ -31,7 +31,9 @@ run = [
   "scripts/no-magic-numbers.sh crates/ui/ui",
   "cargo fmt --all --check",
   "cargo clippy --locked --workspace --all-targets -- -D warnings",
+  "cargo clippy --locked -p ui --all-targets --features evidence -- -D warnings",
   "cargo test --locked --workspace",
+  "cargo test --locked -p ui --features evidence",
 ]
 
 [tasks.ci]
@@ -41,6 +43,7 @@ run = [
   "scripts/check-wrappers.sh",
   "cargo deny --locked check",
   "cargo build --locked --release --workspace",
+  "scripts/no-evidence.sh target/release/ubight-view",
   "scripts/no-mutation.sh .",
   "scripts/lint-workflows.sh .",
 ]

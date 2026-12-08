@@ -1,6 +1,8 @@
 //! Binario de ubight-view: el único crate con el framework de GUI.
 
 mod args;
+#[cfg(feature = "evidence")]
+mod evidence;
 mod summary;
 mod theme;
 
@@ -36,6 +38,13 @@ fn main() -> ExitCode {
 
 fn run() -> Result<()> {
     let args = Args::parse(std::env::args_os().skip(1))?;
+    // El guion se valida antes de abrir la ventana: un error sale al tiro.
+    #[cfg(feature = "evidence")]
+    let script = args
+        .script
+        .as_deref()
+        .map(evidence::script::Script::load)
+        .transpose()?;
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;
@@ -47,6 +56,10 @@ fn run() -> Result<()> {
         summary::NO_SOURCE.to_owned()
     };
     window.set_summary(summary.into());
+    #[cfg(feature = "evidence")]
+    if let Some(script) = script {
+        return evidence::run(&window, palette, &script);
+    }
     window.run().context("la ventana se cerró con un error")?;
     Ok(())
 }

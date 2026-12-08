@@ -1,0 +1,144 @@
+//! Guion de evidencia (0008): con `--demo --script GUION.toml`, la app se
+//! recorre sola y guarda una captura PNG por paso `capture`. Solo existe con
+//! la feature `evidence`, que el release no lleva.
+
+pub mod capture;
+pub mod runner;
+pub mod script;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use slint::platform::{PointerEventButton, WindowEvent, WindowEventDispatchResult};
+use slint::{ComponentHandle, LogicalPosition, Timer, TimerMode};
+
+use self::capture::DirSink;
+use self::runner::{Image, Progress, Runner, Stage};
+use self::script::Script;
+use crate::generated::{MainWindow, Theme};
+use crate::theme;
+
+/// Cada cuánto corre un paso. Entre uno y otro, Slint procesa eventos y
+/// redibuja.
+const TICK: Duration = Duration::from_millis(50);
+
+/// Abre la frase que imprime el guion al terminar. `scripts/no-evidence.sh`
+/// la busca en el binario de release: si está, el release trae la evidencia.
+/// Un test ata las dos.
+const MARKER: &str = "guion de evidencia";
+
+/// La ventana real detrás de `Stage`.
+struct WindowStage {
+    window: slint::Weak<MainWindow>,
+    palette: theme::Theme,
+}
+
+impl WindowStage {
+    fn window(&self) -> Result<MainWindow> {
+        self.window
+            .upgrade()
+            .ok_or_else(|| anyhow!("la ventana ya se cerró"))
+    }
+}
+
+impl Stage for WindowStage {
+    fn size(&self) -> Option<(u32, u32)> {
+        let window = self.window.upgrade()?;
+        let window = window.window();
+        let size = window.size();
+        (window.is_visible() && size.width > 0 && size.height > 0)
+            .then_some((size.width, size.height))
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> Result<bool> {
+        let window = self.window()?;
+        let window = window.window();
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        // El mismo orden que un mouse: llegar, apretar y soltar.
+        window.dispatch_event_with_result(WindowEvent::PointerMoved { position })?;
+        let pressed =
+            window.dispatch_event_with_result(WindowEvent::PointerPressed { position, button })?;
+        window.dispatch_event_with_result(WindowEvent::PointerReleased { position, button })?;
+        Ok(pressed == WindowEventDispatchResult::Accepted)
+    }
+
+    fn set_dark(&mut self, dark: bool) {
+        if let Some(window) = self.window.upgrade() {
+            crate::apply_colors(&window.global::<Theme>(), self.palette.mode(dark));
+            window.set_dark(dark);
+        }
+    }
+
+    fn snapshot(&mut self) -> Result<Image> {
+        let buffer = self.window()?.window().take_snapshot()?;
+        Ok(Image {
+            width: buffer.width(),
+            height: buffer.height(),
+            rgba: buffer.as_bytes().to_vec(),
+        })
+    }
+}
+
+/// Abre la ventana, corre el guion y la cierra. Las capturas quedan en
+/// `capture::DIR`.
+pub fn run(window: &MainWindow, palette: theme::Theme, script: &Script) -> Result<()> {
+    let mut sink = DirSink::create(capture::DIR)?;
+    let mut stage = WindowStage {
+        window: window.as_weak(),
+        palette,
+    };
+    let mut runner = Runner::new(script);
+    // Lo que dejó el guion al terminar: cuántas capturas o el error.
+    let outcome: Rc<RefCell<Option<Result<usize>>>> = Rc::default();
+
+    let timer = Timer::default();
+    let done = Rc::clone(&outcome);
+    timer.start(TimerMode::Repeated, TICK, move || {
+        if done.borrow().is_some() {
+            return;
+        }
+        let result = match runner.tick(&mut stage, &mut sink) {
+            Ok(Progress::Running) => return,
+            Ok(Progress::Done) => Ok(runner.captures()),
+            Err(error) => Err(error),
+        };
+        *done.borrow_mut() = Some(result);
+        if let Err(error) = slint::quit_event_loop() {
+            eprintln!("ubight-view: no se pudo cerrar el bucle de eventos: {error}");
+        }
+    });
+
+    window.show().context("no se pudo abrir la ventana")?;
+    slint::run_event_loop().context("la ventana se cerró con un error")?;
+    timer.stop();
+    window.hide().context("no se pudo cerrar la ventana")?;
+
+    match outcome.take() {
+        Some(Ok(captures)) => {
+            println!("{MARKER}: {captures} capturas en {}", capture::DIR);
+            Ok(())
+        }
+        Some(Err(error)) => Err(error),
+        None => bail!("la ventana se cerró antes de terminar el guion"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El chequeo del release busca la misma marca que imprime el guion. Si
+    /// una cambia y la otra no, la guardia queda vacía sin avisar.
+    #[test]
+    fn release_check_looks_for_the_same_marker() {
+        let script = include_str!("../../../../scripts/no-evidence.sh");
+        let line = format!("\nmarker=\"{MARKER}\"\n");
+        assert!(
+            script.contains(&line),
+            "scripts/no-evidence.sh no busca la marca {MARKER:?}"
+        );
+    }
+}
