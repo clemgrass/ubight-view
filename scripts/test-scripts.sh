@@ -402,6 +402,10 @@ printf 'ELF\0guion de evidencia: \0capturas en \0' >"$work/bin-evidencia"
 check no_evidence_acepta_binario_sin_guion 0 "" -- noev "$work/bin-release"
 check no_evidence_rechaza_binario_con_guion 1 "trae el guion de evidencia" -- noev "$work/bin-evidencia"
 check no_evidence_falla_sin_binario 1 "no existe" -- noev "$work/no-existe"
+# grep sale con 2 si no puede leer: eso no es "sin guion".
+cp "$work/bin-release" "$work/bin-sin-permiso"
+chmod 000 "$work/bin-sin-permiso"
+check no_evidence_falla_si_no_puede_leer 1 "no se pudo leer" -- noev "$work/bin-sin-permiso"
 check no_evidence_sin_argumentos 1 "uso:" -- noev
 
 # check-release-tag.sh (0018). cargo pkgid escribe `…/ui#VERSION` si la carpeta
