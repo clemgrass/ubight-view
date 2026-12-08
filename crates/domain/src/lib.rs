@@ -12,7 +12,7 @@ mod view;
 pub use check::{Check, CheckStatus};
 pub use common::{ItemRef, Person, ServiceId, Timestamp};
 pub use grouping::{Grouping, GroupingKind, GroupingStatus};
-pub use progress::{Block, Progress, blocks};
+pub use progress::{Block, Progress, Rise, blocks, rise};
 pub use pull_request::{Author, Mergeable, PullRequest, PullRequestState, ReviewDecision};
 pub use security::{AlertKind, AlertState, AlertStatus, SecretValidity, SecurityAlert, Severity};
 pub use ticket::{Ticket, TicketState, TicketStatus};
