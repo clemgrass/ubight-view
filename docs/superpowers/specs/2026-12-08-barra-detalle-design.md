@@ -54,7 +54,7 @@ pub fn rise(grouping: &ItemRef, closing: &[ItemRef], tickets: &[Ticket]) -> Opti
 | Seguridad | servicio · tipo | severidad, validez | estado en el servicio (nombre original), creada | | |
 
 - El nombre original del estado del servicio ("OPEN", "En curso", "dismissed") va en un campo "Estado en GitHub" o "Estado en Jira", como quedó anotado en el #29.
-- Caja de agrupación: "Milestone Bandeja jugable", el %, la barra de `domain::blocks`, "3 de 7 tickets cerrados" y, si sube, una línea:
+- Caja de agrupación: "Milestone Bandeja jugable", el %, la barra de `domain::blocks`, "3 de 7 tickets cerrados" y, si sube, una línea. Si el nombre ya empieza con el tipo, como "Sprint 7", el rótulo es solo el nombre (decisión de la IA: "Sprint Sprint 7" se leía mal en la primera corrida del guion). La leyenda de la barra va una vez, bajo las cajas.
   - ticket: "Si se cierra, Bandeja jugable sube de 43% a 57%.";
   - PR: "Con el merge, Bandeja jugable sube de 43% a 57%." (decisión de la IA: un PR no se cierra para sumar, se hace merge);
   - si el % no se mueve: "Si se cierra, X sigue en 1%.".
@@ -69,6 +69,8 @@ pub fn rise(grouping: &ItemRef, closing: &[ItemRef], tickets: &[Ticket]) -> Opti
 - Gesto (decisión de la IA): una `×` arriba a la derecha del detalle lo oculta, como el prototipo. Oculto, el encabezado del centro muestra un botón "Mostrar el detalle" a la derecha del alcance. Los dos toman el foco con Tab.
 - Elegir una fila con el detalle oculto no lo abre: la persona lo ocultó a propósito (decisión de la IA).
 - `Panes::toggle_detail()` y `is_detail_open()`.
+- La línea del alcance tiene siempre el alto del botón (24), para que las pestañas no salten al ocultar el detalle. Por eso las pestañas bajaron 10 px y `pestanas.toml` cambió sus coordenadas.
+- Oculto el detalle, el izquierdo vuelve a su ancho pedido si cabe: en la ventana de 800 pasa de 210 a 250.
 - Oculto: el derecho mide 0, desaparece su borde y el centro toma todo lo que queda, sin su máximo de 900 (si no, quedaría un hueco). El borde central no se arrastra. El ancho pedido del centro se guarda para cuando vuelva el detalle.
 
 ### "Acerca de"
@@ -82,15 +84,16 @@ Queda en el detalle vacío, debajo de "Elige una fila para ver su detalle." (dec
 ### Filas de la lista
 
 - Clic, o Enter o Espacio con foco, eligen la fila. La elegida va en `sel` y la fila bajo el puntero en `hover`, como el prototipo.
-- Con foco, la fila dibuja el anillo en `accent`.
+- Con foco, la fila dibuja el anillo en `accent`. Enter no le quita el foco: `tray.rs::sync` escribe las filas en su lugar (#29).
+- Sin flechas todavía: Tab pasa por cada fila que el `ListView` dibuja.
 
 ### Contraste
 
-Pares nuevos en `pares.txt`: `good sel`, `bad sel`, `good hover`, `bad hover` (chips con borde sobre la fila elegida o bajo el puntero), `accent_text hover` (el % de una agrupación con el puntero encima). Los demás ya estaban.
+Pares nuevos en `pares.txt`: `good sel`, `bad sel`, `good hover`, `bad hover` (chips con borde sobre la fila elegida o bajo el puntero), `accent_text hover` (el % de una agrupación con el puntero encima) y `strong bg2` (cuánto sube, dentro de la caja). Los demás ya estaban. `scripts/contraste.sh`: 110 pares, 0 fallan.
 
 ### Guion
 
-`detalle.toml`: elige un ticket con agrupación (detalle con barra y cuánto sube), un ticket de Jira con tres agrupaciones, un PR (cuánto sube con el merge), una agrupación (con "Lo que falta"), oculta el detalle, lo vuelve a mostrar y termina en oscuro. Coordenadas de la ventana en mosaico de Hyprland (800x437 lógicos), como los otros.
+`detalle.toml`: elige un ticket con agrupación (detalle con barra y cuánto sube), un ticket de Jira con tres agrupaciones, un PR (cuánto sube con el merge), una agrupación (con "Lo que falta"), oculta el detalle, lo vuelve a mostrar, vuelve a Tickets (sigue elegida su fila), pasa a oscuro y elige una fila con Tab y Enter. Coordenadas de la ventana en mosaico de Hyprland (800x437 lógicos), como los otros.
 
 `ventana.toml` abre "Acerca de" con un clic en el detalle vacío: con filas que toman el foco, el número de Tab depende de cuántas filas dibuja el `ListView`.
 
