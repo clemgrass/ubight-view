@@ -61,7 +61,7 @@ El nombre lleva el valor (`space-14`) y no un tamaño (`space-m`), igual que la 
 - un hex de color: `#` seguido de 3 o más dígitos hex;
 - un número con `px`: `14px`, `1.5px`, `-4px`.
 
-Ignora comentarios (`//` y `/* */`, también de varias líneas) y textos entre comillas, para que "PR #12" o un comentario con "5px" no fallen. Salta `target/`, `.tmp/`, `.worktrees/` y `.git/`. Sale con 1 si DIR no existe. `0` sin unidad vale como largo en Slint, así que no hace falta una excepción para `0px` (no verificado).
+Ignora comentarios (`//` y `/* */`, también de varias líneas) y textos entre comillas, para que "PR #12" o un comentario con "5px" no fallen. Lo que va en una interpolación, `"\{ … }"`, sí se revisa. Un número con px pegado a un nombre no cuenta: en Slint el guion es parte del identificador, así que `gap-2px-algo` y `x-4px` son nombres (decisión de la IA). `10px-parent.x` sí falla. Salta `target/`, `.tmp/`, `.worktrees/` y `.git/`. Sale con 1 si DIR no existe. `0` sin unidad vale como largo en Slint, así que no hace falta una excepción para `0px` (no verificado).
 
 ### Ventana
 

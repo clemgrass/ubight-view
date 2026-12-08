@@ -53,7 +53,10 @@ check_file() {
         code = code c
       }
       hex = code ~ /#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/
-      px = code ~ /(^|[^A-Za-z0-9_.])([0-9]+\.?[0-9]*|\.[0-9]+)px([^A-Za-z0-9_-]|$)/
+      # Un número con px no puede venir pegado a un nombre: en Slint el guion
+      # es parte del identificador, así que gap-2px-algo y x-4px son nombres.
+      # Lo que sigue al px sí puede ser un guion: 10px-parent.x es un número.
+      px = code ~ /(^|[^A-Za-z0-9_.-])-?([0-9]+\.?[0-9]*|\.[0-9]+)px([^A-Za-z0-9_]|$)/
       if (hex || px) {
         printf "%s:%d: %s\n", FILENAME, FNR, $0
         found = 1

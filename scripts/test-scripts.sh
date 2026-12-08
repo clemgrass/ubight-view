@@ -382,6 +382,15 @@ check no_magic_rechaza_hex_en_interpolacion 1 "main.slint:1" -- \
   nmn "$(magic_case interp-hex main.slint 'Text { text: "color \{ #fff }"; }')"
 check no_magic_rechaza_px_tras_texto_anidado_en_interpolacion 1 "main.slint" -- \
   nmn "$(magic_case interp-anidada main.slint 'Text { text: "a \{ ok ? "x}" : "y" } b \{ { 1 } + 2px }"; }')"
+# Un número con px pegado a lo que sigue sigue siendo un número con px.
+check no_magic_rechaza_px_pegado_a_una_resta 1 "main.slint:1" -- \
+  nmn "$(magic_case px-pegado main.slint 'Rectangle { width: 10px-parent.x; }')"
+check no_magic_rechaza_px_negativo_pegado 1 "main.slint:1" -- \
+  nmn "$(magic_case negativo-pegado main.slint 'Rectangle { x: (-4px-parent.x); }')"
+# En Slint el guion es parte del nombre: a-2px-b y x-4px son un solo
+# identificador, no una resta.
+check no_magic_ignora_px_dentro_de_un_identificador 0 "" -- \
+  nmn "$(magic_case id-px main.slint 'Rectangle { width: Metrics.gap-2px-algo; height: x-4px; }')"
 check no_magic_salta_target 0 "" -- nmn "$(magic_case saltos target/x.slint 'Rectangle { width: 8px; }')"
 check no_magic_falla_sin_directorio 1 "no existe" -- nmn "$work/no-existe"
 check no_magic_sin_argumentos 1 "uso:" -- nmn
