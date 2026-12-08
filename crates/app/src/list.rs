@@ -39,11 +39,15 @@ pub struct Bar {
 /// Una fila, lista para dibujar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
+    /// La pieza de la fila: la que se elige para el detalle.
+    pub id: ItemRef,
     pub title: String,
     pub subtitle: String,
     pub chips: Vec<Chip>,
     /// Solo en Agrupaciones, y solo si la agrupación tiene tickets.
     pub bar: Option<Bar>,
+    /// Si es la elegida de la pestaña.
+    pub selected: bool,
 }
 
 /// Lo que muestra una pestaña.
@@ -90,6 +94,16 @@ impl List {
             notices,
             empty,
         }
+    }
+}
+
+impl List {
+    /// Marca la fila de `chosen`. Si no está, ninguna queda marcada.
+    pub fn with_chosen(mut self, chosen: Option<&ItemRef>) -> Self {
+        for row in &mut self.rows {
+            row.selected = chosen == Some(&row.id);
+        }
+        self
     }
 }
 
@@ -195,10 +209,12 @@ fn ticket_rows(s: &Snapshot) -> Vec<Row> {
             chips.extend(t.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &t.groupings));
             Row {
+                id: t.id.clone(),
                 title: t.title.clone(),
                 subtitle: subtitle.join(SEPARATOR),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -243,10 +259,12 @@ fn pull_request_rows(s: &Snapshot) -> Vec<Row> {
             chips.extend(p.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &p.groupings));
             Row {
+                id: p.id.clone(),
                 title: p.title.clone(),
                 subtitle: [p.key.as_str(), author, p.branch.as_str()].join(SEPARATOR),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -286,6 +304,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 chips.push(chip("Próxima", Tone::Neutral));
             }
             Row {
+                id: g.id.clone(),
                 title: g.name.clone(),
                 subtitle: [kind, due.as_str(), tally.as_str()].join(SEPARATOR),
                 chips,
@@ -293,6 +312,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                     percent,
                     blocks: blocks(&g.id, &s.tickets, &s.pull_requests),
                 }),
+                selected: false,
             }
         })
         .collect()
@@ -333,10 +353,12 @@ fn check_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 CheckStatus::Success => chip("Ok", Tone::Good),
             };
             Row {
+                id: c.id.clone(),
                 title,
                 subtitle: subtitle.join(SEPARATOR),
                 chips: vec![chip(service_name(&c.id.service), Tone::Neutral), status],
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -382,6 +404,7 @@ fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 });
             }
             Row {
+                id: a.id.clone(),
                 title: a.title.clone(),
                 subtitle: format!(
                     "{kind}{SEPARATOR}creada {}",
@@ -389,6 +412,7 @@ fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 ),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -875,6 +899,51 @@ mod tests {
             assert_eq!(count(tab, &s), list(tab).rows.len(), "{tab:?}");
         }
         assert_eq!(count(Tab::Tickets, &Snapshot::default()), 0);
+    }
+
+    // --- Fila elegida ---
+
+    fn selected(list: &List) -> Vec<&str> {
+        list.rows
+            .iter()
+            .filter(|r| r.selected)
+            .map(|r| r.title.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn chosen_row_is_marked() {
+        let prs = list(Tab::PullRequests);
+        let id = row(&prs, "Caché en disco").id.clone();
+
+        let prs = prs.with_chosen(Some(&id));
+
+        assert_eq!(selected(&prs), vec!["Caché en disco"]);
+    }
+
+    #[test]
+    fn rows_carry_the_id_of_their_piece() {
+        let s = demo::snapshot();
+        let tickets = list(Tab::Tickets);
+        let groupings = list(Tab::Groupings);
+
+        let csv = row(&tickets, "Exportar a CSV");
+        assert_eq!(
+            s.tickets.iter().find(|t| t.id == csv.id).map(|t| &t.key),
+            Some(&"DEMO-11".to_owned())
+        );
+        let sprint = row(&groupings, "Sprint 7");
+        assert_eq!(sprint.id, ItemRef::new(ServiceId::new("jira"), "sprint:7"));
+    }
+
+    #[test]
+    fn chosen_that_is_not_in_the_list_marks_nothing() {
+        let tickets = list(Tab::Tickets);
+        // Un PR no está en la lista de tickets, aunque exista.
+        let pr = row(&list(Tab::PullRequests), "Modo oscuro").id.clone();
+
+        assert!(selected(&tickets.clone().with_chosen(Some(&pr))).is_empty());
+        assert!(selected(&tickets.with_chosen(None)).is_empty());
     }
 
     #[test]
