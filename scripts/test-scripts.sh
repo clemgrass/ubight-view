@@ -322,6 +322,19 @@ check contraste_tolera_formato 0 "" -- contraste "$work/tema-formato.toml" "$wor
 check contraste_falta_modo 2 "falta [dark]" -- contraste "$work/tema-sin-dark.toml" "$work/pares.txt"
 check contraste_hex_invalido 2 "hex inválido" -- contraste "$work/tema-hex.toml" "$work/pares.txt"
 check contraste_sin_argumentos 2 "uso:" -- contraste
+printf 'fg bg 4.5.1\n' >"$work/pares-minimo.txt"
+printf 'fg bg\n' >"$work/pares-campos.txt"
+printf '[light]\nfg: "#000000"\n[dark]\nfg = "#000000"\n' >"$work/tema-linea.toml"
+printf 'fg = "#000000"\n[light]\n[dark]\n' >"$work/tema-fuera.toml"
+printf '[light]\n[dark]\n[meta]\n' >"$work/tema-meta.toml"
+printf '[dark]\nfg = "#000000"\nbg = "#ffffff"\n' >"$work/tema-sin-light.toml"
+check contraste_minimo_invalido 2 "línea inválida" -- contraste "$work/tema.toml" "$work/pares-minimo.txt"
+check contraste_pares_sin_minimo 2 "línea inválida" -- contraste "$work/tema.toml" "$work/pares-campos.txt"
+check contraste_linea_no_reconocida 2 "línea no reconocida" -- contraste "$work/tema-linea.toml" "$work/pares.txt"
+check contraste_color_fuera_de_modo 2 "color fuera de [light] o [dark]" -- \
+  contraste "$work/tema-fuera.toml" "$work/pares.txt"
+check contraste_modo_desconocido 2 "modo desconocido [meta]" -- contraste "$work/tema-meta.toml" "$work/pares.txt"
+check contraste_falta_light 2 "falta [light]" -- contraste "$work/tema-sin-light.toml" "$work/pares.txt"
 # El tema de la app cumple el contraste (#5, 0017).
 check tema_salvia_cumple_contraste 0 "" -- \
   contraste "$root/crates/ui/themes/salvia.toml" "$root/crates/ui/themes/pares.txt"

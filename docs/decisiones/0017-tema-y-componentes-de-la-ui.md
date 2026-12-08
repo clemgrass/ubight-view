@@ -81,8 +81,9 @@ Tema en TOML, dos globals y componentes sin lógica:
 
 ## Abierto
 
+- De dónde lee `ui` el tema en ejecución. Para cumplir 0006 no puede ser solo un archivo embebido. La propuesta es embeber `salvia.toml` como tema por defecto y leer los temas del usuario desde `$XDG_CONFIG_HOME/ubight-view/`. Se decide en el PR que cargue el tema.
 - Letras: Inter y JetBrains Mono embebidas o las del sistema. Pesa en la RAM (0001), así que se mide en el PR de Slint.
-- Qué hace la app si el TOML de un usuario no cumple el contraste: avisar o rechazarlo.
+- Qué hace la app si el tema de un usuario no cumple el contraste: avisar o rechazarlo.
 
 ## Más información
 

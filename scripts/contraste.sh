@@ -44,7 +44,7 @@ FNR == NR {
   if ($0 ~ /^[ \t]*(#.*)?$/) next
   if ($0 ~ /^[ \t]*\[[a-z]+\][ \t]*$/) {
     mode = $0
-    gsub(/[][ \t]/, "", mode)
+    gsub(/[^a-z]/, "", mode)
     if (mode != "light" && mode != "dark") fail("modo desconocido [" mode "] en " FILENAME)
     seen[mode] = 1
     next

@@ -18,7 +18,7 @@ El prototipo vive en un lienzo privado de claude.ai ("Visor GitHub — 5 maqueta
 - Meta: la lista de pares que de verdad se dibujan juntos, sacada del prototipo, en `crates/ui/themes/pares.txt`.
 - Meta: tests del script en `scripts/test-scripts.sh`, más un caso que corre el chequeo sobre `salvia.toml`. Así `mise run check` y la CI fallan si alguien empeora el tema.
 - Meta: `docs/diseno/README.md` con los colores por modo, las medidas y las letras del prototipo, la barra nueva y la salida del chequeo.
-- Meta: capturas de la bandeja en claro y oscuro en `docs/diseno/`.
+- Meta: capturas de la bandeja en claro y oscuro en `docs/diseno/`, con la copia estática que las genera.
 - Meta: decisión 0017 (`proposed`), "Tema y componentes de la UI".
 - Meta: `docs/requisitos.md` con la barra nueva.
 - No meta: escribir `.slint`, el `global` de tema, el de medidas o el script que prohíbe hex y `px`. Van en el PR que agregue Slint a `ui`; aquí quedan decididos en 0017.
@@ -54,5 +54,5 @@ El prototipo vive en un lienzo privado de claude.ai ("Visor GitHub — 5 maqueta
 - Pares iniciales (los dibuja el prototipo):
   - texto 4,5: `text` sobre bg0, bg1, bg2, hover, sel y active; `strong` sobre active; `text2` sobre bg0, bg1, bg2 y active; `muted` sobre bg0, bg1, bg2, hover y sel; `accent_text` sobre bg1, bg2, sel y accent_bg; `warn` sobre bg0, bg1 y warn_bg; `good` y `bad` sobre bg1; `btn_text` sobre btn.
   - elementos 3: `accent` sobre bg1, bg2, sel y track; `block_open` sobre bg1, bg2, sel y hover; `faint` sobre bg0, bg1 y active; `warn` sobre bg2 (anillo del bloque destacado).
-- Capturas: se abre el tablero en Chrome y se cambian los nombres solo en la página abierta, sin tocar el artifact. Si no se puede, se hace una copia local del tablero con datos inventados. La barra de la captura todavía es la vieja; el README lo dice.
+- Capturas: el plan era abrir el tablero en Chrome y cambiar los nombres solo en la página abierta. No se pudo, porque el tablero corre en un iframe de otro origen. El dueño eligió la copia local (2026-12-08): `docs/diseno/bandeja.html`, con datos inventados y la barra nueva, capturada con Chromium headless.
 - Medidas: el README lista los valores que usa el prototipo (espacios, radios, tamaños de letra) y propone las escalas del `global` de medidas. Los valores exactos se fijan en el PR de Slint.
