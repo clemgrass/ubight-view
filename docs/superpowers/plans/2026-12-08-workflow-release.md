@@ -85,11 +85,11 @@ Expected: los seis `ok - release_tag_…` y salida 0. Además `scripts/check-rel
 - Modify: `scripts/test-scripts.sh`
 
 **Interfaces:**
-- Produces: `cliff.toml` en la raíz. `git-cliff` lo toma solo. Encabezado `# Changelog`; una sección por versión `## [X] - AAAA-MM-DD`; grupos `### Nuevo` (feat), `### Arreglos` (fix), `### Rendimiento` (perf), `### Documentación` (docs), `### Dependencias` (`chore(deps)`, `ci(deps)`, `build(deps)`), `### Mantenimiento` (el resto de los tipos convencionales). `chore(release)` se omite. Cada línea es la descripción del commit tal cual (ya trae `(#N)`), con la primera letra intacta.
+- Produces: `cliff.toml` en la raíz. `git-cliff` lo toma solo. Encabezado `# Changelog`; una sección por versión `## [X] - AAAA-MM-DD`; grupos `### Nuevo` (feat), `### Arreglos` (fix), `### Rendimiento` (perf), `### Documentación` (docs), `### Dependencias` (`chore`, `ci` o `build` con `(deps)` o `(deps-dev)`, y `chore: bump …` o `ci: bump …`, que es como titula Dependabot hoy), `### Mantenimiento` (el resto de los tipos convencionales). `chore(release)` se omite. Cada línea es la descripción del commit tal cual (ya trae `(#N)`), con la primera letra intacta.
 
 - [ ] **Step 1: Escribir el test**
 
-En `test-scripts.sh`, un repo de prueba en `"$work/cliff"` con `git -c user.name=prueba -c user.email=prueba@example.invalid commit --allow-empty -m …` para cada mensaje: `feat: agregar barra (#1)`, `fix: arreglar orden (#2)`, `chore(deps): subir serde`, `ci(deps): subir checkout`, `docs: explicar release (#3)`, `chore: ordenar scripts (#4)`, `chore(release): v0.0.1`. Después:
+En `test-scripts.sh`, un repo de prueba en `"$work/cliff"` con `git -c user.name=prueba -c user.email=prueba@example.invalid commit --allow-empty -m …` para cada mensaje: `feat: agregar barra (#1)`, `fix: arreglar orden (#2)`, `chore: bump serde from 1.0.1 to 1.0.2`, `ci: bump the actions group with 2 updates`, `chore(deps-dev): bump insta …`, `chore(deps): bump ureq …`, `docs: explicar release (#3)`, `chore: ordenar scripts (#4)`, `chore(release): v0.0.1`. Después:
 
 ```bash
 mise_cliff() { git-cliff --config "$root/cliff.toml" --repository "$work/cliff" --unreleased --tag v0.0.1 --strip all; }
@@ -185,7 +185,7 @@ Editar `Cargo.toml` y correr `mise exec -- cargo update --workspace`. Comprobar:
 
 Run: `mise run changelog -- --tag v0.1.0-prueba.1`. Si mise no pasa los argumentos a git-cliff (no verificado), usar `mise exec -- git-cliff --tag v0.1.0-prueba.1 --output CHANGELOG.md` y anotarlo. Revisar que la sección `## [v0.1.0-prueba.1]` liste los PRs de `main` y nada de esta rama.
 
-- [ ] **Step 3: `mise run ci`** en verde, salida mostrada.
+- [ ] **Step 3: `mise run ci`** en verde, con la salida mostrada. Además `mise run ram -- target/release/ubight-view`, porque la 0009 pide medir antes de cada release. Se compara con la medición anterior.
 
 - [ ] **Step 4: Commit** `chore(release): v0.1.0-prueba.1`; mostrar título y cuerpo del PR al dueño; con su visto bueno, push y PR con ese mismo título (el squash lo toma y git-cliff lo omite).
 

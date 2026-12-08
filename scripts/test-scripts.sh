@@ -358,11 +358,14 @@ check release_tag_cargo_falla 1 "no se pudo leer la versión" -- \
 check release_tag_sin_argumento 1 "Uso: check-release-tag.sh TAG" -- "$root/scripts/check-release-tag.sh"
 
 # cliff.toml (0018): grupos en español, Dependabot aparte y sin el commit de
-# release. Repo de prueba con commits vacíos.
+# release. Repo de prueba con commits vacíos. Dependabot titula `chore: bump …`
+# con la configuración de hoy, y `chore(deps): bump …` si algún día se le suma
+# `include: scope`: las dos formas van en Dependencias.
 cliff_repo="$work/cliff"
 git init -q "$cliff_repo"
-for msg in "feat: agregar barra (#1)" "fix: arreglar orden (#2)" "chore(deps): subir serde" \
-  "ci(deps): subir checkout" "docs: explicar release (#3)" "chore: ordenar scripts (#4)" \
+for msg in "feat: agregar barra (#1)" "fix: arreglar orden (#2)" "chore: bump serde from 1.0.1 to 1.0.2" \
+  "ci: bump the actions group with 2 updates" "chore(deps-dev): bump insta from 1.0.0 to 1.1.0" \
+  "chore(deps): bump ureq from 3.0.0 to 3.1.0" "docs: explicar release (#3)" "chore: ordenar scripts (#4)" \
   "perf: medir menos (#5)" "commit sin tipo" "chore(release): v0.0.1"; do
   git -C "$cliff_repo" -c user.name=prueba -c user.email=prueba@example.invalid \
     commit -q --allow-empty -m "$msg"
@@ -374,7 +377,8 @@ check_out cliff_titulo_de_version 0 "## [0.0.1] - " -- cliff
 cliff_out="$(cliff 2>&1 || true)"
 cliff_fail=""
 for want in "### Nuevo" "- agregar barra (#1)" "### Arreglos" "- arreglar orden (#2)" \
-  "### Rendimiento" "### Documentación" "### Dependencias" "- subir serde" "- subir checkout" \
+  "### Rendimiento" "### Documentación" "### Dependencias" "- bump serde from 1.0.1 to 1.0.2" \
+  "- bump the actions group with 2 updates" "- bump insta from 1.0.0 to 1.1.0" "- bump ureq from 3.0.0 to 3.1.0" \
   "### Mantenimiento" "- ordenar scripts (#4)"; do
   grep -qF -- "$want" <<<"$cliff_out" || cliff_fail+=" falta '$want';"
 done
@@ -382,7 +386,7 @@ for unwanted in "chore(release)" "- v0.0.1" "commit sin tipo"; do
   if grep -qF -- "$unwanted" <<<"$cliff_out"; then cliff_fail+=" sobra '$unwanted';"; fi
 done
 # Dependabot va en Dependencias, no en Mantenimiento.
-if awk '/^### Mantenimiento/ { m = 1; next } /^### / { m = 0 } m && /subir/ { f = 1 } END { exit !f }' \
+if awk '/^### Mantenimiento/ { m = 1; next } /^### / { m = 0 } m && /bump/ { f = 1 } END { exit !f }' \
   <<<"$cliff_out"; then
   cliff_fail+=" Dependabot en Mantenimiento;"
 fi

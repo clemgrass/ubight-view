@@ -32,9 +32,12 @@ conventional_commits = true
 filter_unconventional = true
 split_commits = false
 # Gana la primera regla que calce: Dependabot antes que el resto de chore y ci.
+# Dependabot titula `chore: bump …` y `ci: bump …` (.github/dependabot.yml, sin
+# `include: scope`); con scope sería `chore(deps): …` o `chore(deps-dev): …`.
 commit_parsers = [
   { message = "^chore\\(release\\)", skip = true },
-  { message = "^(chore|ci|build)\\(deps\\)", group = "<!-- 4 -->Dependencias" },
+  { message = "^(chore|ci|build)\\(deps(-dev)?\\)", group = "<!-- 4 -->Dependencias" },
+  { message = "^(chore|ci|build): [Bb]ump ", group = "<!-- 4 -->Dependencias" },
   { message = "^feat", group = "<!-- 0 -->Nuevo" },
   { message = "^fix", group = "<!-- 1 -->Arreglos" },
   { message = "^perf", group = "<!-- 2 -->Rendimiento" },

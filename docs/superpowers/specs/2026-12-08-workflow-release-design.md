@@ -75,7 +75,7 @@ Recibe el tag. Falla con un mensaje en español si no empieza con `v` o si lo qu
 ### `cliff.toml`
 
 - Grupos por tipo: `feat` → Nuevo, `fix` → Arreglos, `docs` → Documentación, `perf` → Rendimiento, y el resto (`chore`, `ci`, `refactor`, `test`, `build`) → Mantenimiento.
-- Los commits de Dependabot (`chore(deps)` y `ci(deps)`, según `.github/dependabot.yml`) van en su propio grupo, Dependencias.
+- Los commits de Dependabot van en su propio grupo, Dependencias. Con la configuración de hoy, `.github/dependabot.yml` los titula `chore: bump …` o `ci: bump …`, sin `(deps)`. Si algún día se agrega `include: scope`, serán `chore(deps): …`. Se aceptan las dos formas (corregido tras la revisión final).
 - Se omiten los commits `chore(release)`.
 - Lleva el enlace al PR (`#N`) que ya trae el título del squash.
 
