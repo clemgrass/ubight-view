@@ -3,7 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use domain::Timestamp;
+use app::Timestamp;
 
 /// Lo que se muestra sin fuente de datos. Todavía no hay fuente real.
 pub const NO_SOURCE: &str =

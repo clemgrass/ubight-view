@@ -10,3 +10,7 @@ mod snapshot;
 pub mod tabs;
 
 pub use snapshot::{Capability, Reason, Snapshot, Unavailable};
+
+// Lo que `ui` usa de `domain`. `ui` depende solo de `app` (AGENTS.md,
+// "Arquitectura").
+pub use domain::{Block, Timestamp};

@@ -5,13 +5,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use app::Snapshot;
 use app::appearance::Appearance;
 use app::list::{self, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Tabs};
-use domain::{Block, Timestamp};
+use app::{Block, Snapshot, Timestamp};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
