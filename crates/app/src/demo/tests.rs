@@ -1,0 +1,428 @@
+use std::collections::HashSet;
+
+use domain::{
+    AlertKind, Block, GroupingKind, GroupingStatus, ItemRef, Mergeable, Person, Progress,
+    PullRequestState, ReviewDecision, ServiceId, Severity, TicketStatus, blocks,
+};
+
+use super::{now, snapshot};
+use crate::Snapshot;
+
+// --- Chequeos que usan los tests ---
+
+/// Vínculos que apuntan a algo que no está en el snapshot.
+fn dangling_refs(s: &Snapshot) -> Vec<ItemRef> {
+    let tickets: HashSet<&ItemRef> = s.tickets.iter().map(|t| &t.id).collect();
+    let groupings: HashSet<&ItemRef> = s.groupings.iter().map(|g| &g.id).collect();
+    let mut dangling = Vec::new();
+    for t in &s.tickets {
+        dangling.extend(t.groupings.iter().filter(|g| !groupings.contains(g)));
+        dangling.extend(t.parent.iter().filter(|p| !tickets.contains(p)));
+    }
+    for pr in &s.pull_requests {
+        dangling.extend(pr.groupings.iter().filter(|g| !groupings.contains(g)));
+        dangling.extend(pr.tickets.iter().filter(|t| !tickets.contains(t)));
+    }
+    dangling.into_iter().cloned().collect()
+}
+
+/// Ids repetidos entre todas las piezas del snapshot.
+fn duplicate_ids(s: &Snapshot) -> Vec<ItemRef> {
+    let ids = s
+        .tickets
+        .iter()
+        .map(|t| &t.id)
+        .chain(s.groupings.iter().map(|g| &g.id))
+        .chain(s.pull_requests.iter().map(|p| &p.id))
+        .chain(s.checks.iter().map(|c| &c.id))
+        .chain(s.alerts.iter().map(|a| &a.id));
+    let mut seen = HashSet::new();
+    ids.filter(|id| !seen.insert(*id)).cloned().collect()
+}
+
+/// URLs, personas e ids que no se ven inventados.
+fn real_looking_names(s: &Snapshot) -> Vec<String> {
+    let mut urls: Vec<&str> = Vec::new();
+    urls.extend(s.tickets.iter().map(|t| t.url.as_str()));
+    urls.extend(s.groupings.iter().filter_map(|g| g.url.as_deref()));
+    urls.extend(s.pull_requests.iter().map(|p| p.url.as_str()));
+    urls.extend(s.checks.iter().map(|c| c.url.as_str()));
+    urls.extend(s.alerts.iter().map(|a| a.url.as_str()));
+
+    let mut people: Vec<&Person> = Vec::new();
+    for t in &s.tickets {
+        people.extend(&t.assignees);
+    }
+    for pr in &s.pull_requests {
+        people.extend(&pr.requested_reviewers);
+        people.extend(pr.author.iter().map(|a| &a.person));
+    }
+    people.extend(s.checks.iter().filter_map(|c| c.actor.as_ref()));
+
+    let ids = s
+        .tickets
+        .iter()
+        .map(|t| &t.id)
+        .chain(s.groupings.iter().map(|g| &g.id))
+        .chain(s.pull_requests.iter().map(|p| &p.id))
+        .chain(s.checks.iter().map(|c| &c.id))
+        .chain(s.alerts.iter().map(|a| &a.id));
+
+    let mut bad = Vec::new();
+    for url in urls {
+        let host = url
+            .strip_prefix("https://")
+            .and_then(|r| r.split('/').next());
+        if !host.is_some_and(|h| h.ends_with(".example")) {
+            bad.push(url.to_owned());
+        }
+    }
+    for p in people {
+        if !p.id.contains("demo") || !p.name.to_lowercase().contains("demo") {
+            bad.push(p.id.clone());
+        }
+    }
+    for id in ids {
+        let ok = match id.service.as_str() {
+            "github" => id.id.starts_with("demo/"),
+            "jira" => !id.id.is_empty(),
+            _ => false,
+        };
+        if !ok {
+            bad.push(format!("{}:{}", id.service.as_str(), id.id));
+        }
+    }
+    for t in s.tickets.iter().filter(|t| t.id.service.as_str() == "jira") {
+        if !t.key.starts_with("DEMO-") {
+            bad.push(t.key.clone());
+        }
+    }
+    bad
+}
+
+/// Líneas del código que usan algo fuera de `domain` y `app`, o red, procesos
+/// o archivos de `std`.
+fn foreign_uses(source: &str) -> Vec<&str> {
+    const ALLOWED: [&str; 3] = ["use domain::", "use crate::", "use super::"];
+    const FORBIDDEN: [&str; 3] = ["std::net", "std::process", "std::fs"];
+    source
+        .lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            let foreign_use =
+                line.starts_with("use ") && !ALLOWED.iter().any(|a| line.starts_with(a));
+            foreign_use || FORBIDDEN.iter().any(|f| line.contains(f))
+        })
+        .collect()
+}
+
+fn grouping_of(s: &Snapshot, name: &str) -> ItemRef {
+    s.groupings
+        .iter()
+        .find(|g| g.name == name)
+        .map(|g| g.id.clone())
+        .expect("la agrupación existe en el demo")
+}
+
+// --- Coherencia ---
+
+#[test]
+fn demo_links_point_to_items_in_the_snapshot() {
+    let s = snapshot();
+
+    assert!(!s.tickets.is_empty() && !s.pull_requests.is_empty());
+    assert_eq!(dangling_refs(&s), Vec::<ItemRef>::new());
+}
+
+#[test]
+fn demo_ids_are_unique() {
+    let s = snapshot();
+
+    assert!(!s.checks.is_empty() && !s.alerts.is_empty());
+    assert_eq!(duplicate_ids(&s), Vec::<ItemRef>::new());
+}
+
+#[test]
+fn dangling_refs_finds_a_broken_link() {
+    let mut s = snapshot();
+    let missing = ItemRef::new(ServiceId::new("github"), "demo/bandeja/milestone/999");
+    let ticket = s.tickets.first_mut().expect("el demo trae tickets");
+    ticket.groupings.push(missing.clone());
+
+    assert_eq!(dangling_refs(&s), vec![missing]);
+}
+
+#[test]
+fn duplicate_ids_finds_a_repeated_id() {
+    let mut s = snapshot();
+    let first = s.tickets.first().cloned().expect("el demo trae tickets");
+    s.tickets.push(first.clone());
+
+    assert_eq!(duplicate_ids(&s), vec![first.id]);
+}
+
+// --- Cobertura: tickets ---
+
+#[test]
+fn demo_has_every_ticket_status() {
+    let s = snapshot();
+    let statuses: HashSet<TicketStatus> = s.tickets.iter().map(|t| t.state.status).collect();
+
+    for status in [
+        TicketStatus::Pending,
+        TicketStatus::InProgress,
+        TicketStatus::Done,
+        TicketStatus::Discarded,
+    ] {
+        assert!(statuses.contains(&status), "falta {status:?}");
+    }
+}
+
+#[test]
+fn demo_tickets_come_from_two_services() {
+    let s = snapshot();
+    let services: HashSet<&str> = s.tickets.iter().map(|t| t.id.service.as_str()).collect();
+
+    assert_eq!(services, HashSet::from(["github", "jira"]));
+}
+
+#[test]
+fn demo_has_a_ticket_in_several_groupings_and_one_in_none() {
+    let s = snapshot();
+
+    assert!(s.tickets.iter().any(|t| t.groupings.len() >= 2));
+    assert!(s.tickets.iter().any(|t| t.groupings.is_empty()));
+}
+
+#[test]
+fn demo_has_a_subtask_with_its_parent() {
+    let s = snapshot();
+
+    assert!(s.tickets.iter().any(|t| t.parent.is_some()));
+}
+
+// --- Cobertura: agrupaciones ---
+
+#[test]
+fn demo_has_the_grouping_kinds_and_statuses() {
+    let s = snapshot();
+    let kinds: HashSet<GroupingKind> = s.groupings.iter().map(|g| g.kind).collect();
+    let statuses: HashSet<GroupingStatus> = s.groupings.iter().map(|g| g.status).collect();
+
+    for kind in [
+        GroupingKind::Milestone,
+        GroupingKind::Sprint,
+        GroupingKind::Epic,
+        GroupingKind::Version,
+    ] {
+        assert!(kinds.contains(&kind), "falta {kind:?}");
+    }
+    for status in [
+        GroupingStatus::Upcoming,
+        GroupingStatus::Active,
+        GroupingStatus::Closed,
+    ] {
+        assert!(statuses.contains(&status), "falta {status:?}");
+    }
+}
+
+#[test]
+fn demo_has_an_empty_grouping_without_percent() {
+    let s = snapshot();
+
+    let empty: Vec<_> = s
+        .groupings
+        .iter()
+        .filter(|g| Progress::of(&g.id, &s.tickets).total() == 0)
+        .collect();
+
+    assert!(!empty.is_empty());
+    for g in empty {
+        assert_eq!(Progress::of(&g.id, &s.tickets).percent(), None);
+    }
+}
+
+// --- Cobertura: PRs ---
+
+#[test]
+fn demo_has_the_pull_request_cases() {
+    let s = snapshot();
+    let prs = &s.pull_requests;
+    let open = |pr: &&domain::PullRequest| pr.state == PullRequestState::Open;
+
+    assert!(prs.iter().filter(open).any(|p| p.is_draft), "borrador");
+    assert!(
+        prs.iter().any(|p| p.mergeable == Mergeable::Conflicting),
+        "con conflicto"
+    );
+    assert!(
+        prs.iter()
+            .any(|p| p.review == Some(ReviewDecision::ReviewRequired)
+                && !p.requested_reviewers.is_empty()),
+        "revisión pedida"
+    );
+    assert!(
+        prs.iter()
+            .any(|p| p.review == Some(ReviewDecision::ChangesRequested)),
+        "cambios pedidos"
+    );
+    assert!(
+        prs.iter()
+            .any(|p| p.author.as_ref().is_some_and(|a| a.is_bot)),
+        "de bot"
+    );
+    assert!(
+        prs.iter().any(|p| p.state == PullRequestState::Merged),
+        "mergeado"
+    );
+}
+
+#[test]
+fn demo_has_an_open_pr_linked_to_an_open_ticket() {
+    let s = snapshot();
+
+    let linked = s
+        .pull_requests
+        .iter()
+        .filter(|p| p.state == PullRequestState::Open)
+        .flat_map(|p| &p.tickets)
+        .any(|id| {
+            s.tickets
+                .iter()
+                .any(|t| &t.id == id && !t.state.status.is_closed())
+        });
+
+    assert!(linked);
+}
+
+// --- Cobertura: checks y alertas ---
+
+#[test]
+fn demo_has_failed_and_running_checks() {
+    let s = snapshot();
+    let statuses: HashSet<_> = s.checks.iter().map(|c| c.status).collect();
+
+    assert!(statuses.contains(&domain::CheckStatus::Failure));
+    assert!(statuses.contains(&domain::CheckStatus::Pending));
+}
+
+#[test]
+fn demo_has_every_alert_kind_and_several_severities() {
+    let s = snapshot();
+
+    assert!(s.alerts.iter().any(|a| a.kind == AlertKind::Dependency));
+    assert!(s.alerts.iter().any(|a| a.kind == AlertKind::Code));
+    assert!(
+        s.alerts
+            .iter()
+            .any(|a| matches!(a.kind, AlertKind::Secret { .. }) && a.severity.is_none())
+    );
+    let severities: HashSet<Severity> = s.alerts.iter().filter_map(|a| a.severity).collect();
+    assert!(severities.len() >= 3, "severidades: {severities:?}");
+}
+
+// --- Barra y % ---
+
+#[test]
+fn some_demo_grouping_has_all_three_blocks() {
+    let s = snapshot();
+
+    let complete = s.groupings.iter().any(|g| {
+        let bar: HashSet<Block> = blocks(&g.id, &s.tickets, &s.pull_requests)
+            .into_iter()
+            .collect();
+        bar.len() == 3
+    });
+
+    assert!(complete);
+}
+
+#[test]
+fn the_prototype_milestone_is_three_of_seven() {
+    let s = snapshot();
+    let g = grouping_of(&s, "Bandeja jugable");
+
+    let progress = Progress::of(&g, &s.tickets);
+
+    assert_eq!((progress.closed(), progress.total()), (3, 7));
+    assert_eq!(progress.percent(), Some(43));
+}
+
+#[test]
+fn a_closed_demo_milestone_is_complete() {
+    let s = snapshot();
+
+    let complete = s
+        .groupings
+        .iter()
+        .filter(|g| g.status == GroupingStatus::Closed)
+        .any(|g| Progress::of(&g.id, &s.tickets).percent() == Some(100));
+
+    assert!(complete);
+}
+
+// --- Determinismo y reloj ---
+
+#[test]
+fn demo_snapshot_is_deterministic() {
+    assert_eq!(snapshot(), snapshot());
+}
+
+#[test]
+fn demo_is_not_updated_after_now() {
+    let s = snapshot();
+    let times = s
+        .tickets
+        .iter()
+        .map(|t| t.updated_at)
+        .chain(s.pull_requests.iter().map(|p| p.updated_at))
+        .chain(s.checks.iter().map(|c| c.updated_at))
+        .chain(s.alerts.iter().map(|a| a.created_at));
+
+    let future: Vec<_> = times.filter(|t| *t > now()).collect();
+
+    assert!(!s.tickets.is_empty());
+    assert_eq!(future, Vec::new());
+}
+
+// --- Nombres inventados ---
+
+#[test]
+fn demo_uses_only_invented_names() {
+    let s = snapshot();
+
+    assert!(!s.tickets.is_empty());
+    assert_eq!(real_looking_names(&s), Vec::<String>::new());
+}
+
+#[test]
+fn invented_name_check_rejects_a_real_host() {
+    let mut s = snapshot();
+    let ticket = s.tickets.first_mut().expect("el demo trae tickets");
+    ticket.url = "https://github.com/demo/bandeja/issues/1".to_owned();
+
+    assert_eq!(
+        real_looking_names(&s),
+        vec!["https://github.com/demo/bandeja/issues/1".to_owned()]
+    );
+}
+
+// --- Sin red ---
+
+#[test]
+fn demo_source_uses_only_domain_and_app() {
+    let source = include_str!("../demo.rs");
+
+    assert!(source.contains("use domain::"));
+    assert_eq!(foreign_uses(source), Vec::<&str>::new());
+}
+
+#[test]
+fn foreign_uses_rejects_network_and_other_crates() {
+    let source = "use domain::Ticket;\nuse std::net::TcpStream;\nuse transport::Sender;\n";
+
+    assert_eq!(
+        foreign_uses(source),
+        vec!["use std::net::TcpStream;", "use transport::Sender;"]
+    );
+}
