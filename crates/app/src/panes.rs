@@ -36,13 +36,15 @@ pub struct Widths {
     pub right: f32,
 }
 
-/// Los anchos pedidos y si el panel izquierdo está plegado. Los que se
-/// dibujan salen de `widths`, que los ajusta a la ventana.
+/// Los anchos pedidos, si el panel izquierdo está plegado y si el detalle
+/// está oculto. Los que se dibujan salen de `widths`, que los ajusta a la
+/// ventana.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Panes {
     left: f32,
     center: f32,
     folded: bool,
+    detail_hidden: bool,
 }
 
 impl Default for Panes {
@@ -51,6 +53,7 @@ impl Default for Panes {
             left: LEFT_START,
             center: CENTER_START,
             folded: false,
+            detail_hidden: false,
         }
     }
 }
@@ -65,10 +68,35 @@ impl Panes {
         self.folded = !self.folded;
     }
 
+    /// Si el panel derecho, el detalle, se ve.
+    pub fn is_detail_open(&self) -> bool {
+        !self.detail_hidden
+    }
+
+    /// La `×` del detalle lo oculta; el botón del centro lo vuelve a mostrar.
+    pub fn toggle_detail(&mut self) {
+        self.detail_hidden = !self.detail_hidden;
+    }
+
     /// Los anchos para una ventana de `window` de ancho. Si no caben, achica
     /// primero el centro y después el izquierdo, hasta sus mínimos. El derecho
     /// se queda con el resto, nunca negativo.
+    ///
+    /// Con el detalle oculto, el derecho mide 0, su borde no está y el centro
+    /// toma todo lo que queda, sin su máximo.
     pub fn widths(&self, window: f32) -> Widths {
+        if self.detail_hidden {
+            let room = window - BORDER;
+            let mut left = if self.folded { LEFT_FOLDED } else { self.left };
+            if !self.folded {
+                left = left.min(room - CENTER_MIN).max(LEFT_MIN);
+            }
+            return Widths {
+                left,
+                center: (room - left).max(CENTER_MIN),
+                right: 0.0,
+            };
+        }
         // Lo que pueden ocupar el izquierdo y el centro sin quitarle su
         // mínimo al derecho.
         let room = window - 2.0 * BORDER - RIGHT_MIN;
@@ -91,13 +119,26 @@ impl Panes {
             return false;
         }
         let now = self.widths(window);
-        let room = window - 2.0 * BORDER - RIGHT_MIN;
+        // Lo que pueden ocupar el izquierdo y el centro.
+        let room = if self.detail_hidden {
+            window - BORDER
+        } else {
+            window - 2.0 * BORDER - RIGHT_MIN
+        };
+        // El centro que el izquierdo tiene que respetar: oculto el detalle,
+        // el centro se estira y solo cuenta su mínimo.
+        let center_floor = if self.detail_hidden {
+            CENTER_MIN
+        } else {
+            now.center
+        };
         match border {
             Border::Left if self.folded => false,
+            Border::Center if self.detail_hidden => false,
             Border::Left => {
                 let left = (now.left + delta)
                     .min(LEFT_MAX)
-                    .min(room - now.center)
+                    .min(room - center_floor)
                     .max(LEFT_MIN);
                 // Sin cambio no se guarda: el ancho dibujado puede venir
                 // achicado por la ventana y pisaría el pedido.
@@ -264,6 +305,77 @@ mod tests {
 
         assert!(!panes.drag(Border::Left, 3.0, 780.0));
         assert_eq!(panes.widths(WIDE).left, LEFT_START);
+    }
+
+    // --- Detalle oculto ---
+
+    fn hidden() -> Panes {
+        let mut panes = Panes::default();
+        panes.toggle_detail();
+        panes
+    }
+
+    #[test]
+    fn detail_starts_open() {
+        assert!(Panes::default().is_detail_open());
+    }
+
+    #[test]
+    fn hidden_detail_gives_its_width_to_the_center() {
+        let mut panes = hidden();
+
+        assert!(!panes.is_detail_open());
+        // Un solo borde: el del panel izquierdo. El centro pasa su máximo.
+        assert_eq!(
+            panes.widths(WIDE),
+            widths(250.0, WIDE - 250.0 - BORDER, 0.0)
+        );
+        assert_eq!(panes.widths(800.0), widths(250.0, 545.0, 0.0));
+
+        panes.toggle_detail();
+        assert!(panes.is_detail_open());
+        assert_eq!(panes.widths(WIDE), Panes::default().widths(WIDE));
+    }
+
+    #[test]
+    fn hidden_detail_with_folded_left() {
+        let mut panes = hidden();
+        panes.toggle_folded();
+
+        assert_eq!(panes.widths(800.0), widths(56.0, 739.0, 0.0));
+    }
+
+    #[test]
+    fn hidden_detail_in_a_tiny_window_keeps_minimums() {
+        // 400 de ventana: 395 sin el borde. El izquierdo baja a su mínimo y el
+        // centro queda en el suyo, aunque no quepa.
+        assert_eq!(hidden().widths(400.0), widths(180.0, 280.0, 0.0));
+    }
+
+    #[test]
+    fn hidden_detail_center_border_does_not_move() {
+        let mut panes = hidden();
+
+        assert!(!panes.drag(Border::Center, -100.0, WIDE));
+        panes.toggle_detail();
+        assert_eq!(panes.widths(WIDE).center, CENTER_START);
+    }
+
+    #[test]
+    fn hidden_detail_left_border_still_moves_and_the_center_follows() {
+        let mut panes = hidden();
+
+        assert!(panes.drag(Border::Left, 40.0, WIDE));
+        assert_eq!(
+            panes.widths(WIDE),
+            widths(290.0, WIDE - 290.0 - BORDER, 0.0)
+        );
+        // En 800 el izquierdo llega a su máximo sin quitarle el mínimo al centro.
+        assert!(panes.drag(Border::Left, 500.0, 800.0));
+        assert_eq!(panes.widths(800.0), widths(LEFT_MAX, 375.0, 0.0));
+        // En 600 no hay lugar para crecer: el centro conserva su mínimo.
+        assert!(!panes.drag(Border::Left, 10.0, 600.0));
+        assert_eq!(panes.widths(600.0), widths(315.0, CENTER_MIN, 0.0));
     }
 
     #[test]
