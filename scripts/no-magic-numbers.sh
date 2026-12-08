@@ -3,7 +3,8 @@
 # de color (#fff, #5a7a57, #5a7a57cc) o un número con px (14px, 1.5px, -4px).
 # Los únicos que pueden tenerlos son los archivos de tokens: tokens/theme.slint
 # y tokens/metrics.slint. Ignora comentarios (// y /* */) y textos entre
-# comillas, para que "PR #12" o un comentario con 5px no fallen.
+# comillas, para que "PR #12" o un comentario con 5px no fallen. Lo que va en
+# una interpolación de un texto, "\{ … }", sí se revisa.
 # Salta target/, .tmp/, .worktrees/ y .git/.
 # Uso: scripts/no-magic-numbers.sh DIR
 # Sale con 0 si no hay nada, 1 si encuentra algo o DIR no existe.
@@ -22,11 +23,14 @@ fi
 # Imprime archivo:línea de cada hex o px fuera de comentarios y textos. Sale
 # con 1 si encontró alguno. Un comentario /* */ puede ocupar varias líneas; un
 # texto entre comillas no.
+# Una interpolación dentro de un texto, "… \{ expr } …", es código y se revisa.
+# Puede tener llaves y textos anidados: una pila guarda dónde se está. Cada
+# nivel es "s" (texto) o "i" (interpolación, con su cuenta de llaves abiertas).
 check_file() {
   awk '
     {
       code = ""
-      in_string = 0
+      sp = 0
       n = length($0)
       for (i = 1; i <= n; i++) {
         c = substr($0, i, 1)
@@ -35,14 +39,17 @@ check_file() {
           if (pair == "*/") { in_block = 0; i++ }
           continue
         }
-        if (in_string) {
-          if (c == "\\") i++
-          else if (c == "\"") in_string = 0
+        if (sp > 0 && stack[sp] == "s") {
+          if (pair == "\\{") { stack[++sp] = "i"; depth[sp] = 1; i++; code = code " " }
+          else if (c == "\\") i++
+          else if (c == "\"") sp--
           continue
         }
         if (pair == "//") break
         if (pair == "/*") { in_block = 1; i++; code = code " "; continue }
-        if (c == "\"") { in_string = 1; code = code " "; continue }
+        if (c == "\"") { stack[++sp] = "s"; code = code " "; continue }
+        if (sp > 0 && c == "{") depth[sp]++
+        if (sp > 0 && c == "}" && --depth[sp] == 0) { sp--; code = code " "; continue }
         code = code c
       }
       hex = code ~ /#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/

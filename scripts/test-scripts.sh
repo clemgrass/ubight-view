@@ -370,6 +370,18 @@ check no_magic_ve_codigo_tras_comentario_de_bloque 1 "main.slint:3" -- \
   nmn "$(magic_case tras-bloque main.slint $'/* abre\n cierra */\nRectangle { width: 8px; }')"
 check no_magic_ignora_identificadores_con_numeros 0 "" -- \
   nmn "$(magic_case ids main.slint 'Rectangle { width: Metrics.space-14; border-radius: Metrics.radius-2; }')"
+# Interpolación de Slint en un texto: "\{ … }" es código, no texto.
+check no_magic_acepta_px_literal_en_texto_sin_interpolacion 0 "" -- \
+  nmn "$(magic_case texto-px main.slint 'Text { text: "mide 4px y \{root.label}"; }')"
+# \\ es una barra escapada: el { que sigue es texto, no una interpolación.
+check no_magic_acepta_barra_escapada_antes_de_llave 0 "" -- \
+  nmn "$(magic_case barra main.slint 'Text { text: "c:\\{4px #fff}"; }')"
+check no_magic_rechaza_px_en_interpolacion 1 "main.slint:1" -- \
+  nmn "$(magic_case interp-px main.slint 'Text { text: "ancho \{root.width - 4px}"; }')"
+check no_magic_rechaza_hex_en_interpolacion 1 "main.slint:1" -- \
+  nmn "$(magic_case interp-hex main.slint 'Text { text: "color \{ #fff }"; }')"
+check no_magic_rechaza_px_tras_texto_anidado_en_interpolacion 1 "main.slint" -- \
+  nmn "$(magic_case interp-anidada main.slint 'Text { text: "a \{ ok ? "x}" : "y" } b \{ { 1 } + 2px }"; }')"
 check no_magic_salta_target 0 "" -- nmn "$(magic_case saltos target/x.slint 'Rectangle { width: 8px; }')"
 check no_magic_falla_sin_directorio 1 "no existe" -- nmn "$work/no-existe"
 check no_magic_sin_argumentos 1 "uso:" -- nmn
