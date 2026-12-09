@@ -118,25 +118,25 @@ pub fn count(tab: Tab, snapshot: &Snapshot) -> usize {
     }
 }
 
-// --- Qué entra: lo mismo para las filas y el número ---
+// --- Qué entra: lo mismo para las filas, el número y el detalle ---
 
-fn open_tickets(s: &Snapshot) -> impl Iterator<Item = &Ticket> {
+pub(crate) fn open_tickets(s: &Snapshot) -> impl Iterator<Item = &Ticket> {
     s.tickets.iter().filter(|t| !t.state.status.is_closed())
 }
 
-fn open_pull_requests(s: &Snapshot) -> impl Iterator<Item = &PullRequest> {
+pub(crate) fn open_pull_requests(s: &Snapshot) -> impl Iterator<Item = &PullRequest> {
     s.pull_requests
         .iter()
         .filter(|p| p.state == PullRequestState::Open)
 }
 
-fn open_groupings(s: &Snapshot) -> impl Iterator<Item = &Grouping> {
+pub(crate) fn open_groupings(s: &Snapshot) -> impl Iterator<Item = &Grouping> {
     s.groupings
         .iter()
         .filter(|g| g.status != GroupingStatus::Closed)
 }
 
-fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
+pub(crate) fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
     s.alerts
         .iter()
         .filter(|a| a.state.status == AlertStatus::Open)

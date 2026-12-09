@@ -12,7 +12,8 @@ use domain::{
 
 use crate::list::{
     Bar, Chip, SEPARATOR, Tone, alert_chips, alert_kind_name, check_chip, chip, kind_name, names,
-    pull_request_state_chips, service_name, ticket_status,
+    open_alerts, open_groupings, open_pull_requests, open_tickets, pull_request_state_chips,
+    service_name, ticket_status,
 };
 use crate::tabs::Tab;
 use crate::{Snapshot, dates};
@@ -64,29 +65,24 @@ pub struct Detail {
 }
 
 impl Detail {
-    /// El detalle de `id`, buscado entre las piezas de `tab`. `None` si no
-    /// está: por ejemplo, si un refresco lo sacó. `now` fija el año de las
-    /// fechas.
+    /// El detalle de `id`, buscado entre las piezas que muestra la lista de
+    /// `tab`, con sus mismos filtros. `None` si no está: por ejemplo, si un
+    /// refresco lo sacó o lo cerró. `now` fija el año de las fechas.
     pub fn of(tab: Tab, id: &ItemRef, snapshot: &Snapshot, now: Timestamp) -> Option<Self> {
         let s = snapshot;
         match tab {
-            Tab::Tickets => s
-                .tickets
-                .iter()
+            Tab::Tickets => open_tickets(s)
                 .find(|t| &t.id == id)
                 .map(|t| ticket(s, t, now)),
-            Tab::PullRequests => s
-                .pull_requests
-                .iter()
+            Tab::PullRequests => open_pull_requests(s)
                 .find(|p| &p.id == id)
                 .map(|p| pull_request(s, p, now)),
-            Tab::Groupings => s
-                .groupings
-                .iter()
+            Tab::Groupings => open_groupings(s)
                 .find(|g| &g.id == id)
                 .map(|g| grouping(s, g, now)),
+            // CI muestra todas las ejecuciones.
             Tab::Checks => s.checks.iter().find(|c| &c.id == id).map(|c| check(c, now)),
-            Tab::Security => s.alerts.iter().find(|a| &a.id == id).map(|a| alert(a, now)),
+            Tab::Security => open_alerts(s).find(|a| &a.id == id).map(|a| alert(a, now)),
         }
     }
 
@@ -403,11 +399,11 @@ fn alert(a: &SecurityAlert, now: Timestamp) -> Detail {
 
 #[cfg(test)]
 mod tests {
-    use domain::{ServiceId, Ticket, TicketState, TicketStatus};
+    use domain::{PullRequestState, ServiceId, Ticket, TicketState, TicketStatus};
 
     use super::*;
     use crate::demo;
-    use crate::list::Tone;
+    use crate::list::{List, Tone};
 
     fn github(id: &str) -> ItemRef {
         ItemRef::new(ServiceId::new("github"), id)
@@ -548,14 +544,23 @@ mod tests {
     }
 
     #[test]
-    fn closed_ticket_shows_its_bar_but_no_rise() {
-        let closed = detail(Tab::Tickets, &github("demo/bandeja#13"));
+    fn chosen_ticket_that_closes_has_no_detail() {
+        // Un refresco trae DEMO-11 hecho: sale de la lista y del detalle.
+        let mut s = demo::snapshot();
+        let csv = jira("10011");
+        for t in &mut s.tickets {
+            if t.id == csv {
+                t.state = TicketState::new(TicketStatus::Done, "Listo");
+            }
+        }
 
-        assert_eq!(chips(&closed), vec!["Hecho", "ui"]);
-        assert_eq!(closed.fields[0].value, "CLOSED · COMPLETED");
+        assert_eq!(Detail::of(Tab::Tickets, &csv, &s, demo::now()), None);
+        let list = List::of(Tab::Tickets, &s, demo::now()).with_chosen(Some(&csv));
+        assert!(list.rows.iter().all(|r| !r.selected));
+        // #13 ya venía cerrado en el demo.
         assert_eq!(
-            boxes(&closed),
-            vec!["Milestone Bandeja jugable · 43% · 3 de 7 tickets cerrados · -"]
+            Detail::of(Tab::Tickets, &github("demo/bandeja#13"), &s, demo::now()),
+            None
         );
     }
 
@@ -784,12 +789,59 @@ mod tests {
             vec!["Estado en GitHub: open", "Creada: 7 dic"]
         );
 
-        let fixed = detail(Tab::Security, &github("demo/bandeja/dependabot/2"));
-        assert_eq!(fixed.fields[0].value, "fixed");
-        assert_eq!(chips(&fixed), vec!["Media"]);
+        let dependency = detail(Tab::Security, &github("demo/bandeja/dependabot/1"));
+        assert_eq!(dependency.header, "GitHub · Dependencia");
+        assert_eq!(chips(&dependency), vec!["[Alta]"]);
     }
 
     // --- Lo que no está ---
+
+    #[test]
+    fn merged_pull_request_has_no_detail() {
+        // Un refresco trae #40 mergeado: ya no diría "Con el merge, …".
+        let mut s = demo::snapshot();
+        let barra = github("demo/bandeja#40");
+        for p in &mut s.pull_requests {
+            if p.id == barra {
+                p.state = PullRequestState::Merged;
+            }
+        }
+
+        assert_eq!(Detail::of(Tab::PullRequests, &barra, &s, demo::now()), None);
+        // #38 ya venía mergeado y #39 cerrado sin merge.
+        for id in ["demo/bandeja#38", "demo/bandeja#39"] {
+            assert_eq!(
+                Detail::of(Tab::PullRequests, &github(id), &s, demo::now()),
+                None,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn closed_grouping_and_closed_alert_have_no_detail() {
+        let s = demo::snapshot();
+
+        // "Prototipo" está cerrada; la alerta dependabot/2, arreglada.
+        assert_eq!(
+            Detail::of(
+                Tab::Groupings,
+                &github("demo/bandeja/milestone/2"),
+                &s,
+                demo::now()
+            ),
+            None
+        );
+        assert_eq!(
+            Detail::of(
+                Tab::Security,
+                &github("demo/bandeja/dependabot/2"),
+                &s,
+                demo::now()
+            ),
+            None
+        );
+    }
 
     #[test]
     fn missing_id_or_id_of_another_tab_has_no_detail() {
