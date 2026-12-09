@@ -1,0 +1,89 @@
+# Guion de evidencia de "Te necesita" y los bots (#31).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/te-necesita.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-08-te-necesita-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x437, como paneles.toml: el izquierdo mide 210, el centro 280 (x 215 a
+# 495) y el detalle 300. Las pestañas ocupan tres líneas: Tickets y PRs (y
+# 63), Agrupaciones y CI (y 99), Seguridad y el + (y 135). La lista empieza en
+# y 165. Con otro tamaño, un clic que no cae en nada detiene el guion; la
+# captura 01 muestra dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# Al abrir: "Todo" elegido y "Te necesita" con su número en warn.
+[[step]]
+capture = "01-todo"
+
+# "Te necesita": Tickets muestra solo DEMO-11, mío y en curso. Los números
+# de las pestañas siguen al filtro.
+[[step]]
+click = { x = 100, y = 113 }
+
+[[step]]
+capture = "02-te-necesita-tickets"
+
+# La fila lleva su motivo primero; el detalle lo repite en "Te necesita".
+[[step]]
+click = { x = 300, y = 200 }
+
+[[step]]
+capture = "03-fila-con-motivo"
+
+# PRs: revisión pedida, mi CI fallido y cambios pedidos. El primero es de
+# deps-demo, un bot que solo reconoce la lista.
+[[step]]
+click = { x = 360, y = 63 }
+
+[[step]]
+capture = "04-prs"
+
+[[step]]
+click = { x = 300, y = 200 }
+
+[[step]]
+capture = "05-pr-de-bot"
+
+# Agrupaciones y CI no entran en "Te necesita" y lo dicen.
+[[step]]
+click = { x = 290, y = 99 }
+
+[[step]]
+capture = "06-agrupaciones-vacia"
+
+[[step]]
+click = { x = 390, y = 99 }
+
+[[step]]
+capture = "07-ci-vacia"
+
+# Seguridad: las alertas nuevas, con el aviso de demo/motor.
+[[step]]
+click = { x = 270, y = 135 }
+
+[[step]]
+capture = "08-seguridad"
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "09-te-necesita-oscuro"
+
+# De vuelta en "Todo": vuelven todas las filas.
+[[step]]
+click = { x = 100, y = 75 }
+
+[[step]]
+capture = "10-te-necesita-de-vuelta-en-todo"
+
+[[step]]
+quit = true
