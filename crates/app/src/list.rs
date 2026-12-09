@@ -632,7 +632,7 @@ mod tests {
         );
         assert_eq!(
             chips(row(&prs, "Actualizar las acciones de CI")),
-            vec!["GitHub", "CI en curso", "dependencies"]
+            vec!["GitHub", "Revisión pedida", "CI en curso", "dependencies"]
         );
     }
 
@@ -805,6 +805,7 @@ mod tests {
                 "Token de prueba de demo",
                 "demo/ruta-sin-validar · CodeQL",
                 "parser-demo · GHSA-d3m0-0001-0001",
+                "util-demo · GHSA-d3m0-0003-0003",
             ]
         );
     }
@@ -875,7 +876,7 @@ mod tests {
             alerts.notices,
             vec!["No disponible en demo/motor: sin permiso."]
         );
-        assert_eq!(alerts.rows.len(), 3);
+        assert_eq!(alerts.rows.len(), 4);
         assert_eq!(alerts.empty, None);
         assert!(list(Tab::Tickets).notices.is_empty());
     }
@@ -928,7 +929,7 @@ mod tests {
         let s = demo::snapshot();
         let counts: Vec<usize> = Tab::ALL.iter().map(|&tab| count(tab, &s)).collect();
 
-        assert_eq!(counts, vec![13, 6, 7, 5, 3]);
+        assert_eq!(counts, vec![13, 6, 7, 5, 4]);
         for tab in Tab::ALL {
             assert_eq!(count(tab, &s), list(tab).rows.len(), "{tab:?}");
         }

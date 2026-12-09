@@ -1,6 +1,6 @@
 //! Los datos neutrales de una carga.
 
-use domain::{Check, Grouping, ItemRef, PullRequest, SecurityAlert, Ticket};
+use domain::{Check, Grouping, ItemRef, Me, PullRequest, SecurityAlert, Ticket};
 
 /// Todo lo que entrega una carga, con los tipos neutrales de `domain`.
 ///
@@ -16,6 +16,8 @@ pub struct Snapshot {
     /// Capacidades que un proyecto no entregó, como la seguridad sin permiso.
     /// No es un error de la app: la pestaña lo dice (0012).
     pub unavailable: Vec<Unavailable>,
+    /// Quién soy yo en cada servicio. Lo usa "Te necesita".
+    pub me: Me,
 }
 
 /// Una capacidad de un servicio (0012). Cada una es un mod.

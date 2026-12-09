@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 
 use domain::{
-    AlertKind, Block, GroupingKind, GroupingStatus, ItemRef, Mergeable, Person, Progress,
-    PullRequestState, ReviewDecision, ServiceId, Severity, TicketStatus, View, blocks,
+    AlertKind, AlertStatus, Author, Block, GroupingKind, GroupingStatus, ItemRef, Mergeable, Need,
+    Person, Progress, PullRequestState, ReviewDecision, ServiceId, Severity, TicketStatus, View,
+    alert_needs, blocks, pull_request_needs, ticket_needs,
 };
 
-use super::{now, snapshot, views};
+use super::{context, now, snapshot, views};
 use crate::{Capability, Reason, Snapshot, Unavailable};
 
 // --- Chequeos que usan los tests ---
@@ -562,4 +563,109 @@ fn pieces_of_counts_only_the_project() {
 
     assert!(pieces_of(&s, Capability::Security, &bandeja) > 0);
     assert_eq!(pieces_of(&s, Capability::Security, &band), 0);
+}
+
+// --- Te necesita y bots ---
+
+/// Los motivos de cada pieza abierta del demo, por título. Las que no tienen
+/// motivo van con la lista vacía.
+fn needs_by_title(s: &Snapshot) -> Vec<(String, Vec<Need>)> {
+    let since = context().since();
+    let mut out = Vec::new();
+    for t in s.tickets.iter().filter(|t| !t.state.status.is_closed()) {
+        out.push((
+            t.title.clone(),
+            ticket_needs(t, &s.me).into_iter().collect(),
+        ));
+    }
+    for p in s
+        .pull_requests
+        .iter()
+        .filter(|p| p.state == PullRequestState::Open)
+    {
+        out.push((p.title.clone(), pull_request_needs(p, &s.me)));
+    }
+    for a in s
+        .alerts
+        .iter()
+        .filter(|a| a.state.status == AlertStatus::Open)
+    {
+        out.push((a.title.clone(), alert_needs(a, since).into_iter().collect()));
+    }
+    out
+}
+
+#[test]
+fn demo_me_is_ana_in_both_services() {
+    let s = snapshot();
+    let person = |id: &str| Person {
+        id: id.to_owned(),
+        name: id.to_owned(),
+    };
+
+    assert!(s.me.is(&ServiceId::new("github"), &person("ana-demo")));
+    assert!(s.me.is(&ServiceId::new("jira"), &person("demo-ana")));
+    assert!(!s.me.is(&ServiceId::new("github"), &person("beto-demo")));
+}
+
+#[test]
+fn demo_has_a_piece_for_each_need() {
+    let found: HashSet<Need> = needs_by_title(&snapshot())
+        .into_iter()
+        .flat_map(|(_, needs)| needs)
+        .collect();
+
+    for need in [
+        Need::ReviewRequested,
+        Need::ChecksFailed,
+        Need::ChangesRequested,
+        Need::TicketInProgress,
+        Need::NewAlert,
+    ] {
+        assert!(found.contains(&need), "{need:?}");
+    }
+}
+
+#[test]
+fn demo_has_open_pieces_that_do_not_need_me() {
+    let without: Vec<String> = needs_by_title(&snapshot())
+        .into_iter()
+        .filter(|(_, needs)| needs.is_empty())
+        .map(|(title, _)| title)
+        .collect();
+
+    // Mío, borrador con CI ok; mío y pendiente; una alerta abierta vieja.
+    for title in [
+        "Modo oscuro",
+        "Caché en disco",
+        "util-demo · GHSA-d3m0-0003-0003",
+    ] {
+        assert!(without.iter().any(|t| t == title), "{title}");
+    }
+}
+
+#[test]
+fn demo_has_a_bot_by_type_and_one_only_by_the_list() {
+    let s = snapshot();
+    let bots = context().bots;
+    let authors: Vec<&Author> = s
+        .pull_requests
+        .iter()
+        .filter_map(|p| p.author.as_ref())
+        .collect();
+
+    assert!(authors.iter().any(|a| a.is_bot));
+    assert!(authors.iter().any(|a| !a.is_bot && bots.is_bot(a)));
+    assert!(authors.iter().any(|a| !bots.is_bot(a)));
+}
+
+#[test]
+fn a_bot_pull_request_needs_me() {
+    let s = snapshot();
+    let bots = context().bots;
+
+    assert!(s.pull_requests.iter().any(|p| {
+        p.author.as_ref().is_some_and(|a| bots.is_bot(a))
+            && !pull_request_needs(p, &s.me).is_empty()
+    }));
 }

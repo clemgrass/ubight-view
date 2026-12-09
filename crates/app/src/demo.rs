@@ -12,21 +12,26 @@
 //! - "Bandeja jugable" copia el prototipo: 3 de 7 cerrados, con los tres
 //!   bloques de la barra.
 //! - "Ideas sueltas" es la agrupación vacía.
-//! - `ana-demo` cae en cada regla de "Te necesita": revisión pedida, PR suyo
-//!   con CI fallido o cambios pedidos, ticket en curso y alerta nueva.
+//! - `ana-demo` es "yo" (`demo-ana` en Jira) y cae en cada regla de "Te
+//!   necesita": revisión pedida (también en un PR de bot), PR suyo con CI
+//!   fallido o cambios pedidos, ticket en curso y alerta nueva. Otras piezas
+//!   suyas no caen: un borrador con CI ok, tickets pendientes y una alerta
+//!   abierta vieja.
+//! - Dos bots: `renovate-demo[bot]` de tipo `Bot` y `deps-demo`, cuenta
+//!   normal que solo reconoce la lista de `context()`.
 //! - La seguridad de `demo/motor` no está disponible, sin permiso (0012).
 //!
 //! Todo vínculo apunta a algo del snapshot. El epic `epic:10001` está como
 //! agrupación y no como ticket, porque un epic va a `Grouping` (matriz §2).
 
 use domain::{
-    AlertKind, AlertState, AlertStatus, Author, Check, CheckStatus, Grouping, GroupingKind,
-    GroupingStatus, ItemRef, Mergeable, Person, PullRequest, PullRequestState, ReviewDecision,
+    AlertKind, AlertState, AlertStatus, Author, Bots, Check, CheckStatus, Grouping, GroupingKind,
+    GroupingStatus, ItemRef, Me, Mergeable, Person, PullRequest, PullRequestState, ReviewDecision,
     SecretValidity, SecurityAlert, ServiceId, Severity, Ticket, TicketState, TicketStatus,
     Timestamp, View,
 };
 
-use crate::{Capability, Reason, Snapshot, Unavailable};
+use crate::{Capability, Context, Reason, Snapshot, Unavailable};
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +43,9 @@ const BANDEJA: &str = "demo/bandeja";
 const MOTOR: &str = "demo/motor";
 /// La clave del proyecto de Jira.
 const JIRA_PROJECT: &str = "DEMO";
+/// Un bot con cuenta normal, como un Renovate con PAT: solo lo reconoce la
+/// lista de bots.
+const DEPS_BOT: &str = "deps-demo";
 
 /// El instante al que están anclados los datos: 2026-12-08 12:00 UTC.
 ///
@@ -55,7 +63,25 @@ pub fn snapshot() -> Snapshot {
         checks: checks(),
         alerts: alerts(),
         unavailable: unavailable(),
+        me: me(),
     }
+}
+
+/// El contexto de `--demo`: el reloj fijo y la lista de bots, con
+/// `deps-demo`, un bot con cuenta normal. La lista real viene de la config
+/// (#32).
+pub fn context() -> Context {
+    Context {
+        bots: Bots::new([DEPS_BOT]),
+        ..Context::new(now())
+    }
+}
+
+/// Yo en el demo: `ana-demo` en GitHub y `demo-ana` en Jira.
+fn me() -> Me {
+    Me::default()
+        .with(ServiceId::new("github"), "ana-demo")
+        .with(ServiceId::new("jira"), ana_jira().id)
 }
 
 /// Las vistas demo del panel izquierdo. Las reales vienen de la config (#34).
@@ -454,9 +480,12 @@ fn pull_requests() -> Vec<PullRequest> {
                 "renovate/parser-demo-2.x",
             )
         },
-        // Bot con cuenta normal: solo lo reconoce la lista configurable.
+        // Bot con cuenta normal: solo lo reconoce la lista configurable. Pide
+        // revisión a ana-demo: un PR de bot en "Te necesita".
         PullRequest {
             mergeable: Mergeable::Unknown,
+            review: Some(ReviewDecision::ReviewRequired),
+            requested_reviewers: vec![login("ana-demo")],
             checks: Some(CheckStatus::Pending),
             labels: vec!["dependencies".to_owned()],
             updated_at: at(-HOUR),
@@ -464,7 +493,7 @@ fn pull_requests() -> Vec<PullRequest> {
                 MOTOR,
                 11,
                 "Actualizar las acciones de CI",
-                "deps-demo",
+                DEPS_BOT,
                 "deps/acciones-ci",
             )
         },
@@ -517,7 +546,7 @@ fn checks() -> Vec<Check> {
             ..run(MOTOR, 7102, "Release", CheckStatus::Success, "main")
         },
         Check {
-            actor: Some(login("deps-demo")),
+            actor: Some(login(DEPS_BOT)),
             ..run(MOTOR, 7103, "CI", CheckStatus::Pending, "deps/acciones-ci")
         },
     ]
@@ -590,6 +619,17 @@ fn alerts() -> Vec<SecurityAlert> {
             secret(SecretValidity::Active),
             "Token de prueba de demo",
         ),
+        // Abierta pero vieja: no entra en "Te necesita".
+        SecurityAlert {
+            severity: Some(Severity::Low),
+            created_at: at(-20 * DAY),
+            ..alert(
+                BANDEJA,
+                "dependabot/3",
+                AlertKind::Dependency,
+                "util-demo · GHSA-d3m0-0003-0003",
+            )
+        },
         SecurityAlert {
             state: AlertState::new(AlertStatus::Closed, "resolved"),
             created_at: at(-40 * DAY),
