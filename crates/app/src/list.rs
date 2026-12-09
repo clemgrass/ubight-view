@@ -39,11 +39,15 @@ pub struct Bar {
 /// Una fila, lista para dibujar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
+    /// La pieza de la fila: la que se elige para el detalle.
+    pub id: ItemRef,
     pub title: String,
     pub subtitle: String,
     pub chips: Vec<Chip>,
     /// Solo en Agrupaciones, y solo si la agrupación tiene tickets.
     pub bar: Option<Bar>,
+    /// Si es la elegida de la pestaña.
+    pub selected: bool,
 }
 
 /// Lo que muestra una pestaña.
@@ -93,6 +97,16 @@ impl List {
     }
 }
 
+impl List {
+    /// Marca la fila de `chosen`. Si no está, ninguna queda marcada.
+    pub fn with_chosen(mut self, chosen: Option<&ItemRef>) -> Self {
+        for row in &mut self.rows {
+            row.selected = chosen == Some(&row.id);
+        }
+        self
+    }
+}
+
 /// Cuántas filas tiene `tab`, sin armar los textos.
 pub fn count(tab: Tab, snapshot: &Snapshot) -> usize {
     match tab {
@@ -104,25 +118,25 @@ pub fn count(tab: Tab, snapshot: &Snapshot) -> usize {
     }
 }
 
-// --- Qué entra: lo mismo para las filas y el número ---
+// --- Qué entra: lo mismo para las filas, el número y el detalle ---
 
-fn open_tickets(s: &Snapshot) -> impl Iterator<Item = &Ticket> {
+pub(crate) fn open_tickets(s: &Snapshot) -> impl Iterator<Item = &Ticket> {
     s.tickets.iter().filter(|t| !t.state.status.is_closed())
 }
 
-fn open_pull_requests(s: &Snapshot) -> impl Iterator<Item = &PullRequest> {
+pub(crate) fn open_pull_requests(s: &Snapshot) -> impl Iterator<Item = &PullRequest> {
     s.pull_requests
         .iter()
         .filter(|p| p.state == PullRequestState::Open)
 }
 
-fn open_groupings(s: &Snapshot) -> impl Iterator<Item = &Grouping> {
+pub(crate) fn open_groupings(s: &Snapshot) -> impl Iterator<Item = &Grouping> {
     s.groupings
         .iter()
         .filter(|g| g.status != GroupingStatus::Closed)
 }
 
-fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
+pub(crate) fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
     s.alerts
         .iter()
         .filter(|a| a.state.status == AlertStatus::Open)
@@ -130,7 +144,7 @@ fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
 
 // --- Filas de cada pestaña ---
 
-fn chip(text: impl Into<String>, tone: Tone) -> Chip {
+pub(crate) fn chip(text: impl Into<String>, tone: Tone) -> Chip {
     Chip {
         text: text.into(),
         tone,
@@ -184,21 +198,16 @@ fn ticket_rows(s: &Snapshot) -> Vec<Row> {
             }
 
             let mut chips = vec![chip(service_name(&t.id.service), Tone::Neutral)];
-            chips.push(chip(
-                if t.state.status == TicketStatus::InProgress {
-                    "En curso"
-                } else {
-                    "Pendiente"
-                },
-                Tone::Neutral,
-            ));
+            chips.push(chip(ticket_status(t.state.status), Tone::Neutral));
             chips.extend(t.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &t.groupings));
             Row {
+                id: t.id.clone(),
                 title: t.title.clone(),
                 subtitle: subtitle.join(SEPARATOR),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -215,38 +224,16 @@ fn pull_request_rows(s: &Snapshot) -> Vec<Row> {
                 .as_ref()
                 .map_or("sin autor", |a| a.person.name.as_str());
             let mut chips = vec![chip(service_name(&p.id.service), Tone::Neutral)];
-            if p.is_draft {
-                chips.push(chip("Borrador", Tone::Neutral));
-            }
-            if p.author.as_ref().is_some_and(|a| a.is_bot) {
-                chips.push(chip("Bot", Tone::Neutral));
-            }
-            match p.review {
-                Some(ReviewDecision::ReviewRequired) => {
-                    chips.push(chip("Revisión pedida", Tone::Neutral));
-                }
-                Some(ReviewDecision::ChangesRequested) => {
-                    chips.push(chip("Cambios pedidos", Tone::Warn));
-                }
-                Some(ReviewDecision::Approved) => chips.push(chip("Aprobado", Tone::Good)),
-                None => {}
-            }
-            if p.mergeable == Mergeable::Conflicting {
-                chips.push(chip("Conflicto", Tone::Warn));
-            }
-            match p.checks {
-                Some(CheckStatus::Success) => chips.push(chip("CI ok", Tone::Good)),
-                Some(CheckStatus::Failure) => chips.push(chip("CI falló", Tone::Bad)),
-                Some(CheckStatus::Pending) => chips.push(chip("CI en curso", Tone::Neutral)),
-                None => {}
-            }
+            chips.extend(pull_request_state_chips(p));
             chips.extend(p.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &p.groupings));
             Row {
+                id: p.id.clone(),
                 title: p.title.clone(),
                 subtitle: [p.key.as_str(), author, p.branch.as_str()].join(SEPARATOR),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -266,14 +253,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
         .into_iter()
         .map(|g| {
             let progress = Progress::of(&g.id, &s.tickets);
-            let kind = match g.kind {
-                GroupingKind::Milestone => "Milestone",
-                GroupingKind::Sprint => "Sprint",
-                GroupingKind::Epic => "Epic",
-                GroupingKind::Version => "Versión",
-                GroupingKind::Cycle => "Cycle",
-                GroupingKind::Module => "Module",
-            };
+            let kind = kind_name(g.kind);
             let due = g.due.map_or("sin fecha".to_owned(), |due| {
                 format!("vence {}", dates::short(due, now))
             });
@@ -286,6 +266,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 chips.push(chip("Próxima", Tone::Neutral));
             }
             Row {
+                id: g.id.clone(),
                 title: g.name.clone(),
                 subtitle: [kind, due.as_str(), tally.as_str()].join(SEPARATOR),
                 chips,
@@ -293,6 +274,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                     percent,
                     blocks: blocks(&g.id, &s.tickets, &s.pull_requests),
                 }),
+                selected: false,
             }
         })
         .collect()
@@ -327,16 +309,14 @@ fn check_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
             if c.attempt > 1 {
                 subtitle.push(format!("intento {}", c.attempt));
             }
-            let status = match c.status {
-                CheckStatus::Failure => chip("Falló", Tone::Bad),
-                CheckStatus::Pending => chip("En curso", Tone::Neutral),
-                CheckStatus::Success => chip("Ok", Tone::Good),
-            };
+            let status = check_chip(c.status);
             Row {
+                id: c.id.clone(),
                 title,
                 subtitle: subtitle.join(SEPARATOR),
                 chips: vec![chip(service_name(&c.id.service), Tone::Neutral), status],
                 bar: None,
+                selected: false,
             }
         })
         .collect()
@@ -361,27 +341,11 @@ fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
     alerts
         .into_iter()
         .map(|a| {
-            let kind = match a.kind {
-                AlertKind::Dependency => "Dependencia",
-                AlertKind::Code => "Código",
-                AlertKind::Secret { .. } => "Secreto",
-            };
+            let kind = alert_kind_name(a.kind);
             let mut chips = vec![chip(service_name(&a.id.service), Tone::Neutral)];
-            match a.severity {
-                Some(Severity::Critical) => chips.push(chip("Crítica", Tone::Bad)),
-                Some(Severity::High) => chips.push(chip("Alta", Tone::Warn)),
-                Some(Severity::Medium) => chips.push(chip("Media", Tone::Neutral)),
-                Some(Severity::Low) => chips.push(chip("Baja", Tone::Neutral)),
-                None => {}
-            }
-            if let AlertKind::Secret { validity } = a.kind {
-                chips.push(match validity {
-                    SecretValidity::Active => chip("Activo", Tone::Bad),
-                    SecretValidity::Inactive => chip("Inactivo", Tone::Neutral),
-                    SecretValidity::Unknown => chip("Validez desconocida", Tone::Neutral),
-                });
-            }
+            chips.extend(alert_chips(a));
             Row {
+                id: a.id.clone(),
                 title: a.title.clone(),
                 subtitle: format!(
                     "{kind}{SEPARATOR}creada {}",
@@ -389,20 +353,114 @@ fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
                 ),
                 chips,
                 bar: None,
+                selected: false,
             }
         })
         .collect()
 }
 
-/// Separa las partes de un subtítulo.
-const SEPARATOR: &str = " · ";
+// --- Textos que comparten la lista y el detalle ---
 
-fn names<'a>(names: impl Iterator<Item = &'a str>) -> String {
+/// El estado neutral de un ticket.
+pub(crate) fn ticket_status(status: TicketStatus) -> &'static str {
+    match status {
+        TicketStatus::Pending => "Pendiente",
+        TicketStatus::InProgress => "En curso",
+        TicketStatus::Done => "Hecho",
+        TicketStatus::Discarded => "Descartado",
+    }
+}
+
+/// Los chips de estado de un PR: borrador, bot, revisión, conflicto y CI.
+pub(crate) fn pull_request_state_chips(p: &PullRequest) -> Vec<Chip> {
+    let mut chips = Vec::new();
+    if p.is_draft {
+        chips.push(chip("Borrador", Tone::Neutral));
+    }
+    if p.author.as_ref().is_some_and(|a| a.is_bot) {
+        chips.push(chip("Bot", Tone::Neutral));
+    }
+    match p.review {
+        Some(ReviewDecision::ReviewRequired) => {
+            chips.push(chip("Revisión pedida", Tone::Neutral));
+        }
+        Some(ReviewDecision::ChangesRequested) => {
+            chips.push(chip("Cambios pedidos", Tone::Warn));
+        }
+        Some(ReviewDecision::Approved) => chips.push(chip("Aprobado", Tone::Good)),
+        None => {}
+    }
+    if p.mergeable == Mergeable::Conflicting {
+        chips.push(chip("Conflicto", Tone::Warn));
+    }
+    match p.checks {
+        Some(CheckStatus::Success) => chips.push(chip("CI ok", Tone::Good)),
+        Some(CheckStatus::Failure) => chips.push(chip("CI falló", Tone::Bad)),
+        Some(CheckStatus::Pending) => chips.push(chip("CI en curso", Tone::Neutral)),
+        None => {}
+    }
+    chips
+}
+
+/// El tipo de una agrupación, en español.
+pub(crate) fn kind_name(kind: GroupingKind) -> &'static str {
+    match kind {
+        GroupingKind::Milestone => "Milestone",
+        GroupingKind::Sprint => "Sprint",
+        GroupingKind::Epic => "Epic",
+        GroupingKind::Version => "Versión",
+        GroupingKind::Cycle => "Cycle",
+        GroupingKind::Module => "Module",
+    }
+}
+
+/// El chip del estado de una corrida de CI.
+pub(crate) fn check_chip(status: CheckStatus) -> Chip {
+    match status {
+        CheckStatus::Failure => chip("Falló", Tone::Bad),
+        CheckStatus::Pending => chip("En curso", Tone::Neutral),
+        CheckStatus::Success => chip("Ok", Tone::Good),
+    }
+}
+
+/// El tipo de una alerta, en español.
+pub(crate) fn alert_kind_name(kind: AlertKind) -> &'static str {
+    match kind {
+        AlertKind::Dependency => "Dependencia",
+        AlertKind::Code => "Código",
+        AlertKind::Secret { .. } => "Secreto",
+    }
+}
+
+/// Los chips de una alerta: severidad y, en un secreto, validez.
+pub(crate) fn alert_chips(a: &SecurityAlert) -> Vec<Chip> {
+    let mut chips = Vec::new();
+    match a.severity {
+        Some(Severity::Critical) => chips.push(chip("Crítica", Tone::Bad)),
+        Some(Severity::High) => chips.push(chip("Alta", Tone::Warn)),
+        Some(Severity::Medium) => chips.push(chip("Media", Tone::Neutral)),
+        Some(Severity::Low) => chips.push(chip("Baja", Tone::Neutral)),
+        None => {}
+    }
+    if let AlertKind::Secret { validity } = a.kind {
+        chips.push(match validity {
+            SecretValidity::Active => chip("Activo", Tone::Bad),
+            SecretValidity::Inactive => chip("Inactivo", Tone::Neutral),
+            SecretValidity::Unknown => chip("Validez desconocida", Tone::Neutral),
+        });
+    }
+    chips
+}
+
+/// Separa las partes de un subtítulo.
+pub(crate) const SEPARATOR: &str = " · ";
+
+pub(crate) fn names<'a>(names: impl Iterator<Item = &'a str>) -> String {
     names.collect::<Vec<_>>().join(", ")
 }
 
 /// El nombre de un servicio para un chip. Uno que no se conoce va tal cual.
-fn service_name(service: &ServiceId) -> String {
+pub(crate) fn service_name(service: &ServiceId) -> String {
     match service.as_str() {
         "github" => "GitHub".to_owned(),
         "jira" => "Jira".to_owned(),
@@ -875,6 +933,51 @@ mod tests {
             assert_eq!(count(tab, &s), list(tab).rows.len(), "{tab:?}");
         }
         assert_eq!(count(Tab::Tickets, &Snapshot::default()), 0);
+    }
+
+    // --- Fila elegida ---
+
+    fn selected(list: &List) -> Vec<&str> {
+        list.rows
+            .iter()
+            .filter(|r| r.selected)
+            .map(|r| r.title.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn chosen_row_is_marked() {
+        let prs = list(Tab::PullRequests);
+        let id = row(&prs, "Caché en disco").id.clone();
+
+        let prs = prs.with_chosen(Some(&id));
+
+        assert_eq!(selected(&prs), vec!["Caché en disco"]);
+    }
+
+    #[test]
+    fn rows_carry_the_id_of_their_piece() {
+        let s = demo::snapshot();
+        let tickets = list(Tab::Tickets);
+        let groupings = list(Tab::Groupings);
+
+        let csv = row(&tickets, "Exportar a CSV");
+        assert_eq!(
+            s.tickets.iter().find(|t| t.id == csv.id).map(|t| &t.key),
+            Some(&"DEMO-11".to_owned())
+        );
+        let sprint = row(&groupings, "Sprint 7");
+        assert_eq!(sprint.id, ItemRef::new(ServiceId::new("jira"), "sprint:7"));
+    }
+
+    #[test]
+    fn chosen_that_is_not_in_the_list_marks_nothing() {
+        let tickets = list(Tab::Tickets);
+        // Un PR no está en la lista de tickets, aunque exista.
+        let pr = row(&list(Tab::PullRequests), "Modo oscuro").id.clone();
+
+        assert!(selected(&tickets.clone().with_chosen(Some(&pr))).is_empty());
+        assert!(selected(&tickets.with_chosen(None)).is_empty());
     }
 
     #[test]

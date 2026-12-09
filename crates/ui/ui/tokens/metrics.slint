@@ -52,10 +52,16 @@ export global Metrics {
     // Línea fina: bordes de chips, bloques con PR y separadores de filas.
     out property <length> hairline: 1px;
 
-    // Barra de la agrupación en la lista: bloque de 8 de alto y línea de 2
-    // para el ticket abierto (0017).
+    // Barra de la agrupación: bloque de 8 de alto en la lista, de 14 en el
+    // detalle y de 10 en "Lo que falta", con una línea de 2 para el ticket
+    // abierto (0017).
     out property <length> block-height-8: 8px;
+    out property <length> block-height-10: 10px;
+    out property <length> block-height-14: 14px;
     out property <length> block-open-line: 2px;
+
+    // Detalle: ancho de la etiqueta de un campo, a la izquierda del valor.
+    out property <length> field-label-width: 110px;
 
     // Anillo del foco del teclado.
     out property <length> focus-ring: 2px;

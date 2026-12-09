@@ -1,0 +1,300 @@
+// El panel derecho: el detalle de la fila elegida (#30). Sin lógica: dibuja
+// lo que llega de app::detail y avisa con callbacks. Todo es texto plano: lo
+// que viene de un servicio no se interpreta. Sin fila elegida muestra una
+// ayuda y "Acerca de". La × de arriba no vive aquí: es el botón de
+// main.slint que oculta y muestra el detalle, y el panel le deja su lugar.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Button } from "button.slint";
+import { Chip, ChipItem } from "chip.slint";
+import { BlockBar, BlockKind } from "block-bar.slint";
+
+// Lo mismo que app::detail::Field.
+export struct DetailField {
+    label: string,
+    value: string,
+}
+
+// Lo mismo que app::detail::GroupingBox. Sin cuánto sube, has-rise va en
+// false.
+export struct DetailGrouping {
+    label: string,
+    percent: string,
+    blocks: [BlockKind],
+    tally: string,
+    rise: string,
+    has-rise: bool,
+}
+
+// Lo mismo que app::detail::Pending.
+export struct PendingTicket {
+    title: string,
+    key: string,
+    kind: BlockKind,
+}
+
+// Lo mismo que app::detail::Detail. Sin % grande o sin nota, el has- va en
+// false.
+export struct DetailData {
+    header: string,
+    title: string,
+    percent: string,
+    has-percent: bool,
+    chips: [ChipItem],
+    note: string,
+    has-note: bool,
+    fields: [DetailField],
+    groupings: [DetailGrouping],
+    pending: [PendingTicket],
+}
+
+// Una etiqueta en mayúsculas, como las del prototipo.
+component Label inherits Text {
+    color: Theme.muted;
+    font-size: Metrics.font-11;
+    letter-spacing: Metrics.label-letter-spacing;
+    overflow: elide;
+}
+
+// Una agrupación: su barra grande, cuántos están cerrados y cuánto sube.
+component GroupingCard inherits Rectangle {
+    in property <DetailGrouping> item;
+
+    background: Theme.bg2;
+    border-radius: Metrics.radius-10;
+    border-width: Metrics.hairline;
+    border-color: Theme.line;
+
+    VerticalLayout {
+        padding: Metrics.space-14;
+        spacing: Metrics.space-10;
+
+        HorizontalLayout {
+            spacing: Metrics.space-10;
+            Label {
+                horizontal-stretch: 1;
+                text: root.item.label.to-uppercase();
+                overflow: clip;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.item.percent;
+                color: Theme.accent-text;
+                font-size: Metrics.font-12;
+            }
+        }
+        BlockBar {
+            blocks: root.item.blocks;
+            block-height: Metrics.block-height-14;
+            gap: Metrics.space-4;
+        }
+        Text {
+            text: root.item.tally;
+            color: Theme.text;
+            font-size: Metrics.font-12;
+            wrap: word-wrap;
+        }
+        if root.item.has-rise: Text {
+            text: root.item.rise;
+            color: Theme.strong;
+            font-size: Metrics.font-12;
+            font-weight: Metrics.weight-semibold;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// "Lo que falta": los tickets abiertos de una agrupación.
+component PendingList inherits Rectangle {
+    in property <[PendingTicket]> items;
+
+    border-radius: Metrics.radius-8;
+    border-width: Metrics.hairline;
+    border-color: Theme.line;
+    clip: true;
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.bg2;
+            HorizontalLayout {
+                padding-top: Metrics.space-8;
+                padding-bottom: Metrics.space-8;
+                padding-left: Metrics.space-14;
+                padding-right: Metrics.space-14;
+                Label {
+                    text: "LO QUE FALTA";
+                }
+            }
+        }
+        for item in root.items: VerticalLayout {
+            Rectangle {
+                height: Metrics.hairline;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-top: Metrics.space-8;
+                padding-bottom: Metrics.space-8;
+                padding-left: Metrics.space-14;
+                padding-right: Metrics.space-14;
+                spacing: Metrics.space-10;
+
+                VerticalLayout {
+                    alignment: center;
+                    BlockBar {
+                        width: Metrics.block-height-10;
+                        blocks: [item.kind];
+                        block-height: Metrics.block-height-10;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: item.title;
+                    color: Theme.text;
+                    font-size: Metrics.font-14;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: item.key;
+                    color: Theme.muted;
+                    font-size: Metrics.font-12;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component DetailPane inherits Rectangle {
+    in property <bool> has-detail;
+    in property <DetailData> detail;
+    callback about-clicked();
+
+    background: Theme.bg1;
+    clip: true;
+
+    VerticalLayout {
+        padding-top: Metrics.space-20;
+        padding-left: Metrics.space-26;
+        padding-right: Metrics.space-10;
+        spacing: Metrics.space-10;
+
+        HorizontalLayout {
+            spacing: Metrics.space-10;
+            Text {
+                horizontal-stretch: 1;
+                text: root.has-detail ? root.detail.header : "Detalle";
+                color: Theme.muted;
+                font-size: Metrics.font-12;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            // El lugar de la × de main.slint.
+            Rectangle {
+                width: Metrics.tab-close-size;
+                height: Metrics.tab-close-size;
+            }
+        }
+
+        if !root.has-detail: VerticalLayout {
+            padding-right: Metrics.space-14;
+            spacing: Metrics.space-14;
+            alignment: start;
+
+            Text {
+                text: "Elige una fila para ver su detalle.";
+                color: Theme.text2;
+                font-size: Metrics.font-14;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Acerca de";
+                    clicked => { root.about-clicked(); }
+                }
+            }
+        }
+
+        if root.has-detail: ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                width: parent.width;
+                padding-right: Metrics.space-14;
+                padding-bottom: Metrics.space-20;
+                spacing: Metrics.space-14;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: Metrics.space-14;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.detail.title;
+                        color: Theme.strong;
+                        font-size: Metrics.font-22;
+                        font-weight: Metrics.weight-semibold;
+                        wrap: word-wrap;
+                    }
+                    if root.detail.has-percent: Text {
+                        text: root.detail.percent;
+                        color: Theme.accent-text;
+                        font-size: Metrics.font-28;
+                    }
+                }
+
+                if root.detail.chips.length > 0: FlexboxLayout {
+                    spacing: Metrics.space-4;
+                    for chip in root.detail.chips: Chip {
+                        item: chip;
+                    }
+                }
+
+                if root.detail.has-note: Text {
+                    text: root.detail.note;
+                    color: Theme.text2;
+                    font-size: Metrics.font-14;
+                    wrap: word-wrap;
+                }
+
+                if root.detail.fields.length > 0: VerticalLayout {
+                    spacing: Metrics.space-6;
+                    for field in root.detail.fields: HorizontalLayout {
+                        spacing: Metrics.space-10;
+                        Text {
+                            width: Metrics.field-label-width;
+                            text: field.label;
+                            color: Theme.muted;
+                            font-size: Metrics.font-12;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: field.value;
+                            color: Theme.text;
+                            font-size: Metrics.font-14;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                for grouping in root.detail.groupings: GroupingCard {
+                    item: grouping;
+                }
+                if root.detail.groupings.length > 0: Text {
+                    text: "Un bloque por ticket: lleno = cerrado, borde = con PR abierto, línea = abierto.";
+                    color: Theme.muted;
+                    font-size: Metrics.font-12;
+                    wrap: word-wrap;
+                }
+
+                if root.detail.pending.length > 0: PendingList {
+                    items: root.detail.pending;
+                }
+            }
+        }
+    }
+}

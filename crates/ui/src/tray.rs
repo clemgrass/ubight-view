@@ -6,7 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use app::appearance::Appearance;
-use app::list::{self, List, Tone};
+use app::detail::{self, Detail};
+use app::list::{self, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Tabs};
@@ -14,7 +15,8 @@ use app::{Block, Snapshot, Timestamp};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
-    BlockKind, ChipItem, ChipTone, ListRow, MainWindow, RowKind, SidebarItem, TabItem, Theme,
+    BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListRow, MainWindow,
+    PendingTicket, RowKind, SidebarItem, TabItem, Theme,
 };
 use crate::theme;
 
@@ -62,6 +64,17 @@ impl Tray {
             palette,
             width: 0.0,
         }
+    }
+
+    /// La lista de la pestaña elegida, con su fila elegida marcada.
+    fn list(&self) -> List {
+        List::of(self.tabs.active(), &self.snapshot, self.now).with_chosen(self.tabs.chosen())
+    }
+
+    /// El detalle de la fila elegida, si hay una y sigue en los datos.
+    fn detail(&self) -> Option<Detail> {
+        let id = self.tabs.chosen()?;
+        Detail::of(self.tabs.active(), id, &self.snapshot, self.now)
     }
 }
 
@@ -133,6 +146,23 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         |w, f| w.on_add_chosen(f),
         |t, index| {
             t.tabs.add(index);
+        },
+    );
+    on_index(
+        window,
+        &shared,
+        |w, f| w.on_list_row_clicked(f),
+        |t, index| {
+            let list = t.list();
+            t.tabs.choose(index, &list);
+        },
+    );
+    on(
+        window,
+        &shared,
+        |w, f| w.on_detail_toggled(f),
+        |t| {
+            t.panes.toggle_detail();
         },
     );
     on_arg(
@@ -242,6 +272,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
 
     let widths = tray.panes.widths(tray.width);
     window.set_folded(tray.panes.is_folded());
+    window.set_detail_open(tray.panes.is_detail_open());
     window.set_border_width(panes::BORDER);
     window.set_left_width(widths.left);
     window.set_center_width(widths.center);
@@ -268,13 +299,17 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         rows,
         notices,
         empty,
-    } = List::of(tray.tabs.active(), snapshot, tray.now);
+    } = tray.list();
     let rows: Vec<ListRow> = rows.into_iter().map(list_row).collect();
     sync(window.get_list_rows(), rows, |m| window.set_list_rows(m));
     let notices: Vec<SharedString> = notices.into_iter().map(Into::into).collect();
     sync(window.get_notices(), notices, |m| window.set_notices(m));
     window.set_has_empty(empty.is_some());
     window.set_empty_text(empty.unwrap_or_default().into());
+
+    let detail = tray.detail();
+    window.set_has_detail(detail.is_some());
+    window.set_detail(detail.map(detail_data).unwrap_or_default());
 }
 
 /// Pone `items` en un modelo de la ventana. Si el modelo ya tiene ese largo,
@@ -334,9 +369,8 @@ fn tab_item(item: tabs::TabItem) -> TabItem {
     }
 }
 
-fn list_row(row: list::Row) -> ListRow {
-    let chips: Vec<ChipItem> = row
-        .chips
+fn chips(chips: Vec<Chip>) -> ModelRc<ChipItem> {
+    let chips: Vec<ChipItem> = chips
         .into_iter()
         .map(|chip| ChipItem {
             text: chip.text.into(),
@@ -349,27 +383,83 @@ fn list_row(row: list::Row) -> ListRow {
             },
         })
         .collect();
+    ModelRc::new(VecModel::from(chips))
+}
+
+fn block_kind(block: Block) -> BlockKind {
+    match block {
+        Block::Closed => BlockKind::Closed,
+        Block::OpenWithPr => BlockKind::OpenWithPr,
+        Block::Open => BlockKind::Open,
+    }
+}
+
+fn blocks(blocks: Vec<Block>) -> ModelRc<BlockKind> {
+    let blocks: Vec<BlockKind> = blocks.into_iter().map(block_kind).collect();
+    ModelRc::new(VecModel::from(blocks))
+}
+
+/// Un % para mostrar: "43%".
+fn percent(percent: u8) -> SharedString {
+    format!("{percent}%").into()
+}
+
+fn list_row(row: list::Row) -> ListRow {
     let (has_bar, percent, blocks) = match row.bar {
-        Some(bar) => (
-            true,
-            format!("{}%", bar.percent),
-            bar.blocks
-                .into_iter()
-                .map(|block| match block {
-                    Block::Closed => BlockKind::Closed,
-                    Block::OpenWithPr => BlockKind::OpenWithPr,
-                    Block::Open => BlockKind::Open,
-                })
-                .collect(),
-        ),
-        None => (false, String::new(), Vec::new()),
+        Some(bar) => (true, percent(bar.percent), blocks(bar.blocks)),
+        None => (false, SharedString::new(), blocks(Vec::new())),
     };
     ListRow {
         title: row.title.into(),
         subtitle: row.subtitle.into(),
-        chips: ModelRc::new(VecModel::from(chips)),
+        chips: chips(row.chips),
         has_bar,
-        percent: percent.into(),
-        blocks: ModelRc::new(VecModel::from(blocks)),
+        percent,
+        blocks,
+        selected: row.selected,
+    }
+}
+
+fn detail_data(detail: Detail) -> DetailData {
+    let fields: Vec<DetailField> = detail
+        .fields
+        .into_iter()
+        .map(|f| DetailField {
+            label: f.label.into(),
+            value: f.value.into(),
+        })
+        .collect();
+    let groupings: Vec<DetailGrouping> = detail
+        .groupings
+        .into_iter()
+        .map(|g: detail::GroupingBox| DetailGrouping {
+            label: g.label.into(),
+            percent: percent(g.bar.percent),
+            blocks: blocks(g.bar.blocks),
+            tally: g.tally.into(),
+            has_rise: g.rise.is_some(),
+            rise: g.rise.unwrap_or_default().into(),
+        })
+        .collect();
+    let pending: Vec<PendingTicket> = detail
+        .pending
+        .into_iter()
+        .map(|p| PendingTicket {
+            title: p.title.into(),
+            key: p.key.into(),
+            kind: block_kind(p.block),
+        })
+        .collect();
+    DetailData {
+        header: detail.header.into(),
+        title: detail.title.into(),
+        has_percent: detail.percent.is_some(),
+        percent: detail.percent.map(percent).unwrap_or_default(),
+        chips: chips(detail.chips),
+        has_note: detail.note.is_some(),
+        note: detail.note.unwrap_or_default().into(),
+        fields: ModelRc::new(VecModel::from(fields)),
+        groupings: ModelRc::new(VecModel::from(groupings)),
+        pending: ModelRc::new(VecModel::from(pending)),
     }
 }

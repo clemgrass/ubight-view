@@ -1,0 +1,174 @@
+# Guion de evidencia del detalle y la barra de la agrupación (#30).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/detalle.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-08-barra-detalle-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x437, como paneles.toml: el izquierdo mide 210, el centro 280 (x 215 a
+# 495) y el detalle 300 (x 500 a 800). La lista empieza en y 165. Con otro
+# tamaño, un clic que no cae en nada detiene el guion; la captura 01 muestra
+# dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# Al abrir: nada elegido. El detalle invita a elegir y trae "Acerca de".
+[[step]]
+capture = "01-detalle-vacio"
+
+# Segunda fila de Tickets: "Barra de bloques en el detalle", en "Bandeja
+# jugable". El detalle muestra la barra y cuánto sube si se cierra.
+[[step]]
+click = { x = 300, y = 300 }
+
+[[step]]
+capture = "02-ticket-con-agrupacion"
+
+# Primera fila: DEMO-11, en un sprint, un epic y una versión. Una caja por
+# agrupación.
+[[step]]
+click = { x = 300, y = 200 }
+
+[[step]]
+capture = "03-ticket-tres-agrupaciones"
+
+# PRs todavía no tiene elegida: el detalle queda vacío.
+[[step]]
+click = { x = 360, y = 63 }
+
+[[step]]
+capture = "04-prs-sin-elegida"
+
+# Segunda fila de PRs: #40, que cierra #15. Cuánto sube con el merge.
+[[step]]
+click = { x = 300, y = 300 }
+
+[[step]]
+capture = "05-pr"
+
+# Agrupaciones: la segunda fila es "Bandeja jugable", con "Lo que falta".
+[[step]]
+click = { x = 290, y = 99 }
+
+[[step]]
+click = { x = 300, y = 290 }
+
+[[step]]
+capture = "06-agrupacion"
+
+# La × del detalle lo oculta: el centro toma su ancho.
+[[step]]
+click = { x = 778, y = 32 }
+
+[[step]]
+capture = "07-detalle-oculto"
+
+# El botón a la derecha del alcance lo vuelve a mostrar, con la misma fila.
+[[step]]
+click = { x = 774, y = 22 }
+
+[[step]]
+capture = "08-detalle-visible"
+
+# Tickets recuerda su fila elegida.
+[[step]]
+click = { x = 270, y = 63 }
+
+[[step]]
+capture = "09-tickets-recuerda"
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "10-oscuro"
+
+# Teclado: Tab pasa por el menú y el modo (2), las cinco pestañas con su ×
+# (10), el + (1) y las dos primeras filas. Enter elige la segunda.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "11-foco-fila"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "12-fila-con-enter"
+
+# Dos Tab más: la tercera fila (la última que dibuja el ListView en 437 de
+# alto) y la × del detalle. Enter lo oculta y el foco sigue en el mismo botón,
+# ahora "Mostrar el detalle" junto al alcance. Espacio lo vuelve a mostrar, con
+# el foco en la ×.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "13-foco-ocultar-detalle"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "14-foco-mostrar-detalle"
+
+[[step]]
+key = "space"
+
+[[step]]
+capture = "15-detalle-visible-con-foco"
+
+[[step]]
+quit = true

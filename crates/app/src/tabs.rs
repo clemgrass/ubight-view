@@ -4,8 +4,13 @@
 //! La UI dibuja `items()` y `addable()` tal cual y avisa con índices. Qué se
 //! quita, qué se agrega y en qué lugar se decide aquí (0017). Guardar qué
 //! pestañas hay es de la config (#32, #34): aquí vive en memoria.
+//!
+//! Cada pestaña recuerda su fila elegida, la que muestra el detalle (#30).
+
+use domain::ItemRef;
 
 use crate::Capability;
+use crate::list::List;
 
 /// Una pestaña del centro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,6 +83,8 @@ pub struct Tabs {
     active: Tab,
     /// Si la franja del `+` está abierta.
     adding: bool,
+    /// La fila elegida de cada pestaña que la tiene.
+    chosen: Vec<(Tab, ItemRef)>,
 }
 
 impl Default for Tabs {
@@ -87,6 +94,7 @@ impl Default for Tabs {
             open: Tab::ALL.to_vec(),
             active: Tab::Tickets,
             adding: false,
+            chosen: Vec::new(),
         }
     }
 }
@@ -143,11 +151,32 @@ impl Tabs {
             return false;
         }
         let tab = self.open.remove(index);
+        self.chosen.retain(|(t, _)| *t != tab);
         if tab == self.active {
             let next = index.min(self.open.len() - 1);
             self.active = self.open[next];
         }
         true
+    }
+
+    /// Clic en la fila `index` de `list`, la lista de la pestaña elegida: la
+    /// elige en esa pestaña. `false` si no existe.
+    pub fn choose(&mut self, index: usize, list: &List) -> bool {
+        let Some(row) = list.rows.get(index) else {
+            return false;
+        };
+        let active = self.active;
+        self.chosen.retain(|(t, _)| *t != active);
+        self.chosen.push((active, row.id.clone()));
+        true
+    }
+
+    /// La fila elegida de la pestaña elegida, si tiene.
+    pub fn chosen(&self) -> Option<&ItemRef> {
+        self.chosen
+            .iter()
+            .find(|(t, _)| *t == self.active)
+            .map(|(_, id)| id)
     }
 
     /// El `+`: abre o cierra la franja.
@@ -176,6 +205,7 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo;
 
     /// Las pestañas como texto: `*` la elegida y `×` si se puede quitar.
     fn sketch(tabs: &Tabs) -> Vec<String> {
@@ -355,6 +385,100 @@ mod tests {
         tabs.toggle_adding();
         tabs.select(0);
         assert!(!tabs.is_adding());
+    }
+
+    // --- Fila elegida ---
+
+    fn list_of(tabs: &Tabs) -> List {
+        List::of(tabs.active(), &demo::snapshot(), demo::now())
+    }
+
+    /// El título de la fila elegida en la pestaña elegida.
+    fn chosen_title(tabs: &Tabs) -> Option<String> {
+        let list = list_of(tabs);
+        let id = tabs.chosen()?;
+        list.rows
+            .iter()
+            .find(|r| &r.id == id)
+            .map(|r| r.title.clone())
+    }
+
+    #[test]
+    fn starts_with_nothing_chosen() {
+        assert_eq!(Tabs::default().chosen(), None);
+    }
+
+    #[test]
+    fn clicking_a_row_chooses_it() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+
+        assert!(tabs.choose(1, &list));
+        assert_eq!(tabs.chosen(), Some(&list.rows[1].id));
+        assert_eq!(
+            chosen_title(&tabs).as_deref(),
+            Some("Barra de bloques en el detalle")
+        );
+
+        assert!(tabs.choose(0, &list));
+        assert_eq!(chosen_title(&tabs).as_deref(), Some("Exportar a CSV"));
+    }
+
+    #[test]
+    fn clicking_a_missing_row_keeps_the_chosen_one() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+        tabs.choose(2, &list);
+
+        assert!(!tabs.choose(list.rows.len(), &list));
+        assert!(!tabs.choose(usize::MAX, &list));
+        assert_eq!(tabs.chosen(), Some(&list.rows[2].id));
+    }
+
+    #[test]
+    fn each_tab_keeps_its_own_chosen_row() {
+        let mut tabs = Tabs::default();
+        tabs.choose(1, &list_of(&tabs));
+
+        tabs.select(1);
+        assert_eq!(tabs.chosen(), None, "PRs todavía no tiene elegida");
+        tabs.choose(0, &list_of(&tabs));
+        assert_eq!(
+            chosen_title(&tabs).as_deref(),
+            Some("Actualizar las acciones de CI")
+        );
+
+        tabs.select(0);
+        assert_eq!(
+            chosen_title(&tabs).as_deref(),
+            Some("Barra de bloques en el detalle")
+        );
+    }
+
+    #[test]
+    fn closing_a_tab_forgets_its_chosen_row() {
+        let mut tabs = Tabs::default();
+        tabs.choose(1, &list_of(&tabs));
+        tabs.select(1);
+        tabs.choose(0, &list_of(&tabs));
+
+        // Quita Tickets, que no es la elegida: PRs sigue con la suya.
+        assert!(tabs.close(0));
+        assert_eq!(tabs.active(), Tab::PullRequests);
+        assert!(tabs.chosen().is_some());
+
+        // Quita PRs, la elegida: pasa a Agrupaciones, sin elegida.
+        assert!(tabs.close(0));
+        assert_eq!(tabs.active(), Tab::Groupings);
+        assert_eq!(tabs.chosen(), None);
+
+        // Al volver, Tickets y PRs parten sin elegida.
+        tabs.add(0);
+        assert_eq!(tabs.active(), Tab::Tickets);
+        assert_eq!(tabs.chosen(), None);
+        tabs.add(0);
+        assert_eq!(tabs.active(), Tab::PullRequests);
+        assert_eq!(tabs.chosen(), None);
     }
 
     #[test]

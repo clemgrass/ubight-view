@@ -1,20 +1,23 @@
-// Ventana de ubight-view: los tres paneles de la bandeja (#28) y las pestañas
-// del centro (#29). El derecho es provisorio: el detalle llega en #30.
-// Sin lógica (0017): los anchos, las filas, las pestañas y el modo los decide
-// app y los llena Rust; la ventana avisa con callbacks.
+// Ventana de ubight-view: los tres paneles de la bandeja (#28), las pestañas
+// del centro (#29) y el detalle de la fila elegida (#30).
+// Sin lógica (0017): los anchos, las filas, las pestañas, el detalle y el modo
+// los decide app y los llena Rust; la ventana avisa con callbacks.
 
 import { AboutSlint, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
 import { Metrics } from "tokens/metrics.slint";
-import { Button } from "components/button.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { RowKind, SidebarItem } from "components/sidebar-row.slint";
 import { Splitter } from "components/splitter.slint";
 import { TabItem, TabStrip } from "components/tab-strip.slint";
 import { BlockKind, ChipItem, ChipTone, ListRow, ListRowView } from "components/list-row.slint";
 import { Notice } from "components/notice.slint";
+import { Button } from "components/button.slint";
+import { Icons } from "components/icon.slint";
+import { IconButton } from "components/icon-button.slint";
+import { DetailData, DetailField, DetailGrouping, DetailPane, PendingTicket } from "components/detail.slint";
 
-export { Theme, RowKind, SidebarItem, TabItem, ListRow, ChipItem, ChipTone, BlockKind }
+export { Theme, RowKind, SidebarItem, TabItem, ListRow, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
 
 export component MainWindow inherits Window {
     // El aviso de que no hay fuente de datos. Con --demo no sale.
@@ -40,6 +43,11 @@ export component MainWindow inherits Window {
     in property <[string]> notices;
     in property <string> empty-text;
     in property <bool> has-empty;
+    // El detalle de la fila elegida (app::detail) y si el panel se ve
+    // (app::panes).
+    in property <DetailData> detail;
+    in property <bool> has-detail;
+    in property <bool> detail-open: true;
 
     // Lo que dice el sistema. Slint lo lee del portal XDG y lo deja en
     // Palette.color-scheme mientras nadie lo escriba; desconocido cuenta como
@@ -63,6 +71,9 @@ export component MainWindow inherits Window {
     callback tab-closed(index: int);
     callback add-clicked();
     callback add-chosen(index: int);
+    callback list-row-clicked(index: int);
+    // La × del detalle o el botón del centro: oculta o muestra el detalle.
+    callback detail-toggled();
 
     // Cuando la persona elige un modo, alinea los widgets de Slint
     // (AboutSlint) con él. Escribir Palette.color-scheme corta el enlace con
@@ -116,11 +127,22 @@ export component MainWindow inherits Window {
                     padding-right: Metrics.space-14;
                     spacing: Metrics.space-10;
 
-                    Text {
-                        text: root.scope;
-                        color: Theme.muted;
-                        font-size: Metrics.font-12;
-                        overflow: elide;
+                    // El alto fijo deja lugar al botón sin mover lo de abajo.
+                    HorizontalLayout {
+                        min-height: Metrics.tab-close-size;
+                        spacing: Metrics.space-10;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.scope;
+                            color: Theme.muted;
+                            font-size: Metrics.font-12;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        // El lugar del botón del detalle cuando está oculto.
+                        if !root.detail-open: Rectangle {
+                            width: Metrics.tab-close-size;
+                        }
                     }
                     if root.has-summary: Text {
                         text: root.summary;
@@ -163,56 +185,48 @@ export component MainWindow inherits Window {
 
                 ListView {
                     vertical-stretch: 1;
-                    for row in root.list-rows: ListRowView {
+                    for row[index] in root.list-rows: ListRowView {
                         item: row;
+                        clicked => { root.list-row-clicked(index); }
                     }
                 }
             }
         }
 
-        Splitter {
+        if root.detail-open: Splitter {
             x: root.left-width + root.border-width + root.center-width;
             width: root.border-width;
             height: parent.height;
             dragged(delta) => { root.center-border-dragged(delta); }
         }
 
-        // Detalle, provisorio hasta #30.
-        Rectangle {
+        // Detalle de la fila elegida (#30). Oculto, el centro toma su ancho.
+        if root.detail-open: DetailPane {
             x: root.left-width + 2 * root.border-width + root.center-width;
             width: root.right-width;
             height: parent.height;
-            background: Theme.bg1;
-            clip: true;
+            has-detail: root.has-detail;
+            detail: root.detail;
+            about-clicked => { root.show-about = true; }
+        }
 
-            VerticalLayout {
-                padding-top: Metrics.space-20;
-                padding-bottom: Metrics.space-20;
-                padding-left: Metrics.space-26;
-                padding-right: Metrics.space-26;
-                spacing: Metrics.space-14;
-                alignment: start;
-
-                Text {
-                    text: "Detalle";
-                    color: Theme.strong;
-                    font-size: Metrics.font-22;
-                    font-weight: Metrics.weight-semibold;
-                }
-                Text {
-                    text: "Aquí se verá lo que elijas en la lista.";
-                    color: Theme.text2;
-                    font-size: Metrics.font-14;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    Button {
-                        text: "Acerca de";
-                        clicked => { root.show-about = true; }
-                    }
-                }
-            }
+        // El botón que oculta y muestra el detalle. Es uno solo y nunca se
+        // destruye: así Enter o Espacio no le quitan el foco, como el menú de
+        // #28. Abierto, es la × arriba a la derecha del detalle; oculto, va a
+        // la derecha del alcance. Va al final: se dibuja encima de los paneles
+        // y es lo último en el orden del foco. Con z quedaba igual, porque
+        // Slint ordena a los hermanos por z.
+        IconButton {
+            x: root.detail-open
+                ? root.left-width + 2 * root.border-width + root.center-width + root.right-width - Metrics.space-10 - self.width
+                : root.left-width + root.border-width + root.center-width - Metrics.space-14 - self.width;
+            y: root.detail-open ? Metrics.space-20 : Metrics.space-10;
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: root.detail-open ? Icons.close : Icons.panel-right;
+            icon-size: Metrics.icon-12;
+            label: root.detail-open ? "Ocultar el detalle" : "Mostrar el detalle";
+            clicked => { root.detail-toggled(); }
         }
     }
 
