@@ -1,5 +1,6 @@
 //! La lista de una pestaña del centro: qué filas entran, en qué orden, con
-//! qué chips, y los avisos de capacidad no disponible (0012).
+//! qué chips, y los avisos de capacidad no disponible (0012). Con el filtro
+//! "Te necesita" entra solo lo que cumple sus reglas, con su motivo (#31).
 //!
 //! Todo lo que viene de un servicio llega como texto: la UI lo dibuja tal
 //! cual, sin HTML (AGENTS.md, "Token").
@@ -11,7 +12,7 @@ use domain::{
 };
 
 use crate::tabs::Tab;
-use crate::{Reason, Snapshot, dates};
+use crate::{Context, Filter, Reason, Snapshot, dates, needs};
 
 /// El color de un chip. El texto dice lo mismo: el color nunca va solo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,19 +62,22 @@ pub struct List {
 }
 
 impl List {
-    /// La lista de `tab`. `now` fija el año de las fechas.
-    pub fn of(tab: Tab, snapshot: &Snapshot, now: Timestamp) -> Self {
+    /// La lista de `tab` con `filter`. El reloj de `cx` fija el año de las
+    /// fechas.
+    pub fn of(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: Filter) -> Self {
+        let now = cx.now;
         let rows = match tab {
-            Tab::Tickets => ticket_rows(snapshot),
-            Tab::PullRequests => pull_request_rows(snapshot),
-            Tab::Groupings => grouping_rows(snapshot, now),
-            Tab::Checks => check_rows(snapshot, now),
-            Tab::Security => alert_rows(snapshot, now),
+            Tab::Tickets => ticket_rows(snapshot, filter),
+            Tab::PullRequests => pull_request_rows(snapshot, cx, filter),
+            Tab::Groupings => grouping_rows(snapshot, now, filter),
+            Tab::Checks => check_rows(snapshot, now, filter),
+            Tab::Security => alert_rows(snapshot, cx, filter),
         };
+        // Una pestaña que "Te necesita" no usa no avisa nada.
         let notices: Vec<String> = snapshot
             .unavailable
             .iter()
-            .filter(|u| u.capability == tab.capability())
+            .filter(|u| u.capability == tab.capability() && applies(tab, filter))
             .map(|u| {
                 let why = match u.reason {
                     Reason::NoPermission => "sin permiso",
@@ -82,12 +86,19 @@ impl List {
                 format!("No disponible en {}: {why}.", u.project.id)
             })
             .collect();
-        let empty = (rows.is_empty() && notices.is_empty()).then_some(match tab {
-            Tab::Tickets => "No hay tickets abiertos.",
-            Tab::PullRequests => "No hay PRs abiertos.",
-            Tab::Groupings => "No hay agrupaciones abiertas.",
-            Tab::Checks => "No hay ejecuciones de CI.",
-            Tab::Security => "No hay alertas abiertas.",
+        let empty = (rows.is_empty() && notices.is_empty()).then_some(match (filter, tab) {
+            (Filter::All, Tab::Tickets) => "No hay tickets abiertos.",
+            (Filter::All, Tab::PullRequests) => "No hay PRs abiertos.",
+            (Filter::All, Tab::Groupings) => "No hay agrupaciones abiertas.",
+            (Filter::All, Tab::Checks) => "No hay ejecuciones de CI.",
+            (Filter::All, Tab::Security) => "No hay alertas abiertas.",
+            (Filter::NeedsYou, Tab::Tickets) => "Ningún ticket te necesita.",
+            (Filter::NeedsYou, Tab::PullRequests) => "Ningún PR te necesita.",
+            (Filter::NeedsYou, Tab::Groupings) => "Las agrupaciones no entran en Te necesita.",
+            (Filter::NeedsYou, Tab::Checks) => {
+                "La CI no entra en Te necesita: tu PR con CI fallido sale en PRs."
+            }
+            (Filter::NeedsYou, Tab::Security) => "No hay alertas nuevas.",
         });
         Self {
             rows,
@@ -107,39 +118,73 @@ impl List {
     }
 }
 
-/// Cuántas filas tiene `tab`, sin armar los textos.
-pub fn count(tab: Tab, snapshot: &Snapshot) -> usize {
+/// Cuántas filas tiene `tab` con `filter`, sin armar los textos.
+pub fn count(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: Filter) -> usize {
     match tab {
-        Tab::Tickets => open_tickets(snapshot).count(),
-        Tab::PullRequests => open_pull_requests(snapshot).count(),
-        Tab::Groupings => open_groupings(snapshot).count(),
-        Tab::Checks => snapshot.checks.len(),
-        Tab::Security => open_alerts(snapshot).count(),
+        Tab::Tickets => tickets(snapshot, filter).count(),
+        Tab::PullRequests => pull_requests(snapshot, filter).count(),
+        Tab::Groupings => groupings(snapshot, filter).count(),
+        Tab::Checks => checks(snapshot, filter).count(),
+        Tab::Security => alerts(snapshot, cx, filter).count(),
     }
 }
 
 // --- Qué entra: lo mismo para las filas, el número y el detalle ---
 
-pub(crate) fn open_tickets(s: &Snapshot) -> impl Iterator<Item = &Ticket> {
-    s.tickets.iter().filter(|t| !t.state.status.is_closed())
+/// Si `tab` tiene filas con `filter`. "Te necesita" no junta agrupaciones ni
+/// ejecuciones de CI: el CI fallido de mi PR sale en PRs.
+fn applies(tab: Tab, filter: Filter) -> bool {
+    filter == Filter::All || !matches!(tab, Tab::Groupings | Tab::Checks)
 }
 
-pub(crate) fn open_pull_requests(s: &Snapshot) -> impl Iterator<Item = &PullRequest> {
-    s.pull_requests
-        .iter()
-        .filter(|p| p.state == PullRequestState::Open)
+/// Los tickets abiertos; con "Te necesita", solo los míos en curso.
+pub(crate) fn tickets(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Ticket> {
+    s.tickets.iter().filter(move |t| {
+        !t.state.status.is_closed() && (filter == Filter::All || !needs::of_ticket(s, t).is_empty())
+    })
 }
 
-pub(crate) fn open_groupings(s: &Snapshot) -> impl Iterator<Item = &Grouping> {
+/// Los PRs abiertos; con "Te necesita", solo los que tienen un motivo.
+pub(crate) fn pull_requests(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &PullRequest> {
+    s.pull_requests.iter().filter(move |p| {
+        p.state == PullRequestState::Open
+            && (filter == Filter::All || !needs::of_pull_request(s, p).is_empty())
+    })
+}
+
+/// Las agrupaciones abiertas; con "Te necesita", ninguna.
+pub(crate) fn groupings(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Grouping> {
     s.groupings
         .iter()
-        .filter(|g| g.status != GroupingStatus::Closed)
+        .filter(move |g| applies(Tab::Groupings, filter) && g.status != GroupingStatus::Closed)
 }
 
-pub(crate) fn open_alerts(s: &Snapshot) -> impl Iterator<Item = &SecurityAlert> {
-    s.alerts
+/// Todas las ejecuciones de CI; con "Te necesita", ninguna.
+pub(crate) fn checks(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Check> {
+    s.checks
         .iter()
-        .filter(|a| a.state.status == AlertStatus::Open)
+        .filter(move |_| applies(Tab::Checks, filter))
+}
+
+/// Las alertas abiertas; con "Te necesita", solo las nuevas.
+pub(crate) fn alerts<'a>(
+    s: &'a Snapshot,
+    cx: &'a Context,
+    filter: Filter,
+) -> impl Iterator<Item = &'a SecurityAlert> {
+    s.alerts.iter().filter(move |a| {
+        a.state.status == AlertStatus::Open
+            && (filter == Filter::All || !needs::of_alert(cx, a).is_empty())
+    })
+}
+
+/// Los chips del motivo, solo con "Te necesita": en "Todo" la fila no está
+/// ahí por un motivo.
+fn reason_chips(filter: Filter, needs: impl FnOnce() -> Vec<domain::Need>) -> Vec<Chip> {
+    match filter {
+        Filter::All => Vec::new(),
+        Filter::NeedsYou => needs::chips(&needs()),
+    }
 }
 
 // --- Filas de cada pestaña ---
@@ -161,8 +206,8 @@ fn grouping_chips(s: &Snapshot, ids: &[ItemRef]) -> Vec<Chip> {
 }
 
 /// En curso primero; después el más reciente; a igual fecha, por clave.
-fn ticket_rows(s: &Snapshot) -> Vec<Row> {
-    let mut tickets: Vec<&Ticket> = open_tickets(s).collect();
+fn ticket_rows(s: &Snapshot, filter: Filter) -> Vec<Row> {
+    let mut tickets: Vec<&Ticket> = tickets(s, filter).collect();
     tickets.sort_by(|a, b| {
         let in_progress = |t: &Ticket| t.state.status == TicketStatus::InProgress;
         in_progress(b)
@@ -197,7 +242,8 @@ fn ticket_rows(s: &Snapshot) -> Vec<Row> {
                 n => subtitle.push(format!("{n} hijos")),
             }
 
-            let mut chips = vec![chip(service_name(&t.id.service), Tone::Neutral)];
+            let mut chips = reason_chips(filter, || needs::of_ticket(s, t));
+            chips.push(chip(service_name(&t.id.service), Tone::Neutral));
             chips.push(chip(ticket_status(t.state.status), Tone::Neutral));
             chips.extend(t.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &t.groupings));
@@ -214,8 +260,8 @@ fn ticket_rows(s: &Snapshot) -> Vec<Row> {
 }
 
 /// El más reciente primero; a igual fecha, por clave.
-fn pull_request_rows(s: &Snapshot) -> Vec<Row> {
-    let mut prs: Vec<&PullRequest> = open_pull_requests(s).collect();
+fn pull_request_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
+    let mut prs: Vec<&PullRequest> = pull_requests(s, filter).collect();
     prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.key.cmp(&b.key)));
     prs.into_iter()
         .map(|p| {
@@ -223,8 +269,9 @@ fn pull_request_rows(s: &Snapshot) -> Vec<Row> {
                 .author
                 .as_ref()
                 .map_or("sin autor", |a| a.person.name.as_str());
-            let mut chips = vec![chip(service_name(&p.id.service), Tone::Neutral)];
-            chips.extend(pull_request_state_chips(p));
+            let mut chips = reason_chips(filter, || needs::of_pull_request(s, p));
+            chips.push(chip(service_name(&p.id.service), Tone::Neutral));
+            chips.extend(pull_request_state_chips(p, cx));
             chips.extend(p.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &p.groupings));
             Row {
@@ -240,8 +287,8 @@ fn pull_request_rows(s: &Snapshot) -> Vec<Row> {
 }
 
 /// La que vence antes primero; sin fecha al final; después por nombre.
-fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
-    let mut groupings: Vec<&Grouping> = open_groupings(s).collect();
+fn grouping_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
+    let mut groupings: Vec<&Grouping> = groupings(s, filter).collect();
     groupings.sort_by(|a, b| {
         a.due
             .is_none()
@@ -281,15 +328,13 @@ fn grouping_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
 }
 
 /// Fallidas, en curso y ok; después la más reciente; después por título.
-fn check_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
+fn check_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
     let rank = |c: &Check| match c.status {
         CheckStatus::Failure => 0,
         CheckStatus::Pending => 1,
         CheckStatus::Success => 2,
     };
-    let mut rows: Vec<(&Check, String)> = s
-        .checks
-        .iter()
+    let mut rows: Vec<(&Check, String)> = checks(s, filter)
         .map(|c| (c, format!("{}{SEPARATOR}{}", c.name, c.branch)))
         .collect();
     rows.sort_by(|(a, ta), (b, tb)| {
@@ -324,14 +369,15 @@ fn check_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
 
 /// La más grave primero, con un secreto activo como crítica; después la más
 /// nueva; después por título.
-fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
+fn alert_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
+    let now = cx.now;
     let rank = |a: &SecurityAlert| match a.kind {
         AlertKind::Secret {
             validity: SecretValidity::Active,
         } => Some(Severity::Critical),
         _ => a.severity,
     };
-    let mut alerts: Vec<&SecurityAlert> = open_alerts(s).collect();
+    let mut alerts: Vec<&SecurityAlert> = alerts(s, cx, filter).collect();
     alerts.sort_by(|a, b| {
         rank(b)
             .cmp(&rank(a))
@@ -342,7 +388,8 @@ fn alert_rows(s: &Snapshot, now: Timestamp) -> Vec<Row> {
         .into_iter()
         .map(|a| {
             let kind = alert_kind_name(a.kind);
-            let mut chips = vec![chip(service_name(&a.id.service), Tone::Neutral)];
+            let mut chips = reason_chips(filter, || needs::of_alert(cx, a));
+            chips.push(chip(service_name(&a.id.service), Tone::Neutral));
             chips.extend(alert_chips(a));
             Row {
                 id: a.id.clone(),
@@ -372,12 +419,13 @@ pub(crate) fn ticket_status(status: TicketStatus) -> &'static str {
 }
 
 /// Los chips de estado de un PR: borrador, bot, revisión, conflicto y CI.
-pub(crate) fn pull_request_state_chips(p: &PullRequest) -> Vec<Chip> {
+/// Bot sigue la regla completa: tipo `Bot` o login en la lista de `cx`.
+pub(crate) fn pull_request_state_chips(p: &PullRequest, cx: &Context) -> Vec<Chip> {
     let mut chips = Vec::new();
     if p.is_draft {
         chips.push(chip("Borrador", Tone::Neutral));
     }
-    if p.author.as_ref().is_some_and(|a| a.is_bot) {
+    if p.author.as_ref().is_some_and(|a| cx.bots.is_bot(a)) {
         chips.push(chip("Bot", Tone::Neutral));
     }
     match p.review {
@@ -480,7 +528,7 @@ mod tests {
     use crate::{Capability, Reason, Unavailable};
 
     fn list(tab: Tab) -> List {
-        List::of(tab, &demo::snapshot(), demo::now())
+        List::of(tab, &demo::snapshot(), &demo::context(), Filter::All)
     }
 
     fn titles(list: &List) -> Vec<&str> {
@@ -569,7 +617,7 @@ mod tests {
         s.groupings.clear();
         s.tickets.retain(|t| t.key != "DEMO-11");
 
-        let tickets = List::of(Tab::Tickets, &s, demo::now());
+        let tickets = List::of(Tab::Tickets, &s, &demo::context(), Filter::All);
         let child = row(&tickets, "Encabezados del CSV");
         assert_eq!(child.subtitle, "DEMO-14 · sin asignar");
         let barra = row(&tickets, "Barra de bloques en el detalle");
@@ -632,7 +680,13 @@ mod tests {
         );
         assert_eq!(
             chips(row(&prs, "Actualizar las acciones de CI")),
-            vec!["GitHub", "Revisión pedida", "CI en curso", "dependencies"]
+            vec![
+                "GitHub",
+                "Bot",
+                "Revisión pedida",
+                "CI en curso",
+                "dependencies"
+            ]
         );
     }
 
@@ -644,7 +698,7 @@ mod tests {
             pr.checks = None;
         }
 
-        let prs = List::of(Tab::PullRequests, &s, demo::now());
+        let prs = List::of(Tab::PullRequests, &s, &demo::context(), Filter::All);
         let draft = row(&prs, "Modo oscuro");
         assert_eq!(draft.subtitle, "#41 · sin autor · feat/modo-oscuro");
         assert_eq!(
@@ -737,7 +791,7 @@ mod tests {
 
         for (kind, name) in kinds {
             s.groupings[0].kind = kind;
-            let groupings = List::of(Tab::Groupings, &s, demo::now());
+            let groupings = List::of(Tab::Groupings, &s, &demo::context(), Filter::All);
             assert!(
                 groupings.rows[0]
                     .subtitle
@@ -791,7 +845,7 @@ mod tests {
         s.checks[0].actor = None;
         s.checks[0].status = CheckStatus::Success;
 
-        let checks = List::of(Tab::Checks, &s, demo::now());
+        let checks = List::of(Tab::Checks, &s, &demo::context(), Filter::All);
         assert_eq!(checks.rows[0].subtitle, "pull_request · sin autor · 8 dic");
     }
 
@@ -858,7 +912,7 @@ mod tests {
             ),
         ];
 
-        let alerts = List::of(Tab::Security, &s, demo::now());
+        let alerts = List::of(Tab::Security, &s, &demo::context(), Filter::All);
         assert_eq!(titles(&alerts), vec!["media", "baja", "dudoso", "inactivo"]);
         assert_eq!(chips(&alerts.rows[0]), vec!["otro", "Media"]);
         assert_eq!(chips(&alerts.rows[1]), vec!["otro", "Baja"]);
@@ -891,7 +945,7 @@ mod tests {
             reason: Reason::NotEnabled,
         });
 
-        let alerts = List::of(Tab::Security, &s, demo::now());
+        let alerts = List::of(Tab::Security, &s, &demo::context(), Filter::All);
         assert_eq!(
             alerts.notices,
             vec![
@@ -908,7 +962,7 @@ mod tests {
         let s = Snapshot::default();
         let empty: Vec<Option<&str>> = Tab::ALL
             .iter()
-            .map(|&tab| List::of(tab, &s, demo::now()).empty)
+            .map(|&tab| List::of(tab, &s, &demo::context(), Filter::All).empty)
             .collect();
 
         assert_eq!(
@@ -927,13 +981,28 @@ mod tests {
     #[test]
     fn count_matches_the_rows_of_each_tab() {
         let s = demo::snapshot();
-        let counts: Vec<usize> = Tab::ALL.iter().map(|&tab| count(tab, &s)).collect();
+        let counts: Vec<usize> = Tab::ALL
+            .iter()
+            .map(|&tab| count(tab, &s, &demo::context(), Filter::All))
+            .collect();
 
         assert_eq!(counts, vec![13, 6, 7, 5, 4]);
         for tab in Tab::ALL {
-            assert_eq!(count(tab, &s), list(tab).rows.len(), "{tab:?}");
+            assert_eq!(
+                count(tab, &s, &demo::context(), Filter::All),
+                list(tab).rows.len(),
+                "{tab:?}"
+            );
         }
-        assert_eq!(count(Tab::Tickets, &Snapshot::default()), 0);
+        assert_eq!(
+            count(
+                Tab::Tickets,
+                &Snapshot::default(),
+                &demo::context(),
+                Filter::All
+            ),
+            0
+        );
     }
 
     // --- Fila elegida ---
@@ -986,5 +1055,209 @@ mod tests {
         assert_eq!(service_name(&ServiceId::new("plane")), "plane");
         assert_eq!(service_name(&ServiceId::new("github")), "GitHub");
         assert_eq!(service_name(&ServiceId::new("jira")), "Jira");
+    }
+
+    // --- Te necesita (#31) ---
+
+    fn needs_you(tab: Tab) -> List {
+        List::of(tab, &demo::snapshot(), &demo::context(), Filter::NeedsYou)
+    }
+
+    #[test]
+    fn needs_you_tickets_are_mine_in_progress_with_the_reason_first() {
+        let tickets = needs_you(Tab::Tickets);
+
+        assert_eq!(titles(&tickets), vec!["Exportar a CSV"]);
+        assert_eq!(
+            chips(&tickets.rows[0]),
+            vec![
+                "!Tuyo, en curso",
+                "Jira",
+                "En curso",
+                "[Sprint 7]",
+                "[Exportar reportes]",
+                "[1.2]"
+            ]
+        );
+        // Míos pero pendientes: no entran.
+        assert!(!titles(&tickets).contains(&"Modo oscuro"));
+        assert!(!titles(&tickets).contains(&"Caché en disco"));
+    }
+
+    #[test]
+    fn needs_you_pull_requests_carry_each_reason() {
+        let prs = needs_you(Tab::PullRequests);
+
+        assert_eq!(
+            titles(&prs),
+            vec![
+                "Actualizar las acciones de CI",
+                "Barra de bloques en el detalle",
+                "Caché en disco",
+                "Atajos con Ctrl en las pestañas",
+            ]
+        );
+        assert_eq!(
+            chips(row(&prs, "Actualizar las acciones de CI")),
+            vec![
+                "!Te piden revisión",
+                "GitHub",
+                "Bot",
+                "Revisión pedida",
+                "CI en curso",
+                "dependencies"
+            ]
+        );
+        assert_eq!(
+            chips(row(&prs, "Caché en disco"))[0],
+            "!Tu CI falló",
+            "mío con CI fallido, aunque la revisión se pidió a otra"
+        );
+        assert_eq!(
+            chips(row(&prs, "Atajos con Ctrl en las pestañas"))[0],
+            "!Te piden cambios"
+        );
+        // Mío, borrador con CI ok; y el bot por tipo, aprobado.
+        assert!(!titles(&prs).contains(&"Modo oscuro"));
+        assert!(!titles(&prs).contains(&"Actualizar parser-demo a 2.1.0"));
+    }
+
+    #[test]
+    fn needs_you_alerts_are_the_new_open_ones() {
+        let alerts = needs_you(Tab::Security);
+
+        assert_eq!(
+            titles(&alerts),
+            vec![
+                "Token de prueba de demo",
+                "demo/ruta-sin-validar · CodeQL",
+                "parser-demo · GHSA-d3m0-0001-0001",
+            ]
+        );
+        assert_eq!(
+            chips(&alerts.rows[0]),
+            vec!["!Alerta nueva", "GitHub", "-Activo"]
+        );
+        // La seguridad de demo/motor sigue sin permiso: el aviso queda.
+        assert_eq!(
+            alerts.notices,
+            vec!["No disponible en demo/motor: sin permiso."]
+        );
+    }
+
+    #[test]
+    fn alert_right_at_the_cut_is_new_and_one_second_before_is_not() {
+        let cx = demo::context();
+        let mut s = demo::snapshot();
+        s.alerts.truncate(1);
+        s.alerts[0].created_at = cx.since();
+        assert_eq!(count(Tab::Security, &s, &cx, Filter::NeedsYou), 1);
+
+        s.alerts[0].created_at = Timestamp::from_unix_seconds(cx.since().unix_seconds() - 1);
+        assert_eq!(count(Tab::Security, &s, &cx, Filter::NeedsYou), 0);
+        assert_eq!(count(Tab::Security, &s, &cx, Filter::All), 1);
+    }
+
+    #[test]
+    fn needs_you_has_no_groupings_nor_checks_and_says_why() {
+        let groupings = needs_you(Tab::Groupings);
+        let checks = needs_you(Tab::Checks);
+
+        assert!(groupings.rows.is_empty());
+        assert_eq!(
+            groupings.empty,
+            Some("Las agrupaciones no entran en Te necesita.")
+        );
+        assert!(checks.rows.is_empty());
+        assert_eq!(
+            checks.empty,
+            Some("La CI no entra en Te necesita: tu PR con CI fallido sale en PRs.")
+        );
+    }
+
+    #[test]
+    fn needs_you_hides_notices_of_tabs_it_does_not_use() {
+        let mut s = demo::snapshot();
+        s.unavailable.push(Unavailable {
+            capability: Capability::Checks,
+            project: ItemRef::new(ServiceId::new("github"), "demo/bandeja"),
+            reason: Reason::NotEnabled,
+        });
+
+        let all = List::of(Tab::Checks, &s, &demo::context(), Filter::All);
+        let mine = List::of(Tab::Checks, &s, &demo::context(), Filter::NeedsYou);
+        assert_eq!(all.notices.len(), 1);
+        assert!(mine.notices.is_empty());
+        assert!(mine.empty.is_some());
+    }
+
+    #[test]
+    fn needs_you_empty_tabs_say_so() {
+        let s = Snapshot::default();
+        let empty: Vec<Option<&str>> = Tab::ALL
+            .iter()
+            .map(|&tab| List::of(tab, &s, &demo::context(), Filter::NeedsYou).empty)
+            .collect();
+
+        assert_eq!(
+            empty,
+            vec![
+                Some("Ningún ticket te necesita."),
+                Some("Ningún PR te necesita."),
+                Some("Las agrupaciones no entran en Te necesita."),
+                Some("La CI no entra en Te necesita: tu PR con CI fallido sale en PRs."),
+                Some("No hay alertas nuevas."),
+            ]
+        );
+    }
+
+    #[test]
+    fn needs_you_count_matches_its_rows() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let counts: Vec<usize> = Tab::ALL
+            .iter()
+            .map(|&tab| count(tab, &s, &cx, Filter::NeedsYou))
+            .collect();
+
+        assert_eq!(counts, vec![1, 4, 0, 0, 3]);
+        for tab in Tab::ALL {
+            assert_eq!(
+                count(tab, &s, &cx, Filter::NeedsYou),
+                needs_you(tab).rows.len(),
+                "{tab:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn all_has_no_reason_chips() {
+        for tab in Tab::ALL {
+            let any_warn_reason = list(tab).rows.iter().any(|r| {
+                r.chips
+                    .iter()
+                    .any(|c| c.text == "Te piden revisión" || c.text == "Alerta nueva")
+            });
+            assert!(!any_warn_reason, "{tab:?}");
+        }
+    }
+
+    // --- Bots ---
+
+    #[test]
+    fn bot_chip_follows_the_list() {
+        let prs = list(Tab::PullRequests);
+        assert!(chips(row(&prs, "Actualizar las acciones de CI")).contains(&"Bot".to_owned()));
+
+        // Sin la lista, deps-demo es una persona; el bot por tipo sigue.
+        let without = List::of(
+            Tab::PullRequests,
+            &demo::snapshot(),
+            &Context::new(demo::now()),
+            Filter::All,
+        );
+        assert!(!chips(row(&without, "Actualizar las acciones de CI")).contains(&"Bot".to_owned()));
+        assert!(chips(row(&without, "Actualizar parser-demo a 2.1.0")).contains(&"Bot".to_owned()));
+        assert!(!chips(row(&without, "Caché en disco")).contains(&"Bot".to_owned()));
     }
 }

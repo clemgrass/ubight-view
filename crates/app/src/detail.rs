@@ -11,12 +11,12 @@ use domain::{
 };
 
 use crate::list::{
-    Bar, Chip, SEPARATOR, Tone, alert_chips, alert_kind_name, check_chip, chip, kind_name, names,
-    open_alerts, open_groupings, open_pull_requests, open_tickets, pull_request_state_chips,
-    service_name, ticket_status,
+    Bar, Chip, SEPARATOR, Tone, alert_chips, alert_kind_name, alerts, check_chip, checks, chip,
+    groupings, kind_name, names, pull_request_state_chips, pull_requests, service_name,
+    ticket_status, tickets,
 };
 use crate::tabs::Tab;
-use crate::{Snapshot, dates};
+use crate::{Context, Filter, Snapshot, dates, needs};
 
 /// Un campo del detalle: etiqueta y valor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,24 +66,44 @@ pub struct Detail {
 
 impl Detail {
     /// El detalle de `id`, buscado entre las piezas que muestra la lista de
-    /// `tab`, con sus mismos filtros. `None` si no está: por ejemplo, si un
-    /// refresco lo sacó o lo cerró. `now` fija el año de las fechas.
-    pub fn of(tab: Tab, id: &ItemRef, snapshot: &Snapshot, now: Timestamp) -> Option<Self> {
+    /// `tab` con `filter`. `None` si no está: por ejemplo, si un refresco lo
+    /// sacó o lo cerró, o si no cumple "Te necesita". El reloj de `cx` fija
+    /// el año de las fechas.
+    ///
+    /// Si la pieza te necesita, el primer campo dice por qué, con cualquier
+    /// filtro.
+    pub fn of(
+        tab: Tab,
+        id: &ItemRef,
+        snapshot: &Snapshot,
+        cx: &Context,
+        filter: Filter,
+    ) -> Option<Self> {
         let s = snapshot;
-        match tab {
-            Tab::Tickets => open_tickets(s)
+        let now = cx.now;
+        let (mut detail, needs) = match tab {
+            Tab::Tickets => tickets(s, filter)
                 .find(|t| &t.id == id)
-                .map(|t| ticket(s, t, now)),
-            Tab::PullRequests => open_pull_requests(s)
+                .map(|t| (ticket(s, t, now), needs::of_ticket(s, t)))?,
+            Tab::PullRequests => pull_requests(s, filter)
                 .find(|p| &p.id == id)
-                .map(|p| pull_request(s, p, now)),
-            Tab::Groupings => open_groupings(s)
+                .map(|p| (pull_request(s, p, cx), needs::of_pull_request(s, p)))?,
+            Tab::Groupings => groupings(s, filter)
                 .find(|g| &g.id == id)
-                .map(|g| grouping(s, g, now)),
-            // CI muestra todas las ejecuciones.
-            Tab::Checks => s.checks.iter().find(|c| &c.id == id).map(|c| check(c, now)),
-            Tab::Security => open_alerts(s).find(|a| &a.id == id).map(|a| alert(a, now)),
+                .map(|g| (grouping(s, g, now), Vec::new()))?,
+            Tab::Checks => checks(s, filter)
+                .find(|c| &c.id == id)
+                .map(|c| (check(c, now), Vec::new()))?,
+            Tab::Security => alerts(s, cx, filter)
+                .find(|a| &a.id == id)
+                .map(|a| (alert(a, now), needs::of_alert(cx, a)))?,
+        };
+        if !needs.is_empty() {
+            detail
+                .fields
+                .insert(0, field("Te necesita", needs::reasons(&needs)));
         }
+        Some(detail)
     }
 
     /// Un detalle sin % grande, nota ni "Lo que falta".
@@ -255,8 +275,9 @@ fn ticket(s: &Snapshot, t: &Ticket, now: Timestamp) -> Detail {
     }
 }
 
-fn pull_request(s: &Snapshot, p: &PullRequest, now: Timestamp) -> Detail {
-    let mut chips = pull_request_state_chips(p);
+fn pull_request(s: &Snapshot, p: &PullRequest, cx: &Context) -> Detail {
+    let now = cx.now;
+    let mut chips = pull_request_state_chips(p, cx);
     chips.extend(p.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
 
     let linked: Vec<&Ticket> = p
@@ -414,7 +435,8 @@ mod tests {
     }
 
     fn detail(tab: Tab, id: &ItemRef) -> Detail {
-        Detail::of(tab, id, &demo::snapshot(), demo::now()).expect("el detalle existe")
+        Detail::of(tab, id, &demo::snapshot(), &demo::context(), Filter::All)
+            .expect("el detalle existe")
     }
 
     /// Los campos como `etiqueta: valor`.
@@ -505,6 +527,7 @@ mod tests {
         assert_eq!(
             fields(&csv),
             vec![
+                "Te necesita: Tuyo, en curso",
                 "Estado en Jira: En curso",
                 "Asignados: Ana Demo",
                 "Hijos: DEMO-14",
@@ -554,12 +577,22 @@ mod tests {
             }
         }
 
-        assert_eq!(Detail::of(Tab::Tickets, &csv, &s, demo::now()), None);
-        let list = List::of(Tab::Tickets, &s, demo::now()).with_chosen(Some(&csv));
+        assert_eq!(
+            Detail::of(Tab::Tickets, &csv, &s, &demo::context(), Filter::All),
+            None
+        );
+        let list =
+            List::of(Tab::Tickets, &s, &demo::context(), Filter::All).with_chosen(Some(&csv));
         assert!(list.rows.iter().all(|r| !r.selected));
         // #13 ya venía cerrado en el demo.
         assert_eq!(
-            Detail::of(Tab::Tickets, &github("demo/bandeja#13"), &s, demo::now()),
+            Detail::of(
+                Tab::Tickets,
+                &github("demo/bandeja#13"),
+                &s,
+                &demo::context(),
+                Filter::All
+            ),
             None
         );
     }
@@ -571,9 +604,23 @@ mod tests {
         s.groupings.clear();
         s.tickets.retain(|t| t.key != "DEMO-11");
 
-        let child = Detail::of(Tab::Tickets, &jira("10014"), &s, demo::now()).expect("existe");
+        let child = Detail::of(
+            Tab::Tickets,
+            &jira("10014"),
+            &s,
+            &demo::context(),
+            Filter::All,
+        )
+        .expect("existe");
         assert!(!fields(&child).iter().any(|f| f.starts_with("Padre")));
-        let csv = Detail::of(Tab::Tickets, &jira("10012"), &s, demo::now()).expect("existe");
+        let csv = Detail::of(
+            Tab::Tickets,
+            &jira("10012"),
+            &s,
+            &demo::context(),
+            Filter::All,
+        )
+        .expect("existe");
         assert!(csv.groupings.is_empty());
     }
 
@@ -598,8 +645,14 @@ mod tests {
             });
         }
 
-        let one =
-            Detail::of(Tab::Tickets, &github("demo/motor#1001"), &s, demo::now()).expect("existe");
+        let one = Detail::of(
+            Tab::Tickets,
+            &github("demo/motor#1001"),
+            &s,
+            &demo::context(),
+            Filter::All,
+        )
+        .expect("existe");
         assert_eq!(
             one.groupings[0].rise.as_deref(),
             Some("Si se cierra, Ideas sueltas sigue en 1%.")
@@ -619,6 +672,7 @@ mod tests {
         assert_eq!(
             fields(&barra),
             vec![
+                "Te necesita: Te piden revisión",
                 "Autor: beto-demo",
                 "Revisión pedida a: ana-demo",
                 "Tickets: #15",
@@ -648,7 +702,8 @@ mod tests {
             Tab::PullRequests,
             &github("demo/bandeja#41"),
             &s,
-            demo::now(),
+            &demo::context(),
+            Filter::All,
         )
         .expect("existe");
         assert_eq!(
@@ -668,7 +723,8 @@ mod tests {
             Tab::PullRequests,
             &github("demo/bandeja#42"),
             &s,
-            demo::now(),
+            &demo::context(),
+            Filter::All,
         )
         .expect("existe");
 
@@ -687,8 +743,14 @@ mod tests {
             p.groupings.clear();
         }
 
-        let cache = Detail::of(Tab::PullRequests, &github("demo/motor#9"), &s, demo::now())
-            .expect("existe");
+        let cache = Detail::of(
+            Tab::PullRequests,
+            &github("demo/motor#9"),
+            &s,
+            &demo::context(),
+            Filter::All,
+        )
+        .expect("existe");
         assert_eq!(
             boxes(&cache),
             vec![
@@ -786,7 +848,11 @@ mod tests {
         assert_eq!(chips(&secret), vec!["[Activo]"]);
         assert_eq!(
             fields(&secret),
-            vec!["Estado en GitHub: open", "Creada: 7 dic"]
+            vec![
+                "Te necesita: Alerta nueva",
+                "Estado en GitHub: open",
+                "Creada: 7 dic"
+            ]
         );
 
         let dependency = detail(Tab::Security, &github("demo/bandeja/dependabot/1"));
@@ -807,11 +873,20 @@ mod tests {
             }
         }
 
-        assert_eq!(Detail::of(Tab::PullRequests, &barra, &s, demo::now()), None);
+        assert_eq!(
+            Detail::of(Tab::PullRequests, &barra, &s, &demo::context(), Filter::All),
+            None
+        );
         // #38 ya venía mergeado y #39 cerrado sin merge.
         for id in ["demo/bandeja#38", "demo/bandeja#39"] {
             assert_eq!(
-                Detail::of(Tab::PullRequests, &github(id), &s, demo::now()),
+                Detail::of(
+                    Tab::PullRequests,
+                    &github(id),
+                    &s,
+                    &demo::context(),
+                    Filter::All
+                ),
                 None,
                 "{id}"
             );
@@ -828,7 +903,8 @@ mod tests {
                 Tab::Groupings,
                 &github("demo/bandeja/milestone/2"),
                 &s,
-                demo::now()
+                &demo::context(),
+                Filter::All
             ),
             None
         );
@@ -837,7 +913,8 @@ mod tests {
                 Tab::Security,
                 &github("demo/bandeja/dependabot/2"),
                 &s,
-                demo::now()
+                &demo::context(),
+                Filter::All
             ),
             None
         );
@@ -849,15 +926,81 @@ mod tests {
         let pr = github("demo/bandeja#40");
 
         assert_eq!(
-            Detail::of(Tab::Tickets, &github("demo/bandeja#999"), &s, demo::now()),
+            Detail::of(
+                Tab::Tickets,
+                &github("demo/bandeja#999"),
+                &s,
+                &demo::context(),
+                Filter::All
+            ),
             None
         );
         // #40 es un PR: no está entre los tickets.
-        assert_eq!(Detail::of(Tab::Tickets, &pr, &s, demo::now()), None);
-        assert_eq!(Detail::of(Tab::Checks, &pr, &s, demo::now()), None);
         assert_eq!(
-            Detail::of(Tab::PullRequests, &pr, &Snapshot::default(), demo::now()),
+            Detail::of(Tab::Tickets, &pr, &s, &demo::context(), Filter::All),
             None
         );
+        assert_eq!(
+            Detail::of(Tab::Checks, &pr, &s, &demo::context(), Filter::All),
+            None
+        );
+        assert_eq!(
+            Detail::of(
+                Tab::PullRequests,
+                &pr,
+                &Snapshot::default(),
+                &demo::context(),
+                Filter::All
+            ),
+            None
+        );
+    }
+
+    // --- Te necesita (#31) ---
+
+    #[test]
+    fn detail_says_why_it_needs_you_first() {
+        let cache = detail(Tab::PullRequests, &github("demo/motor#9"));
+        let csv = detail(Tab::Tickets, &jira("10011"));
+        let token = detail(Tab::Security, &github("demo/bandeja/secret-scanning/1"));
+
+        assert_eq!(fields(&cache)[0], "Te necesita: Tu CI falló");
+        assert_eq!(fields(&csv)[0], "Te necesita: Tuyo, en curso");
+        assert_eq!(fields(&token)[0], "Te necesita: Alerta nueva");
+    }
+
+    #[test]
+    fn detail_without_reason_has_no_needs_field() {
+        let oscuro = detail(Tab::PullRequests, &github("demo/bandeja#41"));
+        let parser = detail(Tab::PullRequests, &github("demo/motor#10"));
+
+        for d in [&oscuro, &parser] {
+            assert!(
+                !fields(d).iter().any(|f| f.starts_with("Te necesita")),
+                "{}",
+                d.title
+            );
+        }
+    }
+
+    #[test]
+    fn needs_you_detail_only_finds_what_its_list_shows() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let find = |tab, id: &str| Detail::of(tab, &github(id), &s, &cx, Filter::NeedsYou);
+
+        assert!(find(Tab::PullRequests, "demo/motor#11").is_some());
+        assert_eq!(find(Tab::PullRequests, "demo/bandeja#41"), None);
+        assert_eq!(find(Tab::Groupings, "demo/bandeja/milestone/1"), None);
+        assert_eq!(find(Tab::Checks, "demo/motor/run/7101"), None);
+        assert_eq!(find(Tab::Security, "demo/bandeja/dependabot/3"), None);
+    }
+
+    #[test]
+    fn bot_by_the_list_has_the_bot_chip_in_the_detail() {
+        let deps = detail(Tab::PullRequests, &github("demo/motor#11"));
+
+        assert!(chips(&deps).contains(&"Bot".to_owned()));
+        assert_eq!(fields(&deps)[0], "Te necesita: Te piden revisión");
     }
 }

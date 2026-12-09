@@ -6,6 +6,7 @@ pub mod dates;
 pub mod demo;
 pub mod detail;
 pub mod list;
+pub mod needs;
 pub mod panes;
 pub mod sidebar;
 mod snapshot;
