@@ -139,13 +139,9 @@ export component MainWindow inherits Window {
                             overflow: elide;
                             vertical-alignment: center;
                         }
-                        if !root.detail-open: IconButton {
+                        // El lugar del botón del detalle cuando está oculto.
+                        if !root.detail-open: Rectangle {
                             width: Metrics.tab-close-size;
-                            height: Metrics.tab-close-size;
-                            icon: Icons.panel-right;
-                            icon-size: Metrics.icon-12;
-                            label: "Mostrar el detalle";
-                            clicked => { root.detail-toggled(); }
                         }
                     }
                     if root.has-summary: Text {
@@ -211,8 +207,26 @@ export component MainWindow inherits Window {
             height: parent.height;
             has-detail: root.has-detail;
             detail: root.detail;
-            close-clicked => { root.detail-toggled(); }
             about-clicked => { root.show-about = true; }
+        }
+
+        // El botón que oculta y muestra el detalle. Es uno solo y nunca se
+        // destruye: así Enter o Espacio no le quitan el foco, como el menú de
+        // #28. Abierto, es la × arriba a la derecha del detalle; oculto, va a
+        // la derecha del alcance. Va al final: se dibuja encima de los paneles
+        // y es lo último en el orden del foco. Con z quedaba igual, porque
+        // Slint ordena a los hermanos por z.
+        IconButton {
+            x: root.detail-open
+                ? root.left-width + 2 * root.border-width + root.center-width + root.right-width - Metrics.space-10 - self.width
+                : root.left-width + root.border-width + root.center-width - Metrics.space-14 - self.width;
+            y: root.detail-open ? Metrics.space-20 : Metrics.space-10;
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: root.detail-open ? Icons.close : Icons.panel-right;
+            icon-size: Metrics.icon-12;
+            label: root.detail-open ? "Ocultar el detalle" : "Mostrar el detalle";
+            clicked => { root.detail-toggled(); }
         }
     }
 

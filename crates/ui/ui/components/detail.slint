@@ -1,7 +1,8 @@
 // El panel derecho: el detalle de la fila elegida (#30). Sin lógica: dibuja
 // lo que llega de app::detail y avisa con callbacks. Todo es texto plano: lo
 // que viene de un servicio no se interpreta. Sin fila elegida muestra una
-// ayuda y "Acerca de".
+// ayuda y "Acerca de". La × de arriba no vive aquí: es el botón de
+// main.slint que oculta y muestra el detalle, y el panel le deja su lugar.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens/theme.slint";
@@ -9,8 +10,6 @@ import { Metrics } from "../tokens/metrics.slint";
 import { Button } from "button.slint";
 import { Chip, ChipItem } from "chip.slint";
 import { BlockBar, BlockKind } from "block-bar.slint";
-import { Icons } from "icon.slint";
-import { IconButton } from "icon-button.slint";
 
 // Lo mismo que app::detail::Field.
 export struct DetailField {
@@ -171,8 +170,6 @@ component PendingList inherits Rectangle {
 export component DetailPane inherits Rectangle {
     in property <bool> has-detail;
     in property <DetailData> detail;
-    // La × de arriba: oculta el panel.
-    callback close-clicked();
     callback about-clicked();
 
     background: Theme.bg1;
@@ -194,13 +191,10 @@ export component DetailPane inherits Rectangle {
                 overflow: elide;
                 vertical-alignment: center;
             }
-            IconButton {
+            // El lugar de la × de main.slint.
+            Rectangle {
                 width: Metrics.tab-close-size;
                 height: Metrics.tab-close-size;
-                icon: Icons.close;
-                icon-size: Metrics.icon-12;
-                label: "Ocultar el detalle";
-                clicked => { root.close-clicked(); }
             }
         }
 

@@ -145,5 +145,30 @@ key = "enter"
 [[step]]
 capture = "12-fila-con-enter"
 
+# Dos Tab más: la tercera fila (la última que dibuja el ListView en 437 de
+# alto) y la × del detalle. Enter lo oculta y el foco sigue en el mismo botón,
+# ahora "Mostrar el detalle" junto al alcance. Espacio lo vuelve a mostrar, con
+# el foco en la ×.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "13-foco-ocultar-detalle"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "14-foco-mostrar-detalle"
+
+[[step]]
+key = "space"
+
+[[step]]
+capture = "15-detalle-visible-con-foco"
+
 [[step]]
 quit = true

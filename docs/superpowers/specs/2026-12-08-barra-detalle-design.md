@@ -66,7 +66,7 @@ pub fn rise(grouping: &ItemRef, closing: &[ItemRef], tickets: &[Ticket]) -> Opti
 
 ### Ocultar y mostrar (`app::panes`)
 
-- Gesto (decisión de la IA): una `×` arriba a la derecha del detalle lo oculta, como el prototipo. Oculto, el encabezado del centro muestra un botón "Mostrar el detalle" a la derecha del alcance. Los dos toman el foco con Tab.
+- Gesto (decisión de la IA): una `×` arriba a la derecha del detalle lo oculta, como el prototipo. Oculto, el encabezado del centro muestra un botón "Mostrar el detalle" a la derecha del alcance. Es un solo botón de `main.slint` que cambia de lugar, de ícono y de etiqueta, y nunca se destruye: Enter o Espacio no le quitan el foco, como el menú de #28. Va al final del árbol para dibujarse encima de los paneles, así que es lo último en el orden del foco (`z` no sirve: Slint ordena a los hermanos por `z`, también para el foco).
 - Elegir una fila con el detalle oculto no lo abre: la persona lo ocultó a propósito (decisión de la IA).
 - `Panes::toggle_detail()` y `is_detail_open()`.
 - La línea del alcance tiene siempre el alto del botón (24), para que las pestañas no salten al ocultar el detalle. Por eso las pestañas bajaron 10 px y `pestanas.toml` cambió sus coordenadas.
