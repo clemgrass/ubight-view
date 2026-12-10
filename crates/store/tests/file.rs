@@ -1,6 +1,12 @@
 //! Leer y guardar la config en disco. Cada test usa su carpeta bajo
 //! `CARGO_TARGET_TMPDIR`: nunca la config real del usuario.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "archivo de tests: los helpers fuera de #[test] también pueden fallar en rojo"
+)]
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

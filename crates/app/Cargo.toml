@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 domain = { path = "../domain" }
+store = { path = "../store" }

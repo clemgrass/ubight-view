@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use app::Snapshot;
 use app::sidebar::Sidebar;
+use app::tabs::Tabs;
 use slint::{Color, ComponentHandle};
 
 use crate::args::Args;
@@ -52,31 +53,47 @@ fn run() -> Result<()> {
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;
-    // Sin demo, la lista de bots va vacía hasta que la traiga la config (#32).
-    let (snapshot, views, context) = if args.demo {
+    // En demo no se pide ni la ruta de la config: ni se lee ni se escribe.
+    // Sin demo, la config da vistas, bots, pestañas y modo (#32).
+    let (snapshot, views, tabs, context, dark) = if args.demo {
         (
             app::demo::snapshot(),
             app::demo::views(),
+            Tabs::default(),
             app::demo::context(),
+            None,
         )
     } else {
-        window.set_summary(summary::NO_SOURCE.into());
+        let start = app::config::startup(app::config::user_path());
+        if let Some(notice) = &start.notice {
+            eprintln!("ubight-view: {notice}");
+        }
+        window.set_summary(summary::without_source(start.notice.as_deref()).into());
         window.set_has_summary(true);
+        let context = app::Context {
+            bots: start.bots,
+            ..app::Context::new(summary::system_now())
+        };
         (
             Snapshot::default(),
-            Vec::new(),
-            app::Context::new(summary::system_now()),
+            start.views,
+            start.tabs,
+            context,
+            start.dark,
         )
     };
+    // `--dark` gana sobre la config.
+    let dark = if args.dark { Some(true) } else { dark };
     // El sistema se lee de nuevo cuando responde el portal: system-dark-changed.
     let tray = tray::Tray::new(
         Sidebar::new(views),
+        tabs,
         snapshot,
         context,
         palette,
         // En demo, app nunca llama al lanzador: el botón deja un aviso.
         app::browser::Browser::new(Box::new(browser::XdgOpen::default()), args.demo),
-        args.dark,
+        dark,
         window.get_system_dark(),
     );
     let tray = tray::connect(&window, tray);
