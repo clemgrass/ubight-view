@@ -1,6 +1,7 @@
 //! Binario de ubight-view: el único crate con el framework de GUI.
 
 mod args;
+mod browser;
 #[cfg(feature = "evidence")]
 mod evidence;
 mod summary;
@@ -73,6 +74,8 @@ fn run() -> Result<()> {
         snapshot,
         context,
         palette,
+        // En demo, app nunca llama al lanzador: el botón deja un aviso.
+        app::browser::Browser::new(Box::new(browser::XdgOpen::default()), args.demo),
         args.dark,
         window.get_system_dark(),
     );

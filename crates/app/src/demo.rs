@@ -30,7 +30,7 @@ use domain::{
     AlertKind, AlertState, AlertStatus, Author, Bots, Check, CheckStatus, Grouping, GroupingKind,
     GroupingStatus, ItemRef, Me, Mergeable, Person, PullRequest, PullRequestState, ReviewDecision,
     SecretValidity, SecurityAlert, ServiceId, Severity, Ticket, TicketState, TicketStatus,
-    Timestamp, View,
+    Timestamp, View, WebHosts,
 };
 
 use crate::{Capability, Context, Reason, Snapshot, Unavailable};
@@ -48,6 +48,9 @@ const JIRA_PROJECT: &str = "DEMO";
 /// Un bot con cuenta normal, como un Renovate con PAT: solo lo reconoce la
 /// lista de bots.
 const DEPS_BOT: &str = "deps-demo";
+/// Los hosts de las páginas, de RFC 2606: no apuntan a un sitio real.
+const GITHUB_HOST: &str = "github.example";
+const JIRA_HOST: &str = "jira.example";
 
 /// El instante al que están anclados los datos: 2026-12-08 12:00 UTC.
 ///
@@ -69,12 +72,15 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
-/// El contexto de `--demo`: el reloj fijo y la lista de bots, con
-/// `deps-demo`, un bot con cuenta normal. La lista real viene de la config
-/// (#32).
+/// El contexto de `--demo`: el reloj fijo, la lista de bots, con
+/// `deps-demo`, un bot con cuenta normal, y los hosts `.example` de las
+/// páginas. La lista y los hosts reales vienen de la config (#32).
 pub fn context() -> Context {
     Context {
         bots: Bots::new([DEPS_BOT]),
+        web_hosts: WebHosts::default()
+            .with(ServiceId::new("github"), GITHUB_HOST)
+            .with(ServiceId::new("jira"), JIRA_HOST),
         ..Context::new(now())
     }
 }
@@ -158,7 +164,7 @@ fn groupings() -> Vec<Grouping> {
         start: None,
         due: None,
         closed_at: None,
-        url: Some(format!("https://github.example/{repo}/milestone/{number}")),
+        url: Some(format!("https://{GITHUB_HOST}/{repo}/milestone/{number}")),
     };
     // Un epic y una versión son del proyecto; un sprint cuelga de un board.
     let jira_grouping = |id: ItemRef, kind: GroupingKind, name: &str| Grouping {
@@ -197,7 +203,7 @@ fn groupings() -> Vec<Grouping> {
             ..jira_grouping(sprint(8), GroupingKind::Sprint, "Sprint 8")
         },
         Grouping {
-            url: Some("https://jira.example/browse/DEMO-1".to_owned()),
+            url: Some(format!("https://{JIRA_HOST}/browse/{JIRA_PROJECT}-1")),
             ..jira_grouping(epic(10001), GroupingKind::Epic, "Exportar reportes")
         },
         Grouping {
@@ -216,7 +222,7 @@ fn issue(repo: &str, number: u32, title: &str, updated_at: Timestamp) -> Ticket 
         project: github(repo),
         key: format!("#{number}"),
         title: title.to_owned(),
-        url: format!("https://github.example/{repo}/issues/{number}"),
+        url: format!("https://{GITHUB_HOST}/{repo}/issues/{number}"),
         state: TicketState::new(TicketStatus::Pending, "OPEN"),
         assignees: Vec::new(),
         labels: Vec::new(),
@@ -244,7 +250,7 @@ fn jira_ticket(number: u32, title: &str, updated_at: Timestamp) -> Ticket {
         project: jira(JIRA_PROJECT),
         key: format!("{JIRA_PROJECT}-{number}"),
         title: title.to_owned(),
-        url: format!("https://jira.example/browse/{JIRA_PROJECT}-{number}"),
+        url: format!("https://{JIRA_HOST}/browse/{JIRA_PROJECT}-{number}"),
         state: TicketState::new(TicketStatus::Pending, "Por hacer"),
         assignees: Vec::new(),
         labels: Vec::new(),
@@ -366,7 +372,7 @@ fn pr(repo: &str, number: u32, title: &str, author: &str, branch: &str) -> PullR
         project: github(repo),
         key: format!("#{number}"),
         title: title.to_owned(),
-        url: format!("https://github.example/{repo}/pull/{number}"),
+        url: format!("https://{GITHUB_HOST}/{repo}/pull/{number}"),
         state: PullRequestState::Open,
         is_draft: false,
         mergeable: Mergeable::Mergeable,
@@ -520,7 +526,7 @@ fn run(repo: &str, number: u32, name: &str, status: CheckStatus, branch: &str) -
         commit: format!("{number:040x}"),
         trigger: "pull_request".to_owned(),
         attempt: 1,
-        url: format!("https://github.example/{repo}/actions/runs/{number}"),
+        url: format!("https://{GITHUB_HOST}/{repo}/actions/runs/{number}"),
         updated_at: at(-HOUR),
         actor: Some(login("ana-demo")),
     }
@@ -574,7 +580,7 @@ fn alert(repo: &str, path: &str, kind: AlertKind, title: &str) -> SecurityAlert 
         state: AlertState::new(AlertStatus::Open, "open"),
         severity: None,
         title: title.to_owned(),
-        url: format!("https://github.example/{repo}/security/{path}"),
+        url: format!("https://{GITHUB_HOST}/{repo}/security/{path}"),
         created_at: at(-DAY),
     }
 }

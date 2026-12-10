@@ -74,6 +74,8 @@ export component MainWindow inherits Window {
     callback list-row-clicked(index: int);
     // La × del detalle o el botón del centro: oculta o muestra el detalle.
     callback detail-toggled();
+    // "Abrir en GitHub" del detalle (#65).
+    callback open-clicked();
 
     // Cuando la persona elige un modo, alinea los widgets de Slint
     // (AboutSlint) con él. Escribir Palette.color-scheme corta el enlace con
@@ -208,6 +210,7 @@ export component MainWindow inherits Window {
             has-detail: root.has-detail;
             detail: root.detail;
             about-clicked => { root.show-about = true; }
+            open-clicked => { root.open-clicked(); }
         }
 
         // El botón que oculta y muestra el detalle. Es uno solo y nunca se

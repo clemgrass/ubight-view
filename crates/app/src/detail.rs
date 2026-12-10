@@ -7,7 +7,7 @@
 
 use domain::{
     Block, Check, Grouping, GroupingStatus, ItemRef, Progress, PullRequest, SecurityAlert,
-    ServiceId, Ticket, Timestamp, block, blocks, rise,
+    ServiceId, Ticket, Timestamp, WebUrl, block, blocks, rise,
 };
 
 use crate::list::{
@@ -62,6 +62,20 @@ pub struct Detail {
     pub groupings: Vec<GroupingBox>,
     /// "Lo que falta": solo en una agrupación.
     pub pending: Vec<Pending>,
+    /// El botón para abrir la pieza en su servicio. Falta si la pieza no
+    /// trae URL o si su URL no pasa `WebUrl::parse` con los hosts de su
+    /// servicio (#65).
+    pub link: Option<Link>,
+}
+
+/// El botón "Abrir en GitHub" y la URL que abre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// "Abrir en GitHub" o "Abrir en Jira".
+    pub label: String,
+    /// La URL del dato del servicio, validada. Nunca se arma con texto de la
+    /// persona.
+    pub url: WebUrl,
 }
 
 impl Detail {
@@ -81,28 +95,37 @@ impl Detail {
     ) -> Option<Self> {
         let s = snapshot;
         let now = cx.now;
-        let (mut detail, needs) = match tab {
-            Tab::Tickets => tickets(s, filter)
-                .find(|t| &t.id == id)
-                .map(|t| (ticket(s, t, now), needs::of_ticket(s, t)))?,
-            Tab::PullRequests => pull_requests(s, filter)
-                .find(|p| &p.id == id)
-                .map(|p| (pull_request(s, p, cx), needs::of_pull_request(s, p)))?,
+        let (mut detail, needs, url) = match tab {
+            Tab::Tickets => tickets(s, filter).find(|t| &t.id == id).map(|t| {
+                (
+                    ticket(s, t, now),
+                    needs::of_ticket(s, t),
+                    Some(t.url.as_str()),
+                )
+            })?,
+            Tab::PullRequests => pull_requests(s, filter).find(|p| &p.id == id).map(|p| {
+                (
+                    pull_request(s, p, cx),
+                    needs::of_pull_request(s, p),
+                    Some(p.url.as_str()),
+                )
+            })?,
             Tab::Groupings => groupings(s, filter)
                 .find(|g| &g.id == id)
-                .map(|g| (grouping(s, g, now), Vec::new()))?,
+                .map(|g| (grouping(s, g, now), Vec::new(), g.url.as_deref()))?,
             Tab::Checks => checks(s, filter)
                 .find(|c| &c.id == id)
-                .map(|c| (check(c, now), Vec::new()))?,
+                .map(|c| (check(c, now), Vec::new(), Some(c.url.as_str())))?,
             Tab::Security => alerts(s, cx, filter)
                 .find(|a| &a.id == id)
-                .map(|a| (alert(a, now), needs::of_alert(cx, a)))?,
+                .map(|a| (alert(a, now), needs::of_alert(cx, a), Some(a.url.as_str())))?,
         };
         if !needs.is_empty() {
             detail
                 .fields
                 .insert(0, field("Te necesita", needs::reasons(&needs)));
         }
+        detail.link = url.and_then(|url| link(&id.service, url, cx));
         Some(detail)
     }
 
@@ -117,8 +140,18 @@ impl Detail {
             fields,
             groupings: Vec::new(),
             pending: Vec::new(),
+            link: None,
         }
     }
+}
+
+/// El botón de una pieza de `service`, si su `url` pasa con los hosts de ese
+/// servicio.
+fn link(service: &ServiceId, url: &str, cx: &Context) -> Option<Link> {
+    Some(Link {
+        url: cx.web_hosts.url(service, url)?,
+        label: format!("Abrir en {}", service_name(service)),
+    })
 }
 
 fn field(label: impl Into<String>, value: impl Into<String>) -> Field {
@@ -1047,5 +1080,128 @@ mod tests {
 
         assert!(chips(&deps).contains(&"Bot".to_owned()));
         assert_eq!(fields(&deps)[0], "Te necesita: Te piden revisión");
+    }
+
+    // --- Abrir en el navegador (#65) ---
+
+    /// El botón como `etiqueta -> URL`.
+    fn link(detail: &Detail) -> Option<String> {
+        detail
+            .link
+            .as_ref()
+            .map(|l| format!("{} -> {}", l.label, l.url.as_str()))
+    }
+
+    #[test]
+    fn each_piece_opens_its_own_url_in_its_service() {
+        let cases = [
+            (
+                Tab::Tickets,
+                github("demo/bandeja#16"),
+                "Abrir en GitHub -> https://github.example/demo/bandeja/issues/16",
+            ),
+            (
+                Tab::Tickets,
+                jira("10011"),
+                "Abrir en Jira -> https://jira.example/browse/DEMO-11",
+            ),
+            (
+                Tab::PullRequests,
+                github("demo/bandeja#40"),
+                "Abrir en GitHub -> https://github.example/demo/bandeja/pull/40",
+            ),
+            (
+                Tab::Groupings,
+                github("demo/bandeja/milestone/1"),
+                "Abrir en GitHub -> https://github.example/demo/bandeja/milestone/1",
+            ),
+            (
+                Tab::Groupings,
+                jira("epic:10001"),
+                "Abrir en Jira -> https://jira.example/browse/DEMO-1",
+            ),
+            (
+                Tab::Checks,
+                github("demo/motor/run/7101"),
+                "Abrir en GitHub -> https://github.example/demo/motor/actions/runs/7101",
+            ),
+            (
+                Tab::Security,
+                github("demo/bandeja/secret-scanning/1"),
+                "Abrir en GitHub -> https://github.example/demo/bandeja/security/secret-scanning/1",
+            ),
+        ];
+        for (tab, id, expected) in cases {
+            assert_eq!(link(&detail(tab, &id)).as_deref(), Some(expected), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn link_is_the_url_of_the_data_as_it_came() {
+        // Mayúsculas en el host y escapes: se abre tal cual, sin normalizar.
+        let mut s = demo::snapshot();
+        let modo = github("demo/bandeja#16");
+        let raw = "https://GitHub.Example/demo/bandeja/issues/16?x=%2F#c-1";
+        for t in &mut s.tickets {
+            if t.id == modo {
+                t.url = raw.to_owned();
+            }
+        }
+
+        let detail =
+            Detail::of(Tab::Tickets, &modo, &s, &demo::context(), &Filter::All).expect("existe");
+        assert_eq!(
+            detail.link.map(|l| l.url.as_str().to_owned()).as_deref(),
+            Some(raw)
+        );
+    }
+
+    #[test]
+    fn sprint_without_url_has_no_link() {
+        assert_eq!(link(&detail(Tab::Groupings, &jira("sprint:7"))), None);
+    }
+
+    #[test]
+    fn url_that_does_not_pass_has_no_link() {
+        let modo = github("demo/bandeja#16");
+        for raw in [
+            "http://github.example/demo/bandeja/issues/16",
+            "HTTPS://github.example/demo/bandeja/issues/16",
+            "https://github.example/demo/bandeja/issues/*",
+            "javascript:alert(1)",
+            "https://github.example.evil.test/demo/bandeja/issues/16",
+            "https://ana:clave@github.example/demo/bandeja/issues/16",
+            // El host de Jira no sirve para una pieza de GitHub.
+            "https://jira.example/browse/DEMO-11",
+            "",
+        ] {
+            let mut s = demo::snapshot();
+            for t in &mut s.tickets {
+                if t.id == modo {
+                    t.url = raw.to_owned();
+                }
+            }
+            let detail = Detail::of(Tab::Tickets, &modo, &s, &demo::context(), &Filter::All)
+                .expect("existe");
+            assert_eq!(detail.link, None, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn context_without_hosts_has_no_link() {
+        let cx = Context {
+            web_hosts: domain::WebHosts::default(),
+            ..demo::context()
+        };
+
+        let modo = Detail::of(
+            Tab::Tickets,
+            &github("demo/bandeja#16"),
+            &demo::snapshot(),
+            &cx,
+            &Filter::All,
+        )
+        .expect("existe");
+        assert_eq!(modo.link, None);
     }
 }

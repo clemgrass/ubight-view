@@ -1,7 +1,7 @@
 //! Lo que las listas y el detalle necesitan además de los datos: el reloj, la
 //! lista de bots y el filtro del panel izquierdo.
 
-use domain::{Bots, ItemRef, Timestamp};
+use domain::{Bots, ItemRef, Timestamp, WebHosts};
 
 /// Cuántos días cuenta como nueva una alerta en "Te necesita" (decisión de
 /// la IA, spec de #31). Cuando el estado guarde qué alerta ya vi (#32, #33),
@@ -18,14 +18,20 @@ pub struct Context {
     /// Los logins que cuentan como bot (requisitos, "Bots"). Vienen de la
     /// config (#32).
     pub bots: Bots,
+    /// Los hosts de las páginas de cada servicio: solo una URL con uno de
+    /// ellos se abre en el navegador (#65). En `--demo`, los `.example`; con
+    /// servicios reales vienen de la config (#32).
+    pub web_hosts: WebHosts,
 }
 
 impl Context {
-    /// Un contexto sin lista de bots: solo cuenta el tipo `Bot`.
+    /// Un contexto sin lista de bots, donde solo cuenta el tipo `Bot`, y sin
+    /// hosts: nada se abre en el navegador.
     pub fn new(now: Timestamp) -> Self {
         Self {
             now,
             bots: Bots::default(),
+            web_hosts: WebHosts::default(),
         }
     }
 
@@ -88,10 +94,11 @@ mod tests {
     }
 
     #[test]
-    fn new_context_has_no_bot_list() {
+    fn new_context_has_no_bot_list_nor_web_hosts() {
         let context = Context::new(Timestamp::from_unix_seconds(0));
 
         assert_eq!(context.bots, Bots::default());
+        assert_eq!(context.web_hosts, WebHosts::default());
     }
 
     // --- Alcance (#63) ---
