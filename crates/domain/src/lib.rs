@@ -1,4 +1,4 @@
-//! Modelo neutral y reglas puras: ticket, agrupación, PR, check, alerta de seguridad, vista, % e impacto, regla de bots. Traits por capacidad. Sin IO.
+//! Modelo neutral y reglas puras: ticket, agrupación, PR, check, alerta de seguridad, vista, % e impacto, regla de bots, URL que se puede abrir. Traits por capacidad. Sin IO.
 
 mod bots;
 mod check;
@@ -10,6 +10,7 @@ mod pull_request;
 mod security;
 mod ticket;
 mod view;
+mod web;
 
 pub use bots::Bots;
 pub use check::{Check, CheckStatus};
@@ -21,3 +22,4 @@ pub use pull_request::{Author, Mergeable, PullRequest, PullRequestState, ReviewD
 pub use security::{AlertKind, AlertState, AlertStatus, SecretValidity, SecurityAlert, Severity};
 pub use ticket::{Ticket, TicketState, TicketStatus};
 pub use view::View;
+pub use web::{MAX_URL_LEN, Rejected, WebHosts, WebUrl};
