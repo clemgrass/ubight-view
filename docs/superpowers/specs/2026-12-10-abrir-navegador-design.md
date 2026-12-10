@@ -109,7 +109,7 @@ Cómo se lanza:
 ### Interfaz (0017)
 
 - El botón va en un pie fijo del detalle, fuera del scroll (decisión de la IA: el prototipo lo pone al final; con "Lo que falta" largo quedaría escondido).
-- Bajo el botón, el aviso, en `text2`.
+- Sobre el botón, el aviso, en `text2` (decisión de la IA: debajo empujaba el botón hacia arriba al aparecer).
 - `DetailData` suma `link-label`, `has-link`, `notice` y `has-notice`. La URL no viaja a Slint: el botón avisa con `open-clicked()` y Rust busca la URL en `app`.
 - Componente sin lógica, solo tokens. Reusa `Button`.
 

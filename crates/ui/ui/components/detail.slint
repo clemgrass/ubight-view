@@ -36,8 +36,14 @@ export struct PendingTicket {
 }
 
 // Lo mismo que app::detail::Detail. Sin % grande o sin nota, el has- va en
-// false.
+// false. Del botón de abrir llega solo el texto, nunca la URL: el botón avisa
+// con open-clicked y Rust la busca en app (#65). El aviso es el de
+// app::browser.
 export struct DetailData {
+    link-label: string,
+    has-link: bool,
+    notice: string,
+    has-notice: bool,
     header: string,
     title: string,
     percent: string,
@@ -171,6 +177,7 @@ export component DetailPane inherits Rectangle {
     in property <bool> has-detail;
     in property <DetailData> detail;
     callback about-clicked();
+    callback open-clicked();
 
     background: Theme.bg1;
     clip: true;
@@ -293,6 +300,32 @@ export component DetailPane inherits Rectangle {
 
                 if root.detail.pending.length > 0: PendingList {
                     items: root.detail.pending;
+                }
+            }
+        }
+
+        // "Abrir en GitHub": en un pie fijo, fuera del scroll, para que no
+        // quede escondido bajo "Lo que falta". El aviso va encima: así el
+        // botón no se mueve cuando aparece.
+        if root.has-detail && root.detail.has-link: VerticalLayout {
+            padding-top: Metrics.space-6;
+            padding-bottom: Metrics.space-20;
+            padding-right: Metrics.space-14;
+            spacing: Metrics.space-6;
+
+            if root.detail.has-notice: Text {
+                text: root.detail.notice;
+                color: Theme.text2;
+                font-size: Metrics.font-12;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: root.detail.link-label;
+                    clicked => { root.open-clicked(); }
                 }
             }
         }

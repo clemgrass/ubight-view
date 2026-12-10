@@ -145,10 +145,13 @@ key = "enter"
 [[step]]
 capture = "12-fila-con-enter"
 
-# Dos Tab más: la tercera fila (la última que dibuja el ListView en 437 de
-# alto) y la × del detalle. Enter lo oculta y el foco sigue en el mismo botón,
-# ahora "Mostrar el detalle" junto al alcance. Espacio lo vuelve a mostrar, con
-# el foco en la ×.
+# Tres Tab más: la tercera fila (la última que dibuja el ListView en 437 de
+# alto), "Abrir en GitHub" del pie del detalle (#65) y la × del detalle.
+# Enter lo oculta y el foco sigue en el mismo botón, ahora "Mostrar el
+# detalle" junto al alcance. Espacio lo vuelve a mostrar, con el foco en la ×.
+[[step]]
+key = "tab"
+
 [[step]]
 key = "tab"
 

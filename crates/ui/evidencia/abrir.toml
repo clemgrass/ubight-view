@@ -1,0 +1,89 @@
+# Guion de evidencia del botón "Abrir en …" del detalle (#65).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/abrir.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-10-abrir-navegador-design.md
+#
+# Nunca abre un navegador: --script va siempre con --demo, y en demo el botón
+# solo deja un aviso.
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x874. El botón va en el pie del detalle, a 20 del borde de abajo: con
+# 874 de alto queda en x 526 a 659, y 818 a 854. Pestañas: Tickets (x 270),
+# PRs (x 360) y Agrupaciones (x 290, y 99), como detalle.toml. Con otro alto,
+# el clic en el botón no cae en nada y detiene el guion; la captura 01
+# muestra dónde quedó.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# Segunda fila de Tickets: #15 de GitHub. El pie trae "Abrir en GitHub".
+[[step]]
+click = { x = 300, y = 300 }
+
+[[step]]
+capture = "01-ticket-github"
+
+# Apretarlo en demo no abre nada: deja el aviso.
+[[step]]
+click = { x = 590, y = 836 }
+
+[[step]]
+capture = "02-aviso-demo"
+
+# Primera fila: DEMO-11 de Jira. "Abrir en Jira", sin el aviso de #15.
+[[step]]
+click = { x = 300, y = 200 }
+
+[[step]]
+capture = "03-ticket-jira"
+
+# PRs: la segunda fila es #40. "Abrir en GitHub" también en un PR.
+[[step]]
+click = { x = 360, y = 63 }
+
+[[step]]
+click = { x = 300, y = 300 }
+
+[[step]]
+capture = "04-pr"
+
+[[step]]
+click = { x = 590, y = 836 }
+
+[[step]]
+capture = "05-pr-aviso"
+
+# El aviso va encima del botón: el botón no se movió y el segundo clic cae
+# en él.
+[[step]]
+click = { x = 590, y = 836 }
+
+# Agrupaciones: la primera fila es el Sprint 7 de Jira, que no trae URL. Sin
+# botón.
+[[step]]
+click = { x = 290, y = 99 }
+
+[[step]]
+click = { x = 300, y = 200 }
+
+[[step]]
+capture = "06-sprint-sin-url"
+
+# De vuelta en PRs, #40 sigue elegido con su aviso. En oscuro.
+[[step]]
+click = { x = 360, y = 63 }
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "07-oscuro"
+
+[[step]]
+quit = true

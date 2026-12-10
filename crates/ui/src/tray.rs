@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use app::appearance::Appearance;
+use app::browser::Browser;
 use app::detail::{self, Detail};
 use app::list::{self, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
@@ -31,6 +32,8 @@ pub struct Tray {
     /// El reloj (el del demo, o el del sistema al abrir) y la lista de bots.
     context: Context,
     palette: theme::Theme,
+    /// El botón "Abrir en …" del detalle y su aviso (#65).
+    browser: Browser,
     /// Ancho de la ventana en píxeles lógicos.
     width: f32,
 }
@@ -40,13 +43,14 @@ pub type Shared = Rc<RefCell<Tray>>;
 
 impl Tray {
     /// Arranca con el panel izquierdo, los datos, el contexto, los anchos de
-    /// referencia, las cinco pestañas y el modo pedido: `dark` lo fuerza
-    /// (`--dark`); sin él, sigue al sistema.
+    /// referencia, las cinco pestañas, el lanzador del navegador y el modo
+    /// pedido: `dark` lo fuerza (`--dark`); sin él, sigue al sistema.
     pub fn new(
         sidebar: Sidebar,
         snapshot: Snapshot,
         context: Context,
         palette: theme::Theme,
+        browser: Browser,
         dark: bool,
         system_dark: bool,
     ) -> Self {
@@ -62,6 +66,7 @@ impl Tray {
             snapshot,
             context,
             palette,
+            browser,
             width: 0.0,
         }
     }
@@ -88,6 +93,16 @@ impl Tray {
             &self.context,
             &self.sidebar.filter(),
         )
+    }
+
+    /// Abre en el navegador la pieza elegida, si su detalle trae el botón.
+    fn open(&mut self) {
+        let Some(id) = self.tabs.chosen().cloned() else {
+            return;
+        };
+        if let Some(link) = self.detail().and_then(|d| d.link) {
+            self.browser.open(&id, &link);
+        }
     }
 }
 
@@ -168,6 +183,14 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         |t, index| {
             let list = t.list();
             t.tabs.choose(index, &list);
+        },
+    );
+    on(
+        window,
+        &shared,
+        |w, f| w.on_open_clicked(f),
+        |t| {
+            t.open();
         },
     );
     on(
@@ -322,8 +345,9 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     window.set_empty_text(empty.unwrap_or_default().into());
 
     let detail = tray.detail();
+    let notice = tray.browser.notice(tray.tabs.chosen());
     window.set_has_detail(detail.is_some());
-    window.set_detail(detail.map(detail_data).unwrap_or_default());
+    window.set_detail(detail.map(|d| detail_data(d, notice)).unwrap_or_default());
 }
 
 /// Pone `items` en un modelo de la ventana. Si el modelo ya tiene ese largo,
@@ -434,7 +458,9 @@ fn list_row(row: list::Row) -> ListRow {
     }
 }
 
-fn detail_data(detail: Detail) -> DetailData {
+/// El detalle para Slint, con el aviso del botón de abrir. La URL no va:
+/// el botón avisa y `Tray::open` la busca en `app`.
+fn detail_data(detail: Detail, notice: Option<&str>) -> DetailData {
     let fields: Vec<DetailField> = detail
         .fields
         .into_iter()
@@ -465,6 +491,10 @@ fn detail_data(detail: Detail) -> DetailData {
         })
         .collect();
     DetailData {
+        has_link: detail.link.is_some(),
+        link_label: detail.link.map(|l| l.label).unwrap_or_default().into(),
+        has_notice: notice.is_some(),
+        notice: notice.unwrap_or_default().into(),
         header: detail.header.into(),
         title: detail.title.into(),
         has_percent: detail.percent.is_some(),
