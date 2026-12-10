@@ -30,6 +30,10 @@ pub enum GroupingStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grouping {
     pub id: ItemRef,
+    /// El proyecto, como en `View::projects`: el repo de un milestone, el
+    /// proyecto de Jira de un epic o una versión. Un sprint de Jira cuelga de
+    /// un board y no tiene.
+    pub project: Option<ItemRef>,
     pub kind: GroupingKind,
     pub name: String,
     pub status: GroupingStatus,

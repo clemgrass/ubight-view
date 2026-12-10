@@ -116,6 +116,7 @@ mod tests {
     fn pr(author: &str) -> PullRequest {
         PullRequest {
             id: ItemRef::new(github(), "demo/repo#1"),
+            project: ItemRef::new(github(), "demo/repo"),
             key: "#1".to_owned(),
             title: "pr".to_owned(),
             url: "https://github.example/demo/repo/pull/1".to_owned(),
@@ -308,6 +309,7 @@ mod tests {
     fn ticket(service: &str, status: TicketStatus, assignees: &[&str]) -> Ticket {
         Ticket {
             id: ItemRef::new(ServiceId::new(service), "1"),
+            project: ItemRef::new(ServiceId::new(service), "T"),
             key: "T-1".to_owned(),
             title: "ticket".to_owned(),
             url: "https://jira.example/browse/T-1".to_owned(),
@@ -365,6 +367,7 @@ mod tests {
     fn alert(status: AlertStatus, created_at: i64) -> SecurityAlert {
         SecurityAlert {
             id: ItemRef::new(github(), "demo/repo/dependabot/1"),
+            project: ItemRef::new(github(), "demo/repo"),
             kind: AlertKind::Dependency,
             state: AlertState::new(status, "open"),
             severity: None,

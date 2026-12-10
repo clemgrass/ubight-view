@@ -15,6 +15,8 @@ pub enum CheckStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
     pub id: ItemRef,
+    /// El repo de la corrida, como en `View::projects`.
+    pub project: ItemRef,
     pub name: String,
     pub status: CheckStatus,
     pub branch: String,

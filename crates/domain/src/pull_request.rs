@@ -39,7 +39,9 @@ pub struct Author {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
     pub id: ItemRef,
-    /// La clave visible: `#12`.
+    /// El repo del PR, como en `View::projects`.
+    pub project: ItemRef,
+    /// La clave visible: `#12`, relativa a su proyecto.
     pub key: String,
     pub title: String,
     pub url: String,

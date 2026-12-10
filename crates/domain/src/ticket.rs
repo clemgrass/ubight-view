@@ -38,7 +38,11 @@ impl TicketState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
     pub id: ItemRef,
-    /// La clave visible: `#12` o `PRB-12`.
+    /// El proyecto del ticket: `github` + `owner/repo` o `jira` + `CLAVE`,
+    /// como en `View::projects`.
+    pub project: ItemRef,
+    /// La clave visible: `#12` o `PRB-12`. Una que empieza con `#` es
+    /// relativa a su proyecto; `PRB-12` ya lo nombra.
     pub key: String,
     pub title: String,
     pub url: String,
