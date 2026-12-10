@@ -49,6 +49,21 @@ impl List { pub fn chosen_index(&self) -> Option<usize> }
 - Quién lo llama (decisión de la IA): `RowList`, justo después de avisar `moved`, con `chosen-row` y `ScrollBehavior.instant` (sin animación: el guion no espera). Rust atiende el callback en el acto, así que `chosen-row` ya está al día cuando vuelve. Se probó primero una `public function reveal-row` en `MainWindow` que llamara Rust, pero Slint no deja nombrar desde la raíz un elemento que vive dentro de un `if` (la lista está dentro de `if !root.show-about`).
 - `chosen-row` es el lugar de la elegida (`List::chosen_index`), o -1 sin elegida. Con -1, `ensure-row-visible` no hace nada y el anillo rodea la lista.
 - `main.slint` suma `in property <int> chosen-row` y `callback list-moved(ListMove)`.
+- Con `chosen-row` en -1, `ensure-row-visible` no hace nada: `listview_ensure_row_visible` sale con `usize::try_from(row).ok().filter(|row| *row < row_count)` (`i-slint-core-1.19.1/model/repeater.rs:839`) y `listview_ensure_instance_row_visible` devuelve intacto el pedido que ya había (línea 1182).
+
+### Lector de pantalla
+
+La primera versión dejó el `FocusScope` afuera del `ListView`. Sin rol ni ancestro accesible, el lector perdía la fila: accesskit busca el ancestro accesible del foco con `nearest_accessible_item` (`i-slint-backend-winit-1.19.1/accesskit.rs:399`) y caía en la raíz de la ventana. Antes cada fila tenía su `FocusScope` dentro de un `list-item` y el lector la anunciaba.
+
+El arreglo es el de `StandardListView` (`i-slint-compiler-1.19.1/widgets/common/listview.slint`, líneas 45 y 172–176):
+
+- El `FocusScope` va dentro del `ListView`, con `x: 0` y `width: 0`. Así su ancestro accesible es la lista.
+- La lista lleva `accessible-delegate-focus: chosen-row`. Con -1 el foco del lector se queda en la lista, que es lo correcto sin elegida.
+- Cada fila lleva `accessible-item-index: index`. El `ListView` construye solo las filas que se ven, y `accessible_focus_delegate_position` (`i-slint-core-1.19.1/accessibility.rs:131`) busca por ese número entre las construidas. Sin él, contaría por lugar, y con la lista desplazada apuntaría a otra fila.
+- Un `ListView` usado directo solo admite un `for` como hijo (`check_list_view_children`, `i-slint-compiler-1.19.1/object_tree.rs:1839`). Por eso hay dos componentes internos, como en Slint: `Rows` hereda de `ListView` con el `for`, y `KeyedRows` hereda de `Rows` y suma el `FocusScope`.
+- Poner rol y `accessible-delegate-focus` en el `FocusScope` de afuera no servía: su primer descendiente accesible era el `ListView`, no las filas.
+
+Verificación: no se pudo leer el árbol AT-SPI en esta máquina. El guardia de comandos de Claude bloquea las consultas por D-Bus, y no se esquivó con otra herramienta. Queda para el dueño (ver el PR).
 
 ### Guion (`ui::evidence`)
 

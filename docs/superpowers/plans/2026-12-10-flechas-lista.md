@@ -12,3 +12,4 @@ Cada paso con TDD: el test primero, visto fallar por la razón correcta.
 6. Guiones: `flechas.toml` nuevo; `detalle.toml` con 14 Tab y abajo; comentario de `ventana.toml`. Correr los ocho y revisar que no se abrió nada (`pgrep -a xdg-open`).
 7. RAM: main 4314776 contra la rama, mediana de 3 intercalando, y `mise run ram`.
 8. `mise run ci`.
+9. Revisión: el lector de pantalla perdía la fila. `FocusScope` dentro del `ListView`, `accessible-delegate-focus` y `accessible-item-index`, como `StandardListView`. Correr `flechas.toml`, `detalle.toml` y `abrir.toml`, y `mise run ci`. Commit `fix:` aparte.
