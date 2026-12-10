@@ -30,6 +30,12 @@ allow = [
   "Zlib",
   "ISC",
 ]
+# option-ext (MPL-2.0) llega solo por directories -> dirs-sys (0006, #32).
+# MPL-2.0 es copyleft por archivo: se usa sin modificar. Aprobado por el dueño
+# el 2026-12-10 solo para este crate.
+exceptions = [
+  { allow = ["MPL-2.0"], crate = "option-ext" },
+]
 
 [bans]
 multiple-versions = "warn"
