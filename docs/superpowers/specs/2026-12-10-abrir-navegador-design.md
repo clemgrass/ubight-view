@@ -2,6 +2,8 @@
 
 Diseño corto. Lo escribe la IA en modo orquestador (0019). Lo revisa el dueño en el PR.
 
+La política de URLs y el lanzador quedaron en `docs/decisiones/0020-abrir-urls-en-el-navegador.md`.
+
 ## Intención
 
 El detalle resume, pero a veces hay que comentar o revisar en el servicio. Un botón "Abrir en GitHub" o "Abrir en Jira" abre la pieza en el navegador del sistema. El prototipo ya lo tenía (`docs/diseno/bandeja.html`).
