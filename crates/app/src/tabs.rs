@@ -394,7 +394,7 @@ mod tests {
             tabs.active(),
             &demo::snapshot(),
             &demo::context(),
-            crate::Filter::All,
+            &crate::Filter::All,
         )
     }
 

@@ -64,7 +64,7 @@ Un test del demo comprueba que el proyecto calza con el id (`repo#n`, `repo/…`
 
 ### UI
 
-`tray.rs` guarda el filtro una vez por dibujo y lo pasa por referencia. Nada más cambia: los textos vienen de `app`.
+`tray.rs` pasa el filtro por referencia. Nada más cambia: los textos vienen de `app`.
 
 ### Guion
 

@@ -1,6 +1,8 @@
 //! La lista de una pestaña del centro: qué filas entran, en qué orden, con
 //! qué chips, y los avisos de capacidad no disponible (0012). Con el filtro
 //! "Te necesita" entra solo lo que cumple sus reglas, con su motivo (#31).
+//! Con una vista o un proyecto entra solo lo de sus proyectos, y si hay más
+//! de uno cada fila dice de cuál es (#63).
 //!
 //! Todo lo que viene de un servicio llega como texto: la UI lo dibuja tal
 //! cual, sin HTML (AGENTS.md, "Token").
@@ -64,7 +66,7 @@ pub struct List {
 impl List {
     /// La lista de `tab` con `filter`. El reloj de `cx` fija el año de las
     /// fechas.
-    pub fn of(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: Filter) -> Self {
+    pub fn of(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: &Filter) -> Self {
         let now = cx.now;
         let rows = match tab {
             Tab::Tickets => ticket_rows(snapshot, filter),
@@ -73,11 +75,16 @@ impl List {
             Tab::Checks => check_rows(snapshot, now, filter),
             Tab::Security => alert_rows(snapshot, cx, filter),
         };
-        // Una pestaña que "Te necesita" no usa no avisa nada.
+        // Una pestaña que "Te necesita" no usa no avisa nada. Un proyecto
+        // fuera del alcance tampoco.
         let notices: Vec<String> = snapshot
             .unavailable
             .iter()
-            .filter(|u| u.capability == tab.capability() && applies(tab, filter))
+            .filter(|u| {
+                u.capability == tab.capability()
+                    && applies(tab, filter)
+                    && filter.includes(Some(&u.project))
+            })
             .map(|u| {
                 let why = match u.reason {
                     Reason::NoPermission => "sin permiso",
@@ -86,20 +93,21 @@ impl List {
                 format!("No disponible en {}: {why}.", u.project.id)
             })
             .collect();
-        let empty = (rows.is_empty() && notices.is_empty()).then_some(match (filter, tab) {
-            (Filter::All, Tab::Tickets) => "No hay tickets abiertos.",
-            (Filter::All, Tab::PullRequests) => "No hay PRs abiertos.",
-            (Filter::All, Tab::Groupings) => "No hay agrupaciones abiertas.",
-            (Filter::All, Tab::Checks) => "No hay ejecuciones de CI.",
-            (Filter::All, Tab::Security) => "No hay alertas abiertas.",
-            (Filter::NeedsYou, Tab::Tickets) => "Ningún ticket te necesita.",
-            (Filter::NeedsYou, Tab::PullRequests) => "Ningún PR te necesita.",
-            (Filter::NeedsYou, Tab::Groupings) => "Las agrupaciones no entran en Te necesita.",
-            (Filter::NeedsYou, Tab::Checks) => {
-                "La CI no entra en Te necesita: tu PR con CI fallido sale en PRs."
-            }
-            (Filter::NeedsYou, Tab::Security) => "No hay alertas nuevas.",
-        });
+        let empty =
+            (rows.is_empty() && notices.is_empty()).then_some(match (filter.needs_you(), tab) {
+                (false, Tab::Tickets) => "No hay tickets abiertos.",
+                (false, Tab::PullRequests) => "No hay PRs abiertos.",
+                (false, Tab::Groupings) => "No hay agrupaciones abiertas.",
+                (false, Tab::Checks) => "No hay ejecuciones de CI.",
+                (false, Tab::Security) => "No hay alertas abiertas.",
+                (true, Tab::Tickets) => "Ningún ticket te necesita.",
+                (true, Tab::PullRequests) => "Ningún PR te necesita.",
+                (true, Tab::Groupings) => "Las agrupaciones no entran en Te necesita.",
+                (true, Tab::Checks) => {
+                    "La CI no entra en Te necesita: tu PR con CI fallido sale en PRs."
+                }
+                (true, Tab::Security) => "No hay alertas nuevas.",
+            });
         Self {
             rows,
             notices,
@@ -119,7 +127,7 @@ impl List {
 }
 
 /// Cuántas filas tiene `tab` con `filter`, sin armar los textos.
-pub fn count(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: Filter) -> usize {
+pub fn count(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: &Filter) -> usize {
     match tab {
         Tab::Tickets => tickets(snapshot, filter).count(),
         Tab::PullRequests => pull_requests(snapshot, filter).count(),
@@ -130,60 +138,77 @@ pub fn count(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: Filter) -> usi
 }
 
 // --- Qué entra: lo mismo para las filas, el número y el detalle ---
+//
+// Cada pieza entra solo si su proyecto está en el alcance
+// (`Filter::includes`).
 
 /// Si `tab` tiene filas con `filter`. "Te necesita" no junta agrupaciones ni
 /// ejecuciones de CI: el CI fallido de mi PR sale en PRs.
-fn applies(tab: Tab, filter: Filter) -> bool {
-    filter == Filter::All || !matches!(tab, Tab::Groupings | Tab::Checks)
+fn applies(tab: Tab, filter: &Filter) -> bool {
+    !filter.needs_you() || !matches!(tab, Tab::Groupings | Tab::Checks)
 }
 
 /// Los tickets abiertos; con "Te necesita", solo los míos en curso.
-pub(crate) fn tickets(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Ticket> {
+pub(crate) fn tickets<'a>(s: &'a Snapshot, filter: &'a Filter) -> impl Iterator<Item = &'a Ticket> {
     s.tickets.iter().filter(move |t| {
-        !t.state.status.is_closed() && (filter == Filter::All || !needs::of_ticket(s, t).is_empty())
+        filter.includes(Some(&t.project))
+            && !t.state.status.is_closed()
+            && (!filter.needs_you() || !needs::of_ticket(s, t).is_empty())
     })
 }
 
 /// Los PRs abiertos; con "Te necesita", solo los que tienen un motivo.
-pub(crate) fn pull_requests(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &PullRequest> {
+pub(crate) fn pull_requests<'a>(
+    s: &'a Snapshot,
+    filter: &'a Filter,
+) -> impl Iterator<Item = &'a PullRequest> {
     s.pull_requests.iter().filter(move |p| {
-        p.state == PullRequestState::Open
-            && (filter == Filter::All || !needs::of_pull_request(s, p).is_empty())
+        filter.includes(Some(&p.project))
+            && p.state == PullRequestState::Open
+            && (!filter.needs_you() || !needs::of_pull_request(s, p).is_empty())
     })
 }
 
-/// Las agrupaciones abiertas; con "Te necesita", ninguna.
-pub(crate) fn groupings(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Grouping> {
-    s.groupings
-        .iter()
-        .filter(move |g| applies(Tab::Groupings, filter) && g.status != GroupingStatus::Closed)
+/// Las agrupaciones abiertas; con "Te necesita", ninguna. Una sin proyecto,
+/// como un sprint, no entra en una vista ni en un proyecto.
+pub(crate) fn groupings<'a>(
+    s: &'a Snapshot,
+    filter: &'a Filter,
+) -> impl Iterator<Item = &'a Grouping> {
+    s.groupings.iter().filter(move |g| {
+        applies(Tab::Groupings, filter)
+            && filter.includes(g.project.as_ref())
+            && g.status != GroupingStatus::Closed
+    })
 }
 
 /// Todas las ejecuciones de CI; con "Te necesita", ninguna.
-pub(crate) fn checks(s: &Snapshot, filter: Filter) -> impl Iterator<Item = &Check> {
+pub(crate) fn checks<'a>(s: &'a Snapshot, filter: &'a Filter) -> impl Iterator<Item = &'a Check> {
     s.checks
         .iter()
-        .filter(move |_| applies(Tab::Checks, filter))
+        .filter(move |c| applies(Tab::Checks, filter) && filter.includes(Some(&c.project)))
 }
 
 /// Las alertas abiertas; con "Te necesita", solo las nuevas.
 pub(crate) fn alerts<'a>(
     s: &'a Snapshot,
     cx: &'a Context,
-    filter: Filter,
+    filter: &'a Filter,
 ) -> impl Iterator<Item = &'a SecurityAlert> {
     s.alerts.iter().filter(move |a| {
-        a.state.status == AlertStatus::Open
-            && (filter == Filter::All || !needs::of_alert(cx, a).is_empty())
+        filter.includes(Some(&a.project))
+            && a.state.status == AlertStatus::Open
+            && (!filter.needs_you() || !needs::of_alert(cx, a).is_empty())
     })
 }
 
-/// Los chips del motivo, solo con "Te necesita": en "Todo" la fila no está
-/// ahí por un motivo.
-fn reason_chips(filter: Filter, needs: impl FnOnce() -> Vec<domain::Need>) -> Vec<Chip> {
-    match filter {
-        Filter::All => Vec::new(),
-        Filter::NeedsYou => needs::chips(&needs()),
+/// Los chips del motivo, solo con "Te necesita": en "Todo" o una vista la
+/// fila no está ahí por un motivo.
+fn reason_chips(filter: &Filter, needs: impl FnOnce() -> Vec<domain::Need>) -> Vec<Chip> {
+    if filter.needs_you() {
+        needs::chips(&needs())
+    } else {
+        Vec::new()
     }
 }
 
@@ -196,6 +221,25 @@ pub(crate) fn chip(text: impl Into<String>, tone: Tone) -> Chip {
     }
 }
 
+/// La clave de un ticket o un PR. Si el alcance tiene más de un proyecto,
+/// una clave relativa (`#15`) va con el suyo: `demo/bandeja#15`. Una como
+/// `DEMO-11` ya lo nombra y queda igual.
+fn key_in_scope(project: &ItemRef, key: &str, filter: &Filter) -> String {
+    if filter.names_projects() && key.starts_with('#') {
+        format!("{}{key}", project.id)
+    } else {
+        key.to_owned()
+    }
+}
+
+/// El proyecto como primera parte de un subtítulo sin clave, si el alcance
+/// tiene más de uno. Una agrupación sin proyecto no lleva nada.
+fn project_part(project: Option<&ItemRef>, filter: &Filter) -> Option<String> {
+    project
+        .filter(|_| filter.names_projects())
+        .map(|p| p.id.clone())
+}
+
 /// Un chip de acento por cada agrupación que está en el snapshot. Un vínculo
 /// a algo que no está no se muestra (0012).
 fn grouping_chips(s: &Snapshot, ids: &[ItemRef]) -> Vec<Chip> {
@@ -206,7 +250,7 @@ fn grouping_chips(s: &Snapshot, ids: &[ItemRef]) -> Vec<Chip> {
 }
 
 /// En curso primero; después el más reciente; a igual fecha, por clave.
-fn ticket_rows(s: &Snapshot, filter: Filter) -> Vec<Row> {
+fn ticket_rows(s: &Snapshot, filter: &Filter) -> Vec<Row> {
     let mut tickets: Vec<&Ticket> = tickets(s, filter).collect();
     tickets.sort_by(|a, b| {
         let in_progress = |t: &Ticket| t.state.status == TicketStatus::InProgress;
@@ -218,7 +262,7 @@ fn ticket_rows(s: &Snapshot, filter: Filter) -> Vec<Row> {
     tickets
         .into_iter()
         .map(|t| {
-            let mut subtitle = vec![t.key.clone()];
+            let mut subtitle = vec![key_in_scope(&t.project, &t.key, filter)];
             subtitle.push(if t.assignees.is_empty() {
                 "sin asignar".to_owned()
             } else {
@@ -260,7 +304,7 @@ fn ticket_rows(s: &Snapshot, filter: Filter) -> Vec<Row> {
 }
 
 /// El más reciente primero; a igual fecha, por clave.
-fn pull_request_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
+fn pull_request_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
     let mut prs: Vec<&PullRequest> = pull_requests(s, filter).collect();
     prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.key.cmp(&b.key)));
     prs.into_iter()
@@ -274,10 +318,11 @@ fn pull_request_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
             chips.extend(pull_request_state_chips(p, cx));
             chips.extend(p.labels.iter().map(|l| chip(l.clone(), Tone::Neutral)));
             chips.extend(grouping_chips(s, &p.groupings));
+            let key = key_in_scope(&p.project, &p.key, filter);
             Row {
                 id: p.id.clone(),
                 title: p.title.clone(),
-                subtitle: [p.key.as_str(), author, p.branch.as_str()].join(SEPARATOR),
+                subtitle: [key.as_str(), author, p.branch.as_str()].join(SEPARATOR),
                 chips,
                 bar: None,
                 selected: false,
@@ -287,7 +332,7 @@ fn pull_request_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
 }
 
 /// La que vence antes primero; sin fecha al final; después por nombre.
-fn grouping_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
+fn grouping_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
     let mut groupings: Vec<&Grouping> = groupings(s, filter).collect();
     groupings.sort_by(|a, b| {
         a.due
@@ -312,10 +357,14 @@ fn grouping_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
             if g.status == GroupingStatus::Upcoming {
                 chips.push(chip("Próxima", Tone::Neutral));
             }
+            let mut subtitle: Vec<String> = project_part(g.project.as_ref(), filter)
+                .into_iter()
+                .collect();
+            subtitle.extend([kind.to_owned(), due, tally]);
             Row {
                 id: g.id.clone(),
                 title: g.name.clone(),
-                subtitle: [kind, due.as_str(), tally.as_str()].join(SEPARATOR),
+                subtitle: subtitle.join(SEPARATOR),
                 chips,
                 bar: progress.percent().map(|percent| Bar {
                     percent,
@@ -328,7 +377,7 @@ fn grouping_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
 }
 
 /// Fallidas, en curso y ok; después la más reciente; después por título.
-fn check_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
+fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
     let rank = |c: &Check| match c.status {
         CheckStatus::Failure => 0,
         CheckStatus::Pending => 1,
@@ -346,11 +395,13 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
     rows.into_iter()
         .map(|(c, title)| {
             let actor = c.actor.as_ref().map_or("sin autor", |a| a.name.as_str());
-            let mut subtitle = vec![
+            let mut subtitle: Vec<String> =
+                project_part(Some(&c.project), filter).into_iter().collect();
+            subtitle.extend([
                 c.trigger.clone(),
                 actor.to_owned(),
                 dates::short(c.updated_at, now),
-            ];
+            ]);
             if c.attempt > 1 {
                 subtitle.push(format!("intento {}", c.attempt));
             }
@@ -369,7 +420,7 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: Filter) -> Vec<Row> {
 
 /// La más grave primero, con un secreto activo como crítica; después la más
 /// nueva; después por título.
-fn alert_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
+fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
     let now = cx.now;
     let rank = |a: &SecurityAlert| match a.kind {
         AlertKind::Secret {
@@ -391,13 +442,16 @@ fn alert_rows(s: &Snapshot, cx: &Context, filter: Filter) -> Vec<Row> {
             let mut chips = reason_chips(filter, || needs::of_alert(cx, a));
             chips.push(chip(service_name(&a.id.service), Tone::Neutral));
             chips.extend(alert_chips(a));
+            let mut subtitle: Vec<String> =
+                project_part(Some(&a.project), filter).into_iter().collect();
+            subtitle.extend([
+                kind.to_owned(),
+                format!("creada {}", dates::short(a.created_at, now)),
+            ]);
             Row {
                 id: a.id.clone(),
                 title: a.title.clone(),
-                subtitle: format!(
-                    "{kind}{SEPARATOR}creada {}",
-                    dates::short(a.created_at, now)
-                ),
+                subtitle: subtitle.join(SEPARATOR),
                 chips,
                 bar: None,
                 selected: false,
@@ -528,7 +582,7 @@ mod tests {
     use crate::{Capability, Reason, Unavailable};
 
     fn list(tab: Tab) -> List {
-        List::of(tab, &demo::snapshot(), &demo::context(), Filter::All)
+        List::of(tab, &demo::snapshot(), &demo::context(), &Filter::All)
     }
 
     fn titles(list: &List) -> Vec<&str> {
@@ -603,7 +657,7 @@ mod tests {
         assert_eq!(child.subtitle, "DEMO-14 · sin asignar · padre DEMO-11");
 
         let barra = row(&tickets, "Barra de bloques en el detalle");
-        assert_eq!(barra.subtitle, "#15 · beto-demo");
+        assert_eq!(barra.subtitle, "demo/bandeja#15 · beto-demo");
         assert_eq!(
             chips(barra),
             vec!["GitHub", "Pendiente", "ui", "[Bandeja jugable]"]
@@ -617,7 +671,7 @@ mod tests {
         s.groupings.clear();
         s.tickets.retain(|t| t.key != "DEMO-11");
 
-        let tickets = List::of(Tab::Tickets, &s, &demo::context(), Filter::All);
+        let tickets = List::of(Tab::Tickets, &s, &demo::context(), &Filter::All);
         let child = row(&tickets, "Encabezados del CSV");
         assert_eq!(child.subtitle, "DEMO-14 · sin asignar");
         let barra = row(&tickets, "Barra de bloques en el detalle");
@@ -655,7 +709,7 @@ mod tests {
         let prs = list(Tab::PullRequests);
 
         let cache = row(&prs, "Caché en disco");
-        assert_eq!(cache.subtitle, "#9 · ana-demo · feat/cache-disco");
+        assert_eq!(cache.subtitle, "demo/motor#9 · ana-demo · feat/cache-disco");
         assert_eq!(
             chips(cache),
             vec![
@@ -698,9 +752,12 @@ mod tests {
             pr.checks = None;
         }
 
-        let prs = List::of(Tab::PullRequests, &s, &demo::context(), Filter::All);
+        let prs = List::of(Tab::PullRequests, &s, &demo::context(), &Filter::All);
         let draft = row(&prs, "Modo oscuro");
-        assert_eq!(draft.subtitle, "#41 · sin autor · feat/modo-oscuro");
+        assert_eq!(
+            draft.subtitle,
+            "demo/bandeja#41 · sin autor · feat/modo-oscuro"
+        );
         assert_eq!(
             chips(draft),
             vec!["GitHub", "Borrador", "[Bandeja jugable]"]
@@ -738,7 +795,10 @@ mod tests {
         let groupings = list(Tab::Groupings);
 
         let jugable = row(&groupings, "Bandeja jugable");
-        assert_eq!(jugable.subtitle, "Milestone · vence 20 dic · 3 de 7");
+        assert_eq!(
+            jugable.subtitle,
+            "demo/bandeja · Milestone · vence 20 dic · 3 de 7"
+        );
         assert_eq!(chips(jugable), vec!["GitHub"]);
         assert_eq!(
             jugable.bar,
@@ -767,7 +827,10 @@ mod tests {
         let groupings = list(Tab::Groupings);
 
         let ideas = row(&groupings, "Ideas sueltas");
-        assert_eq!(ideas.subtitle, "Milestone · sin fecha · sin tickets");
+        assert_eq!(
+            ideas.subtitle,
+            "demo/motor · Milestone · sin fecha · sin tickets"
+        );
         assert_eq!(ideas.bar, None);
     }
 
@@ -788,10 +851,11 @@ mod tests {
         s.groupings.truncate(1);
         s.groupings[0].status = GroupingStatus::Active;
         s.groupings[0].due = None;
+        s.groupings[0].project = None;
 
         for (kind, name) in kinds {
             s.groupings[0].kind = kind;
-            let groupings = List::of(Tab::Groupings, &s, &demo::context(), Filter::All);
+            let groupings = List::of(Tab::Groupings, &s, &demo::context(), &Filter::All);
             assert!(
                 groupings.rows[0]
                     .subtitle
@@ -824,12 +888,15 @@ mod tests {
         let failed = row(&checks, "CI · feat/cache-disco");
         assert_eq!(
             failed.subtitle,
-            "pull_request · ana-demo · 8 dic · intento 2"
+            "demo/motor · pull_request · ana-demo · 8 dic · intento 2"
         );
         assert_eq!(chips(failed), vec!["GitHub", "-Falló"]);
 
         let release = row(&checks, "Release · main");
-        assert_eq!(release.subtitle, "workflow_dispatch · carla-demo · 4 dic");
+        assert_eq!(
+            release.subtitle,
+            "demo/motor · workflow_dispatch · carla-demo · 4 dic"
+        );
         assert_eq!(chips(release), vec!["GitHub", "+Ok"]);
 
         assert_eq!(
@@ -845,8 +912,11 @@ mod tests {
         s.checks[0].actor = None;
         s.checks[0].status = CheckStatus::Success;
 
-        let checks = List::of(Tab::Checks, &s, &demo::context(), Filter::All);
-        assert_eq!(checks.rows[0].subtitle, "pull_request · sin autor · 8 dic");
+        let checks = List::of(Tab::Checks, &s, &demo::context(), &Filter::All);
+        assert_eq!(
+            checks.rows[0].subtitle,
+            "demo/bandeja · pull_request · sin autor · 8 dic"
+        );
     }
 
     // --- Seguridad ---
@@ -869,15 +939,18 @@ mod tests {
         let alerts = list(Tab::Security);
 
         let secret = row(&alerts, "Token de prueba de demo");
-        assert_eq!(secret.subtitle, "Secreto · creada 7 dic");
+        assert_eq!(secret.subtitle, "demo/bandeja · Secreto · creada 7 dic");
         assert_eq!(chips(secret), vec!["GitHub", "-Activo"]);
 
         let code = row(&alerts, "demo/ruta-sin-validar · CodeQL");
-        assert_eq!(code.subtitle, "Código · creada 6 dic");
+        assert_eq!(code.subtitle, "demo/bandeja · Código · creada 6 dic");
         assert_eq!(chips(code), vec!["GitHub", "-Crítica"]);
 
         let dependency = row(&alerts, "parser-demo · GHSA-d3m0-0001-0001");
-        assert_eq!(dependency.subtitle, "Dependencia · creada 7 dic");
+        assert_eq!(
+            dependency.subtitle,
+            "demo/bandeja · Dependencia · creada 7 dic"
+        );
         assert_eq!(chips(dependency), vec!["GitHub", "!Alta"]);
     }
 
@@ -912,7 +985,7 @@ mod tests {
             ),
         ];
 
-        let alerts = List::of(Tab::Security, &s, &demo::context(), Filter::All);
+        let alerts = List::of(Tab::Security, &s, &demo::context(), &Filter::All);
         assert_eq!(titles(&alerts), vec!["media", "baja", "dudoso", "inactivo"]);
         assert_eq!(chips(&alerts.rows[0]), vec!["otro", "Media"]);
         assert_eq!(chips(&alerts.rows[1]), vec!["otro", "Baja"]);
@@ -945,7 +1018,7 @@ mod tests {
             reason: Reason::NotEnabled,
         });
 
-        let alerts = List::of(Tab::Security, &s, &demo::context(), Filter::All);
+        let alerts = List::of(Tab::Security, &s, &demo::context(), &Filter::All);
         assert_eq!(
             alerts.notices,
             vec![
@@ -962,7 +1035,7 @@ mod tests {
         let s = Snapshot::default();
         let empty: Vec<Option<&str>> = Tab::ALL
             .iter()
-            .map(|&tab| List::of(tab, &s, &demo::context(), Filter::All).empty)
+            .map(|&tab| List::of(tab, &s, &demo::context(), &Filter::All).empty)
             .collect();
 
         assert_eq!(
@@ -983,13 +1056,13 @@ mod tests {
         let s = demo::snapshot();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &s, &demo::context(), Filter::All))
+            .map(|&tab| count(tab, &s, &demo::context(), &Filter::All))
             .collect();
 
         assert_eq!(counts, vec![13, 6, 7, 5, 4]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(tab, &s, &demo::context(), Filter::All),
+                count(tab, &s, &demo::context(), &Filter::All),
                 list(tab).rows.len(),
                 "{tab:?}"
             );
@@ -999,7 +1072,7 @@ mod tests {
                 Tab::Tickets,
                 &Snapshot::default(),
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             0
         );
@@ -1060,7 +1133,7 @@ mod tests {
     // --- Te necesita (#31) ---
 
     fn needs_you(tab: Tab) -> List {
-        List::of(tab, &demo::snapshot(), &demo::context(), Filter::NeedsYou)
+        List::of(tab, &demo::snapshot(), &demo::context(), &Filter::NeedsYou)
     }
 
     #[test]
@@ -1151,11 +1224,11 @@ mod tests {
         let mut s = demo::snapshot();
         s.alerts.truncate(1);
         s.alerts[0].created_at = cx.since();
-        assert_eq!(count(Tab::Security, &s, &cx, Filter::NeedsYou), 1);
+        assert_eq!(count(Tab::Security, &s, &cx, &Filter::NeedsYou), 1);
 
         s.alerts[0].created_at = Timestamp::from_unix_seconds(cx.since().unix_seconds() - 1);
-        assert_eq!(count(Tab::Security, &s, &cx, Filter::NeedsYou), 0);
-        assert_eq!(count(Tab::Security, &s, &cx, Filter::All), 1);
+        assert_eq!(count(Tab::Security, &s, &cx, &Filter::NeedsYou), 0);
+        assert_eq!(count(Tab::Security, &s, &cx, &Filter::All), 1);
     }
 
     #[test]
@@ -1184,8 +1257,8 @@ mod tests {
             reason: Reason::NotEnabled,
         });
 
-        let all = List::of(Tab::Checks, &s, &demo::context(), Filter::All);
-        let mine = List::of(Tab::Checks, &s, &demo::context(), Filter::NeedsYou);
+        let all = List::of(Tab::Checks, &s, &demo::context(), &Filter::All);
+        let mine = List::of(Tab::Checks, &s, &demo::context(), &Filter::NeedsYou);
         assert_eq!(all.notices.len(), 1);
         assert!(mine.notices.is_empty());
         assert!(mine.empty.is_some());
@@ -1196,7 +1269,7 @@ mod tests {
         let s = Snapshot::default();
         let empty: Vec<Option<&str>> = Tab::ALL
             .iter()
-            .map(|&tab| List::of(tab, &s, &demo::context(), Filter::NeedsYou).empty)
+            .map(|&tab| List::of(tab, &s, &demo::context(), &Filter::NeedsYou).empty)
             .collect();
 
         assert_eq!(
@@ -1217,13 +1290,13 @@ mod tests {
         let cx = demo::context();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &s, &cx, Filter::NeedsYou))
+            .map(|&tab| count(tab, &s, &cx, &Filter::NeedsYou))
             .collect();
 
         assert_eq!(counts, vec![1, 4, 0, 0, 3]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(tab, &s, &cx, Filter::NeedsYou),
+                count(tab, &s, &cx, &Filter::NeedsYou),
                 needs_you(tab).rows.len(),
                 "{tab:?}"
             );
@@ -1242,6 +1315,271 @@ mod tests {
         }
     }
 
+    // --- Alcance (#63) ---
+
+    fn github(id: &str) -> ItemRef {
+        ItemRef::new(ServiceId::new("github"), id)
+    }
+
+    /// El filtro de la vista demo `name`.
+    fn view(name: &str) -> Filter {
+        let projects = demo::views()
+            .into_iter()
+            .find(|v| v.name == name)
+            .expect("la vista existe en el demo")
+            .projects;
+        Filter::Projects(projects)
+    }
+
+    fn project(id: &str) -> Filter {
+        Filter::Projects(vec![github(id)])
+    }
+
+    fn scoped(tab: Tab, filter: &Filter) -> List {
+        List::of(tab, &demo::snapshot(), &demo::context(), filter)
+    }
+
+    fn counts(filter: &Filter) -> Vec<usize> {
+        Tab::ALL
+            .iter()
+            .map(|&tab| count(tab, &demo::snapshot(), &demo::context(), filter))
+            .collect()
+    }
+
+    #[test]
+    fn motor_view_shows_only_its_two_repos() {
+        let motor = view("Motor");
+
+        assert_eq!(
+            titles(&scoped(Tab::Tickets, &motor)),
+            vec![
+                "Barra de bloques en el detalle",
+                "Caché en disco",
+                "Modo oscuro",
+                "Plegar el panel de vistas",
+                "Guardar el ancho de los paneles",
+                "Medir la memoria en reposo",
+                "Ícono en la bandeja del sistema",
+                "Reintentos con espera",
+            ]
+        );
+        assert_eq!(
+            titles(&scoped(Tab::Groupings, &motor)),
+            vec!["Bandeja jugable", "Ideas sueltas", "Primer motor"]
+        );
+        assert_eq!(counts(&motor), vec![8, 6, 3, 5, 4]);
+    }
+
+    #[test]
+    fn producto_view_mixes_github_and_jira_without_motor() {
+        let producto = view("Producto");
+
+        assert_eq!(
+            titles(&scoped(Tab::PullRequests, &producto)),
+            vec![
+                "Barra de bloques en el detalle",
+                "Atajos con Ctrl en las pestañas",
+                "Modo oscuro",
+            ]
+        );
+        assert_eq!(counts(&producto), vec![10, 3, 3, 2, 4]);
+    }
+
+    #[test]
+    fn one_project_shows_only_its_pieces() {
+        let motor = project("demo/motor");
+
+        assert_eq!(
+            titles(&scoped(Tab::Tickets, &motor)),
+            vec![
+                "Caché en disco",
+                "Medir la memoria en reposo",
+                "Reintentos con espera"
+            ]
+        );
+        assert_eq!(
+            titles(&scoped(Tab::Checks, &motor)),
+            vec![
+                "CI · feat/cache-disco",
+                "CI · deps/acciones-ci",
+                "Release · main"
+            ]
+        );
+        assert_eq!(counts(&motor), vec![3, 3, 2, 3, 0]);
+    }
+
+    #[test]
+    fn grouping_without_project_shows_only_in_all() {
+        // Producto tiene DEMO, pero los sprints cuelgan de un board.
+        let producto = titles(&scoped(Tab::Groupings, &view("Producto")))
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            producto,
+            vec!["Bandeja jugable", "1.2", "Exportar reportes"]
+        );
+        assert!(titles(&list(Tab::Groupings)).contains(&"Sprint 7"));
+        assert!(titles(&list(Tab::Groupings)).contains(&"Sprint 8"));
+    }
+
+    #[test]
+    fn empty_view_shows_the_empty_text_not_every_row() {
+        let ideas = view("Ideas");
+        assert_eq!(ideas, Filter::Projects(Vec::new()));
+
+        for tab in Tab::ALL {
+            let list = scoped(tab, &ideas);
+            assert!(list.rows.is_empty(), "{tab:?}");
+            assert!(list.notices.is_empty(), "{tab:?}");
+            assert_eq!(
+                list.empty,
+                List::of(tab, &Snapshot::default(), &demo::context(), &Filter::All).empty
+            );
+        }
+        assert_eq!(counts(&ideas), vec![0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn project_outside_the_snapshot_or_in_another_service_shows_nothing() {
+        let other = project("demo/otro");
+        let same_id_in_jira =
+            Filter::Projects(vec![ItemRef::new(ServiceId::new("jira"), "demo/motor")]);
+
+        assert_eq!(counts(&other), vec![0, 0, 0, 0, 0]);
+        assert_eq!(counts(&same_id_in_jira), vec![0, 0, 0, 0, 0]);
+        assert!(scoped(Tab::Security, &other).notices.is_empty());
+    }
+
+    #[test]
+    fn counts_are_the_rows_in_every_scope() {
+        let scopes = [
+            Filter::All,
+            Filter::NeedsYou,
+            view("Producto"),
+            view("Motor"),
+            view("Ideas"),
+            project("demo/bandeja"),
+            project("demo/motor"),
+        ];
+        for filter in &scopes {
+            for tab in Tab::ALL {
+                assert_eq!(
+                    count(tab, &demo::snapshot(), &demo::context(), filter),
+                    scoped(tab, filter).rows.len(),
+                    "{filter:?} {tab:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn notices_follow_the_scope() {
+        let motor_notice = vec!["No disponible en demo/motor: sin permiso.".to_owned()];
+
+        assert_eq!(scoped(Tab::Security, &view("Motor")).notices, motor_notice);
+        assert_eq!(
+            scoped(Tab::Security, &project("demo/motor")).notices,
+            motor_notice
+        );
+        assert!(scoped(Tab::Security, &view("Producto")).notices.is_empty());
+        assert!(
+            scoped(Tab::Security, &project("demo/bandeja"))
+                .notices
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn project_with_only_a_notice_has_no_empty_text() {
+        let security = scoped(Tab::Security, &project("demo/motor"));
+
+        assert!(security.rows.is_empty());
+        assert_eq!(security.empty, None);
+    }
+
+    // --- Subtítulos con proyecto (#63) ---
+
+    fn subtitle(list: &List, title: &str) -> String {
+        row(list, title).subtitle.clone()
+    }
+
+    #[test]
+    fn view_with_two_projects_names_the_project_of_each_row() {
+        let motor = view("Motor");
+
+        assert_eq!(
+            subtitle(&scoped(Tab::PullRequests, &motor), "Caché en disco"),
+            "demo/motor#9 · ana-demo · feat/cache-disco"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Tickets, &motor), "Modo oscuro"),
+            "demo/bandeja#16 · ana-demo"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Security, &motor), "Token de prueba de demo"),
+            "demo/bandeja · Secreto · creada 7 dic"
+        );
+    }
+
+    #[test]
+    fn one_project_rows_do_not_name_it() {
+        let motor = project("demo/motor");
+
+        assert_eq!(
+            subtitle(&scoped(Tab::Tickets, &motor), "Caché en disco"),
+            "#4 · ana-demo"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::PullRequests, &motor), "Caché en disco"),
+            "#9 · ana-demo · feat/cache-disco"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Groupings, &motor), "Ideas sueltas"),
+            "Milestone · sin fecha · sin tickets"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Checks, &motor), "CI · feat/cache-disco"),
+            "pull_request · ana-demo · 8 dic · intento 2"
+        );
+        let bandeja = project("demo/bandeja");
+        assert_eq!(
+            subtitle(&scoped(Tab::Security, &bandeja), "Token de prueba de demo"),
+            "Secreto · creada 7 dic"
+        );
+    }
+
+    #[test]
+    fn needs_you_names_the_project_too() {
+        assert_eq!(
+            subtitle(&needs_you(Tab::PullRequests), "Caché en disco"),
+            "demo/motor#9 · ana-demo · feat/cache-disco"
+        );
+    }
+
+    #[test]
+    fn jira_key_and_sprint_do_not_repeat_a_project() {
+        // DEMO-11 ya nombra su proyecto; un sprint no tiene.
+        let producto = view("Producto");
+
+        assert_eq!(
+            subtitle(&list(Tab::Tickets), "Exportar a CSV"),
+            "DEMO-11 · Ana Demo · 1 hijo"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Tickets, &producto), "Exportar a CSV"),
+            "DEMO-11 · Ana Demo · 1 hijo"
+        );
+        assert_eq!(
+            subtitle(&scoped(Tab::Groupings, &producto), "1.2"),
+            "DEMO · Versión · vence 28 dic · 1 de 2"
+        );
+        assert_eq!(
+            subtitle(&list(Tab::Groupings), "Sprint 7"),
+            "Sprint · vence 17 dic · 1 de 3"
+        );
+    }
+
     // --- Bots ---
 
     #[test]
@@ -1254,7 +1592,7 @@ mod tests {
             Tab::PullRequests,
             &demo::snapshot(),
             &Context::new(demo::now()),
-            Filter::All,
+            &Filter::All,
         );
         assert!(!chips(row(&without, "Actualizar las acciones de CI")).contains(&"Bot".to_owned()));
         assert!(chips(row(&without, "Actualizar parser-demo a 2.1.0")).contains(&"Bot".to_owned()));

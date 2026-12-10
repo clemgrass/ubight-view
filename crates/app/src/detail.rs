@@ -77,7 +77,7 @@ impl Detail {
         id: &ItemRef,
         snapshot: &Snapshot,
         cx: &Context,
-        filter: Filter,
+        filter: &Filter,
     ) -> Option<Self> {
         let s = snapshot;
         let now = cx.now;
@@ -435,7 +435,7 @@ mod tests {
     }
 
     fn detail(tab: Tab, id: &ItemRef) -> Detail {
-        Detail::of(tab, id, &demo::snapshot(), &demo::context(), Filter::All)
+        Detail::of(tab, id, &demo::snapshot(), &demo::context(), &Filter::All)
             .expect("el detalle existe")
     }
 
@@ -578,11 +578,11 @@ mod tests {
         }
 
         assert_eq!(
-            Detail::of(Tab::Tickets, &csv, &s, &demo::context(), Filter::All),
+            Detail::of(Tab::Tickets, &csv, &s, &demo::context(), &Filter::All),
             None
         );
         let list =
-            List::of(Tab::Tickets, &s, &demo::context(), Filter::All).with_chosen(Some(&csv));
+            List::of(Tab::Tickets, &s, &demo::context(), &Filter::All).with_chosen(Some(&csv));
         assert!(list.rows.iter().all(|r| !r.selected));
         // #13 ya venía cerrado en el demo.
         assert_eq!(
@@ -591,7 +591,7 @@ mod tests {
                 &github("demo/bandeja#13"),
                 &s,
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             None
         );
@@ -609,7 +609,7 @@ mod tests {
             &jira("10014"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
         assert!(!fields(&child).iter().any(|f| f.starts_with("Padre")));
@@ -618,7 +618,7 @@ mod tests {
             &jira("10012"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
         assert!(csv.groupings.is_empty());
@@ -650,7 +650,7 @@ mod tests {
             &github("demo/motor#1001"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
         assert_eq!(
@@ -703,7 +703,7 @@ mod tests {
             &github("demo/bandeja#41"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
         assert_eq!(
@@ -724,7 +724,7 @@ mod tests {
             &github("demo/bandeja#42"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
 
@@ -748,7 +748,7 @@ mod tests {
             &github("demo/motor#9"),
             &s,
             &demo::context(),
-            Filter::All,
+            &Filter::All,
         )
         .expect("existe");
         assert_eq!(
@@ -874,7 +874,13 @@ mod tests {
         }
 
         assert_eq!(
-            Detail::of(Tab::PullRequests, &barra, &s, &demo::context(), Filter::All),
+            Detail::of(
+                Tab::PullRequests,
+                &barra,
+                &s,
+                &demo::context(),
+                &Filter::All
+            ),
             None
         );
         // #38 ya venía mergeado y #39 cerrado sin merge.
@@ -885,7 +891,7 @@ mod tests {
                     &github(id),
                     &s,
                     &demo::context(),
-                    Filter::All
+                    &Filter::All
                 ),
                 None,
                 "{id}"
@@ -904,7 +910,7 @@ mod tests {
                 &github("demo/bandeja/milestone/2"),
                 &s,
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             None
         );
@@ -914,7 +920,7 @@ mod tests {
                 &github("demo/bandeja/dependabot/2"),
                 &s,
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             None
         );
@@ -931,17 +937,17 @@ mod tests {
                 &github("demo/bandeja#999"),
                 &s,
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             None
         );
         // #40 es un PR: no está entre los tickets.
         assert_eq!(
-            Detail::of(Tab::Tickets, &pr, &s, &demo::context(), Filter::All),
+            Detail::of(Tab::Tickets, &pr, &s, &demo::context(), &Filter::All),
             None
         );
         assert_eq!(
-            Detail::of(Tab::Checks, &pr, &s, &demo::context(), Filter::All),
+            Detail::of(Tab::Checks, &pr, &s, &demo::context(), &Filter::All),
             None
         );
         assert_eq!(
@@ -950,7 +956,7 @@ mod tests {
                 &pr,
                 &Snapshot::default(),
                 &demo::context(),
-                Filter::All
+                &Filter::All
             ),
             None
         );
@@ -987,13 +993,52 @@ mod tests {
     fn needs_you_detail_only_finds_what_its_list_shows() {
         let s = demo::snapshot();
         let cx = demo::context();
-        let find = |tab, id: &str| Detail::of(tab, &github(id), &s, &cx, Filter::NeedsYou);
+        let find = |tab, id: &str| Detail::of(tab, &github(id), &s, &cx, &Filter::NeedsYou);
 
         assert!(find(Tab::PullRequests, "demo/motor#11").is_some());
         assert_eq!(find(Tab::PullRequests, "demo/bandeja#41"), None);
         assert_eq!(find(Tab::Groupings, "demo/bandeja/milestone/1"), None);
         assert_eq!(find(Tab::Checks, "demo/motor/run/7101"), None);
         assert_eq!(find(Tab::Security, "demo/bandeja/dependabot/3"), None);
+    }
+
+    // --- Alcance (#63) ---
+
+    #[test]
+    fn detail_inside_the_scope_is_the_same_as_in_all() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let motor = Filter::Projects(vec![github("demo/motor")]);
+        let id = github("demo/motor#9");
+
+        assert_eq!(
+            Detail::of(Tab::PullRequests, &id, &s, &cx, &motor),
+            Some(detail(Tab::PullRequests, &id))
+        );
+    }
+
+    #[test]
+    fn detail_outside_the_scope_is_none() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let producto = Filter::Projects(vec![github("demo/bandeja"), jira("DEMO")]);
+        let find = |tab, id: &ItemRef, filter: &Filter| Detail::of(tab, id, &s, &cx, filter);
+
+        assert_eq!(
+            find(Tab::PullRequests, &github("demo/motor#9"), &producto),
+            None
+        );
+        assert_eq!(
+            find(Tab::Checks, &github("demo/motor/run/7101"), &producto),
+            None
+        );
+        assert!(find(Tab::Tickets, &jira("10011"), &producto).is_some());
+        // Un sprint no tiene proyecto: solo tiene detalle en "Todo".
+        assert_eq!(find(Tab::Groupings, &jira("sprint:7"), &producto), None);
+        assert!(find(Tab::Groupings, &jira("sprint:7"), &Filter::All).is_some());
+        // Una vista vacía no tiene nada.
+        let empty = Filter::Projects(Vec::new());
+        assert_eq!(find(Tab::Tickets, &jira("10011"), &empty), None);
     }
 
     #[test]

@@ -15,7 +15,7 @@
 
 1. **Spec y plan.** Commit `docs:`.
 2. **Proyecto en `domain` y en el demo.** Los campos, los datos demo y el test de que el proyecto calza con el id. Commit `feat:`.
-3. **Filtro por alcance.** `Filter::Projects`, `Sidebar::filter`, filas, números, avisos y detalle. Tests de feliz, borde y negativo. Commit `feat:`.
-4. **Subtítulos con proyecto.** Clave con repo y proyecto como primera parte. Commit `feat:`.
+3. **Filtro por alcance.** `Filter::Projects`, `Sidebar::filter`, filas, números, avisos y detalle. Tests de feliz, borde y negativo.
+4. **Subtítulos con proyecto.** Clave con repo y proyecto como primera parte. Un solo commit `feat:` con la tarea 3: `Filter::names_projects` sin usar no pasa clippy.
 5. **UI y evidencia.** `tray.rs`; `alcance.toml`; correr los seis guiones y revisar las capturas. Commit `feat:`.
 6. **Cierre.** RAM contra un release de main e47972b (mediana de 3, intercalando, con dos redibujos y `/memfd:softbuffer` aparte) y `mise run ram` de la rama; `mise run ci` con la salida en `.tmp/ci.log`.

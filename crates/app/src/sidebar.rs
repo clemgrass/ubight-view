@@ -124,12 +124,17 @@ impl Sidebar {
         true
     }
 
-    /// El filtro de lo elegido. Solo "Te necesita" filtra por ahora: las
-    /// vistas y los proyectos filtran en #63.
+    /// El filtro de lo elegido: "Todo", "Te necesita", los proyectos de una
+    /// vista o uno solo. "Te necesita" no se combina con una vista: es una
+    /// fila aparte y mira todos los proyectos (#63).
     pub fn filter(&self) -> Filter {
         match self.selection {
+            Selection::All => Filter::All,
             Selection::NeedsYou => Filter::NeedsYou,
-            Selection::All | Selection::View(_) | Selection::Project { .. } => Filter::All,
+            Selection::View(v) => Filter::Projects(self.views[v].projects.clone()),
+            Selection::Project { view, project } => {
+                Filter::Projects(vec![self.views[view].projects[project].clone()])
+            }
         }
     }
 
@@ -378,19 +383,39 @@ mod tests {
         assert_eq!(sketch_with(&sidebar, 8)[0], "*Todo");
     }
 
+    fn repo(id: &str) -> ItemRef {
+        ItemRef::new(ServiceId::new("github"), id)
+    }
+
     #[test]
-    fn only_needs_you_filters() {
+    fn all_and_needs_you_filter_every_project() {
         let mut sidebar = Sidebar::new(views());
         assert_eq!(sidebar.filter(), Filter::All);
 
         sidebar.click(1);
         assert_eq!(sidebar.filter(), Filter::NeedsYou);
+        sidebar.click(0);
+        assert_eq!(sidebar.filter(), Filter::All);
+    }
+
+    #[test]
+    fn a_view_filters_its_projects_and_a_project_only_itself() {
+        let mut sidebar = Sidebar::new(views());
 
         sidebar.click(3);
-        assert_eq!(sidebar.filter(), Filter::All, "una vista");
+        assert_eq!(
+            sidebar.filter(),
+            Filter::Projects(vec![repo("demo/uno"), repo("demo/dos")])
+        );
+        sidebar.click(5);
+        assert_eq!(sidebar.filter(), Filter::Projects(vec![repo("demo/dos")]));
+    }
+
+    #[test]
+    fn an_empty_view_filters_everything_out() {
+        let mut sidebar = Sidebar::new(views());
+
         sidebar.click(4);
-        assert_eq!(sidebar.filter(), Filter::All, "un proyecto");
-        sidebar.click(0);
-        assert_eq!(sidebar.filter(), Filter::All, "Todo");
+        assert_eq!(sidebar.filter(), Filter::Projects(Vec::new()));
     }
 }

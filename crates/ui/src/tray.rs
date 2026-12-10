@@ -73,7 +73,7 @@ impl Tray {
             self.tabs.active(),
             &self.snapshot,
             &self.context,
-            self.sidebar.filter(),
+            &self.sidebar.filter(),
         )
         .with_chosen(self.tabs.chosen())
     }
@@ -86,7 +86,7 @@ impl Tray {
             id,
             &self.snapshot,
             &self.context,
-            self.sidebar.filter(),
+            &self.sidebar.filter(),
         )
     }
 }
@@ -295,7 +295,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     let (snapshot, context, filter) = (&tray.snapshot, &tray.context, tray.sidebar.filter());
     let tab_items: Vec<TabItem> = tray
         .tabs
-        .items(|tab| list::count(tab, snapshot, context, filter))
+        .items(|tab| list::count(tab, snapshot, context, &filter))
         .into_iter()
         .map(tab_item)
         .collect();
