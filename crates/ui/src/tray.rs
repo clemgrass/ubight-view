@@ -95,14 +95,12 @@ impl Tray {
         )
     }
 
-    /// Abre en el navegador la pieza elegida, si su detalle trae el botón.
+    /// El botón "Abrir en …": `app::browser` decide con la fila elegida y su
+    /// detalle.
     fn open(&mut self) {
-        let Some(id) = self.tabs.chosen().cloned() else {
-            return;
-        };
-        if let Some(link) = self.detail().and_then(|d| d.link) {
-            self.browser.open(&id, &link);
-        }
+        let detail = self.detail();
+        self.browser
+            .open_chosen(self.tabs.chosen(), detail.as_ref());
     }
 }
 

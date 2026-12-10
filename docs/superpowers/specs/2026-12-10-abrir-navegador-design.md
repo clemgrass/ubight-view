@@ -84,7 +84,8 @@ pub trait Opener: Debug { fn open(&self, url: &WebUrl) -> Result<(), OpenFailed>
 pub struct Browser { opener: Box<dyn Opener>, demo: bool, notice: Option<(ItemRef, &'static str)> }
 impl Browser {
     pub fn new(opener: Box<dyn Opener>, demo: bool) -> Self;
-    pub fn open(&mut self, id: &ItemRef, link: &Link);
+    /// La fila elegida y su detalle: sin fila, detalle o link, no hace nada.
+    pub fn open_chosen(&mut self, chosen: Option<&ItemRef>, detail: Option<&Detail>);
     pub fn notice(&self, chosen: Option<&ItemRef>) -> Option<&'static str>;
 }
 ```
@@ -112,7 +113,7 @@ Cómo se lanza:
 
 - El botón va en un pie fijo del detalle, fuera del scroll (decisión de la IA: el prototipo lo pone al final; con "Lo que falta" largo quedaría escondido).
 - Sobre el botón, el aviso, en `text2` (decisión de la IA: debajo empujaba el botón hacia arriba al aparecer).
-- `DetailData` suma `link-label`, `has-link`, `notice` y `has-notice`. La URL no viaja a Slint: el botón avisa con `open-clicked()` y Rust busca la URL en `app`.
+- `DetailData` suma `link-label`, `has-link`, `notice` y `has-notice`. La URL no viaja a Slint: el botón avisa con `open-clicked()` y `tray` pasa la fila elegida y su detalle a `Browser::open_chosen`, que decide en `app`.
 - Componente sin lógica, solo tokens. Reusa `Button`.
 
 ## Tests

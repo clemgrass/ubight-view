@@ -7,7 +7,7 @@ use std::fmt::Debug;
 
 use domain::{ItemRef, WebUrl};
 
-use crate::detail::Link;
+use crate::detail::{Detail, Link};
 
 /// El aviso de `--demo`: el botón no lanza nada (decisión de la IA).
 pub const DEMO_NOTICE: &str = "Demo: no se abre el navegador.";
@@ -44,8 +44,16 @@ impl Browser {
         }
     }
 
+    /// El botón del detalle: abre la pieza elegida `chosen` con el link de
+    /// su `detail`. Sin pieza elegida, sin detalle o sin link, no hace nada.
+    pub fn open_chosen(&mut self, chosen: Option<&ItemRef>, detail: Option<&Detail>) {
+        if let (Some(id), Some(link)) = (chosen, detail.and_then(|d| d.link.as_ref())) {
+            self.open(id, link);
+        }
+    }
+
     /// Abre `link`, de la pieza `id`.
-    pub fn open(&mut self, id: &ItemRef, link: &Link) {
+    fn open(&mut self, id: &ItemRef, link: &Link) {
         let notice = if self.demo {
             Some(DEMO_NOTICE)
         } else {
@@ -69,6 +77,8 @@ mod tests {
     use domain::{ServiceId, WebHosts};
 
     use super::*;
+    use crate::tabs::Tab;
+    use crate::{Filter, demo};
 
     /// Lanzador falso: anota cada URL y responde lo que se le pida.
     #[derive(Debug, Clone, Default)]
@@ -172,6 +182,63 @@ mod tests {
         };
         browser.open(&modo, &link(URL));
 
+        assert_eq!(browser.notice(Some(&modo)), None);
+    }
+
+    // --- El botón del detalle ---
+
+    fn demo_detail(id: &ItemRef) -> Option<Detail> {
+        Detail::of(
+            Tab::Tickets,
+            id,
+            &demo::snapshot(),
+            &demo::context(),
+            &Filter::All,
+        )
+    }
+
+    #[test]
+    fn chosen_piece_opens_the_url_of_its_detail() {
+        let fake = FakeOpener::default();
+        let mut browser = Browser::new(Box::new(fake.clone()), false);
+        let modo = github("demo/bandeja#16");
+
+        browser.open_chosen(Some(&modo), demo_detail(&modo).as_ref());
+
+        assert_eq!(
+            *fake.calls.borrow(),
+            vec!["https://github.example/demo/bandeja/issues/16".to_owned()]
+        );
+    }
+
+    #[test]
+    fn chosen_piece_in_demo_leaves_the_notice_without_opening() {
+        let fake = FakeOpener::default();
+        let mut browser = Browser::new(Box::new(fake.clone()), true);
+        let modo = github("demo/bandeja#16");
+
+        browser.open_chosen(Some(&modo), demo_detail(&modo).as_ref());
+
+        assert!(fake.calls.borrow().is_empty());
+        assert_eq!(browser.notice(Some(&modo)), Some(DEMO_NOTICE));
+    }
+
+    #[test]
+    fn nothing_chosen_no_detail_or_no_link_opens_nothing() {
+        let fake = FakeOpener::default();
+        let mut browser = Browser::new(Box::new(fake.clone()), false);
+        let modo = github("demo/bandeja#16");
+        let detail = demo_detail(&modo);
+        let mut without_link = detail.clone();
+        if let Some(d) = without_link.as_mut() {
+            d.link = None;
+        }
+
+        browser.open_chosen(None, detail.as_ref());
+        browser.open_chosen(Some(&modo), None);
+        browser.open_chosen(Some(&modo), without_link.as_ref());
+
+        assert!(fake.calls.borrow().is_empty());
         assert_eq!(browser.notice(Some(&modo)), None);
     }
 }
