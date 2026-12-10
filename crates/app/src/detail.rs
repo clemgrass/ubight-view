@@ -1138,10 +1138,10 @@ mod tests {
 
     #[test]
     fn link_is_the_url_of_the_data_as_it_came() {
-        // Mayúsculas y escapes: se abre tal cual, sin normalizar.
+        // Mayúsculas en el host y escapes: se abre tal cual, sin normalizar.
         let mut s = demo::snapshot();
         let modo = github("demo/bandeja#16");
-        let raw = "HTTPS://GitHub.Example/demo/bandeja/issues/16?x=%2F#c-1";
+        let raw = "https://GitHub.Example/demo/bandeja/issues/16?x=%2F#c-1";
         for t in &mut s.tickets {
             if t.id == modo {
                 t.url = raw.to_owned();
@@ -1166,6 +1166,8 @@ mod tests {
         let modo = github("demo/bandeja#16");
         for raw in [
             "http://github.example/demo/bandeja/issues/16",
+            "HTTPS://github.example/demo/bandeja/issues/16",
+            "https://github.example/demo/bandeja/issues/*",
             "javascript:alert(1)",
             "https://github.example.evil.test/demo/bandeja/issues/16",
             "https://ana:clave@github.example/demo/bandeja/issues/16",

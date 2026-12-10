@@ -50,9 +50,9 @@ Se revisan en este orden. La primera que falla da el motivo.
 
 1. No vacía (`Empty`).
 2. Hasta 2048 bytes (`TooLong`) (decisión de la IA: una URL de GitHub o Jira mide menos de 200; el límite corta un argumento gigante).
-3. Solo ASCII visible de RFC 3986: letras, dígitos, `-._~:/?#@!$&'()*+,;=` y `%` (`Character`). Queda fuera todo lo demás: espacios, caracteres de control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`, `^`, `[`, `]` y cualquier byte no ASCII, así que también un IDN sin punycode.
+3. Solo ASCII visible de RFC 3986 sin `*`: letras, dígitos, `-._~:/?#@!$&'()+,;=` y `%` (`Character`). `*` queda fuera porque `xdg-open`, con un `$BROWSER` que lleva `%s`, expande globs sin comillas (revisión de seguridad). Queda fuera todo lo demás: espacios, caracteres de control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`, `^`, `[`, `]` y cualquier byte no ASCII, así que también un IDN sin punycode.
 4. Cada `%` va seguido de dos dígitos hex y no codifica un carácter de control (`%00`–`%1F`, `%7F`) (`Escape`).
-5. Empieza con `https://`, sin mayúsculas/minúsculas (RFC 3986 §3.1) (`Scheme`). `http:`, `javascript:`, `file:`, `data:` y `https:` sin `//` no pasan.
+5. Empieza con `https://` exacto, en minúsculas (`Scheme`). `HTTPS://`, `http:`, `javascript:`, `file:`, `data:` y `https:` sin `//` no pasan. RFC 3986 §3.1 permite mayúsculas, pero la URL va sin normalizar y `xdg-open` busca `x-scheme-handler/HTTPS`, que distingue mayúsculas, y cae en otro navegador (revisión de seguridad; ADR 0020).
 6. La autoridad va de `//` hasta el primer `/`, `?` o `#`. Si trae `@`, hay usuario o contraseña (`Credentials`).
 7. Si trae `:`, hay puerto (`Port`). Se rechaza cualquier puerto, también `:443` (decisión de la IA: GitHub y Jira no mandan puerto; menos casos que revisar).
 8. El host no está vacío (`NoHost`).

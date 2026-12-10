@@ -20,11 +20,11 @@ pub struct WebUrl(String);
 pub enum Rejected {
     Empty,
     TooLong,
-    /// Un carácter fuera de RFC 3986, o un segundo `#`.
+    /// Un carácter fuera de la lista blanca (`is_url_byte`), o un segundo `#`.
     Character,
     /// Un `%` sin dos dígitos hex, o que codifica un carácter de control.
     Escape,
-    /// No empieza con `https://`.
+    /// No empieza con `https://`, exacto y en minúsculas.
     Scheme,
     /// Trae usuario o contraseña: un `@` en la autoridad.
     Credentials,
@@ -50,9 +50,8 @@ impl WebUrl {
             return Err(Rejected::Character);
         }
         check_escapes(raw)?;
-        let rest = match raw.get(..SCHEME.len()) {
-            Some(scheme) if scheme.eq_ignore_ascii_case(SCHEME) => &raw[SCHEME.len()..],
-            _ => return Err(Rejected::Scheme),
+        let Some(rest) = raw.strip_prefix(SCHEME) else {
+            return Err(Rejected::Scheme);
         };
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (host, tail) = rest.split_at(end);
@@ -109,15 +108,20 @@ impl WebHosts {
     }
 }
 
-/// El esquema, comparado sin mayúsculas/minúsculas (RFC 3986 §3.1).
+/// El esquema, exacto y en minúsculas. RFC 3986 §3.1 lo deja sin distinguir
+/// mayúsculas, pero la URL se abre sin normalizar y `xdg-open` busca el
+/// navegador con `x-scheme-handler/HTTPS`, que sí las distingue: con
+/// `HTTPS://` cae en `$BROWSER` o en su lista interna (ADR 0020).
 const SCHEME: &str = "https://";
 
 /// Un byte que puede ir en la URL: los no reservados, los reservados de RFC
-/// 3986 sin `[` ni `]` (solo sirven para un host IPv6) y `%`. Fuera quedan
-/// los espacios, los de control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`,
-/// `^` y todo byte no ASCII.
+/// 3986 sin `[`, `]` (solo sirven para un host IPv6) ni `*`, y `%`. `*` queda
+/// fuera porque `xdg-open`, con un `$BROWSER` que lleva `%s`, expande globs
+/// sin comillas (ADR 0020). Fuera quedan también los espacios, los de
+/// control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`, `^` y todo byte no
+/// ASCII.
 fn is_url_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b"-._~:/?#@!$&'()*+,;=%".contains(&b)
+    b.is_ascii_alphanumeric() || b"-._~:/?#@!$&'()+,;=%".contains(&b)
 }
 
 /// Cada `%` va con dos dígitos hex y no codifica un carácter de control.
@@ -170,9 +174,9 @@ mod tests {
     // --- Borde ---
 
     #[test]
-    fn scheme_and_host_ignore_case() {
-        accepted("HTTPS://GitHub.Example/demo/bandeja/pull/40");
-        accepted("Https://GITHUB.EXAMPLE");
+    fn host_ignores_case() {
+        accepted("https://GitHub.Example/demo/bandeja/pull/40");
+        accepted("https://GITHUB.EXAMPLE");
     }
 
     #[test]
@@ -180,7 +184,7 @@ mod tests {
         accepted("https://github.example/demo/a%20b%2Fc?q=is%3Aopen&x=1#issuecomment-7");
         accepted("https://github.example?x=1");
         accepted("https://github.example#top");
-        accepted("https://github.example/a:b@c/~d_e.f!$&'()*+,;=");
+        accepted("https://github.example/a:b@c/~d_e.f!$&'()+,;=");
     }
 
     #[test]
@@ -224,6 +228,27 @@ mod tests {
         ] {
             rejected(raw, Rejected::Scheme);
         }
+    }
+
+    #[test]
+    fn scheme_in_capitals_is_rejected() {
+        // Se abre sin normalizar, y xdg-open busca el navegador con
+        // x-scheme-handler/HTTPS, que distingue mayúsculas: caería en
+        // $BROWSER o en su lista interna.
+        for raw in [
+            "HTTPS://github.example/demo/bandeja/pull/40",
+            "Https://github.example/",
+            "hTTPs://github.example/",
+        ] {
+            rejected(raw, Rejected::Scheme);
+        }
+    }
+
+    #[test]
+    fn asterisk_is_rejected() {
+        // Con un $BROWSER que lleva %s, xdg-open expande globs sin comillas.
+        rejected("https://github.example/*", Rejected::Character);
+        rejected("https://github.example/demo?q=*.rs", Rejected::Character);
     }
 
     #[test]

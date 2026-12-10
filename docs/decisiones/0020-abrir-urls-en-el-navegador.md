@@ -42,9 +42,9 @@ Propuesta de la IA en el #65; la confirma el merge del dueño.
 
 1. No vacía.
 2. Hasta 2048 bytes.
-3. Solo bytes de esta lista: letras y dígitos ASCII, `-._~:/?#@!$&'()*+,;=` y `%`. Fuera queda todo lo demás: espacios, caracteres de control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`, `^`, `[`, `]` y cualquier byte no ASCII (también un IDN sin punycode).
+3. Solo bytes de esta lista: letras y dígitos ASCII, `-._~:/?#@!$&'()+,;=` y `%`. Fuera queda todo lo demás: `*`, espacios, caracteres de control, `\`, `"`, `<`, `>`, `` ` ``, `{`, `}`, `|`, `^`, `[`, `]` y cualquier byte no ASCII (también un IDN sin punycode). `*` es válido en RFC 3986, pero con un `$BROWSER` que lleva `%s`, `xdg-open` expande globs sin comillas (revisión de seguridad del #65).
 4. Cada `%` va con dos dígitos hex y no codifica un carácter de control (`%00`–`%1F`, `%7F`).
-5. Empieza con `https://`, sin distinguir mayúsculas (RFC 3986 §3.1).
+5. Empieza con `https://` exacto, en minúsculas. RFC 3986 §3.1 permite mayúsculas en el esquema, pero la URL se abre sin normalizar y `xdg-open`, en su camino genérico, busca el navegador con `x-scheme-handler/HTTPS`, que distingue mayúsculas: no encuentra el navegador por defecto y cae en `$BROWSER` o en su lista interna, que abre otro navegador o falla en silencio (revisión de seguridad del #65).
 6. La autoridad (de `//` al primer `/`, `?` o `#`) no lleva `@`: sin usuario ni contraseña.
 7. La autoridad no lleva `:`: ningún puerto, tampoco `:443`.
 8. El host no está vacío, solo lleva letras, dígitos, `-` y `.`, y es exactamente igual, sin distinguir mayúsculas, a uno de los hosts permitidos de su servicio. Un sufijo, un subdominio o un punto final no pasan.
@@ -77,10 +77,13 @@ La URL se abre tal cual llegó, sin normalizar.
 - Mala: una lista blanca propia puede tener un hueco. Lo mitigan los tests negativos y la revisión de seguridad del PR.
 - Mala: si `xdg-open` sale con error (por ejemplo, sin navegador configurado), la UI no se entera; solo queda en stderr. Avisarlo pide un canal hacia el bucle de Slint, que llega con el refresco en hilo (#36).
 - Mala: `xdg-open` depende del escritorio. En un sistema sin él, el botón da el aviso de error.
+- Mala: una URL con el esquema en mayúsculas (`HTTPS://`) no se abre, aunque sea válida en RFC 3986. GitHub y Jira lo mandan en minúsculas.
+- Riesgo aceptado: se abre cualquier ruta de un host permitido, también una redirección abierta o una página de OAuth del servicio real. La regla limita el host, no lo que el servicio haga con la ruta. Lo mitiga que el host sea el del servicio que la persona ya usa.
+- Riesgo aceptado: cada clic deja un hilo y un proceso vivos mientras `xdg-open` espera al navegador en su camino genérico (cuando el navegador no estaba abierto, dura lo que dura el navegador). No hay límite de clics.
 
 ### Confirmación
 
-- Tests de `domain::web`: feliz, borde (mayúsculas, escapes, query, fragmento, largo máximo) y negativos con su motivo (esquemas, credenciales, puertos, sin host, hosts parecidos, host de otro servicio, caracteres, escapes, dos `#`).
+- Tests de `domain::web`: feliz, borde (host en mayúsculas, escapes, query, fragmento, largo máximo) y negativos con su motivo (esquemas, esquema en mayúsculas, credenciales, puertos, sin host, hosts parecidos, host de otro servicio, caracteres, `*`, escapes, dos `#`).
 - Tests de `app::detail`: el botón por servicio, la URL igual a la del dato, y sin botón si la URL no pasa, si falta o si no hay hosts.
 - Tests de `app::browser`: el lanzador recibe la URL exacta; en demo no se llama; el error deja un aviso sin la URL.
 - Test de `ui::browser`: el comando es `xdg-open` con un solo argumento.

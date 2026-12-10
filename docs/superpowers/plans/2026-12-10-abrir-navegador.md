@@ -5,8 +5,8 @@ Spec: `docs/superpowers/specs/2026-12-10-abrir-navegador-design.md`.
 Cada paso con TDD: el test primero, visto fallar por la razón correcta.
 
 1. `domain::web`: `WebUrl::parse` y `Rejected`.
-   - Feliz: `https://github.example/demo/bandeja/issues/16`; solo host; host con mayúsculas y `HTTPS://`; ruta con `%2F`, query y fragmento.
-   - Negativos con su motivo: vacía, larga, espacio, control, `\`, no ASCII (IDN), `%zz`, `%00`, `http:`, `javascript:`, `file:`, `data:`, `https:x`, `user@`, `user:pass@`, `host@evil`, puerto (`:8443`, `:443`), sin host, sufijo, subdominio, punto final, host de otro servicio, `%` en el host, dos `#`.
+   - Feliz: `https://github.example/demo/bandeja/issues/16`; solo host; host con mayúsculas; ruta con `%2F`, query y fragmento.
+   - Negativos con su motivo: vacía, larga, `HTTPS://`, `*`, espacio, control, `\`, no ASCII (IDN), `%zz`, `%00`, `http:`, `javascript:`, `file:`, `data:`, `https:x`, `user@`, `user:pass@`, `host@evil`, puerto (`:8443`, `:443`), sin host, sufijo, subdominio, punto final, host de otro servicio, `%` en el host, dos `#`.
 2. `domain::web`: `WebHosts::with` y `url` por servicio.
 3. `app::Context::web_hosts`; `demo::context()` con los hosts `.example`.
 4. `app::detail::Link` y `Detail::link` en las cinco pestañas.
