@@ -6,6 +6,7 @@
 //! pestañas hay es de la config (#32, #34): aquí vive en memoria.
 //!
 //! Cada pestaña recuerda su fila elegida, la que muestra el detalle (#30).
+//! Las flechas, Inicio y Fin la mueven (#66).
 
 use domain::ItemRef;
 
@@ -61,6 +62,23 @@ impl Tab {
             .position(|&t| t == self)
             .unwrap_or(Self::ALL.len())
     }
+}
+
+/// Una tecla sobre la lista del centro (#66): qué fila elegir respecto de la
+/// elegida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// Arriba: la anterior.
+    Previous,
+    /// Abajo: la siguiente.
+    Next,
+    /// Inicio: la primera.
+    First,
+    /// Fin: la última.
+    Last,
+    /// Enter o Espacio: la que tiene el foco. Es la elegida o, sin elegida,
+    /// la primera.
+    Current,
 }
 
 /// Una pestaña lista para dibujar.
@@ -169,6 +187,32 @@ impl Tabs {
         self.chosen.retain(|(t, _)| *t != active);
         self.chosen.push((active, row.id.clone()));
         true
+    }
+
+    /// Una tecla sobre `list`, la lista que se ve de la pestaña elegida: elige
+    /// otra fila según `step`. En los bordes no da la vuelta. Sin elegida, o
+    /// si `list` ya no la muestra, abajo, Inicio, Enter y Espacio eligen la
+    /// primera, y arriba y Fin la última. `false` si nada cambió.
+    pub fn step(&mut self, step: Move, list: &List) -> bool {
+        let Some(last) = list.rows.len().checked_sub(1) else {
+            return false;
+        };
+        let here = self
+            .chosen()
+            .and_then(|id| list.rows.iter().position(|row| &row.id == id));
+        let next = match (here, step) {
+            (None, Move::Next | Move::First | Move::Current) => 0,
+            (None, Move::Previous | Move::Last) => last,
+            (Some(i), Move::Previous) => i.saturating_sub(1),
+            (Some(i), Move::Next) => (i + 1).min(last),
+            (Some(_), Move::First) => 0,
+            (Some(_), Move::Last) => last,
+            (Some(i), Move::Current) => i,
+        };
+        if here == Some(next) {
+            return false;
+        }
+        self.choose(next, list)
     }
 
     /// La fila elegida de la pestaña elegida, si tiene.
@@ -484,6 +528,169 @@ mod tests {
         tabs.add(0);
         assert_eq!(tabs.active(), Tab::PullRequests);
         assert_eq!(tabs.chosen(), None);
+    }
+
+    // --- Flechas (#66) ---
+
+    /// El lugar de la elegida en `list`.
+    fn place(tabs: &Tabs, list: &List) -> Option<usize> {
+        list.clone().with_chosen(tabs.chosen()).chosen_index()
+    }
+
+    /// `list` con solo las filas de `range`: lo que queda tras cambiar el
+    /// alcance.
+    fn slice(list: &List, range: std::ops::Range<usize>) -> List {
+        List {
+            rows: list.rows[range].to_vec(),
+            ..list.clone()
+        }
+    }
+
+    #[test]
+    fn down_and_up_choose_the_next_and_the_previous_row() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+        tabs.choose(1, &list);
+
+        assert!(tabs.step(Move::Next, &list));
+        assert_eq!(place(&tabs, &list), Some(2));
+        assert!(tabs.step(Move::Next, &list));
+        assert_eq!(place(&tabs, &list), Some(3));
+        assert!(tabs.step(Move::Previous, &list));
+        assert_eq!(place(&tabs, &list), Some(2));
+    }
+
+    #[test]
+    fn home_and_end_choose_the_first_and_the_last_row() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+        let last = list.rows.len() - 1;
+        tabs.choose(2, &list);
+
+        assert!(tabs.step(Move::Last, &list));
+        assert_eq!(place(&tabs, &list), Some(last));
+        assert!(tabs.step(Move::First, &list));
+        assert_eq!(place(&tabs, &list), Some(0));
+    }
+
+    #[test]
+    fn edges_do_not_wrap_around() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+        let last = list.rows.len() - 1;
+
+        tabs.choose(0, &list);
+        assert!(!tabs.step(Move::Previous, &list));
+        assert!(!tabs.step(Move::First, &list));
+        assert_eq!(place(&tabs, &list), Some(0));
+
+        tabs.choose(last, &list);
+        assert!(!tabs.step(Move::Next, &list));
+        assert!(!tabs.step(Move::Last, &list));
+        assert_eq!(place(&tabs, &list), Some(last));
+    }
+
+    #[test]
+    fn enter_keeps_the_chosen_row() {
+        let mut tabs = Tabs::default();
+        let list = list_of(&tabs);
+        tabs.choose(3, &list);
+
+        assert!(!tabs.step(Move::Current, &list));
+        assert_eq!(place(&tabs, &list), Some(3));
+    }
+
+    #[test]
+    fn without_a_chosen_row_down_home_and_enter_choose_the_first() {
+        for step in [Move::Next, Move::First, Move::Current] {
+            let mut tabs = Tabs::default();
+            let list = list_of(&tabs);
+
+            assert!(tabs.step(step, &list), "{step:?}");
+            assert_eq!(place(&tabs, &list), Some(0), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_chosen_row_up_and_end_choose_the_last() {
+        for step in [Move::Previous, Move::Last] {
+            let mut tabs = Tabs::default();
+            let list = list_of(&tabs);
+
+            assert!(tabs.step(step, &list), "{step:?}");
+            assert_eq!(place(&tabs, &list), Some(list.rows.len() - 1), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_row_the_list_no_longer_shows_counts_as_none() {
+        let mut tabs = Tabs::default();
+        let all = list_of(&tabs);
+        tabs.choose(0, &all);
+        // Otro alcance: la elegida ya no está, y las demás corren un lugar.
+        let scoped = slice(&all, 1..4);
+
+        assert!(tabs.step(Move::Next, &scoped));
+        assert_eq!(tabs.chosen(), Some(&all.rows[1].id));
+
+        tabs.choose(0, &all);
+        assert!(tabs.step(Move::Previous, &scoped));
+        assert_eq!(tabs.chosen(), Some(&all.rows[3].id));
+
+        tabs.choose(0, &all);
+        assert!(tabs.step(Move::Current, &scoped));
+        assert_eq!(tabs.chosen(), Some(&all.rows[1].id));
+    }
+
+    #[test]
+    fn an_empty_list_changes_nothing() {
+        let mut tabs = Tabs::default();
+        let all = list_of(&tabs);
+        let empty = slice(&all, 0..0);
+
+        for step in [
+            Move::Previous,
+            Move::Next,
+            Move::First,
+            Move::Last,
+            Move::Current,
+        ] {
+            assert!(!tabs.step(step, &empty), "{step:?}");
+            assert_eq!(tabs.chosen(), None, "{step:?}");
+        }
+
+        tabs.choose(2, &all);
+        assert!(!tabs.step(Move::Next, &empty));
+        assert_eq!(tabs.chosen(), Some(&all.rows[2].id), "la elegida se queda");
+    }
+
+    #[test]
+    fn a_one_row_list_stays_on_its_row() {
+        let mut tabs = Tabs::default();
+        let one = slice(&list_of(&tabs), 0..1);
+
+        assert!(tabs.step(Move::Previous, &one));
+        assert_eq!(place(&tabs, &one), Some(0));
+        for step in [Move::Previous, Move::Next, Move::First, Move::Last] {
+            assert!(!tabs.step(step, &one), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn arrows_move_only_the_chosen_row_of_the_active_tab() {
+        let mut tabs = Tabs::default();
+        tabs.choose(1, &list_of(&tabs));
+        tabs.select(1);
+
+        assert!(tabs.step(Move::Next, &list_of(&tabs)));
+        assert_eq!(place(&tabs, &list_of(&tabs)), Some(0), "PRs parte de cero");
+
+        tabs.select(0);
+        assert_eq!(
+            chosen_title(&tabs).as_deref(),
+            Some("Barra de bloques en el detalle"),
+            "Tickets sigue igual"
+        );
     }
 
     #[test]
