@@ -390,7 +390,12 @@ mod tests {
     // --- Fila elegida ---
 
     fn list_of(tabs: &Tabs) -> List {
-        List::of(tabs.active(), &demo::snapshot(), demo::now())
+        List::of(
+            tabs.active(),
+            &demo::snapshot(),
+            &demo::context(),
+            crate::Filter::All,
+        )
     }
 
     /// El título de la fila elegida en la pestaña elegida.

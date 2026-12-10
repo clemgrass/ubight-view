@@ -51,18 +51,27 @@ fn run() -> Result<()> {
     let palette = theme::Theme::parse(theme::SALVIA).context("el tema salvia no es válido")?;
 
     let window = MainWindow::new().context("no se pudo abrir la ventana")?;
-    let (snapshot, views, now) = if args.demo {
-        (app::demo::snapshot(), app::demo::views(), app::demo::now())
+    // Sin demo, la lista de bots va vacía hasta que la traiga la config (#32).
+    let (snapshot, views, context) = if args.demo {
+        (
+            app::demo::snapshot(),
+            app::demo::views(),
+            app::demo::context(),
+        )
     } else {
         window.set_summary(summary::NO_SOURCE.into());
         window.set_has_summary(true);
-        (Snapshot::default(), Vec::new(), summary::system_now())
+        (
+            Snapshot::default(),
+            Vec::new(),
+            app::Context::new(summary::system_now()),
+        )
     };
     // El sistema se lee de nuevo cuando responde el portal: system-dark-changed.
     let tray = tray::Tray::new(
         Sidebar::new(views),
         snapshot,
-        now,
+        context,
         palette,
         args.dark,
         window.get_system_dark(),

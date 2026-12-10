@@ -45,7 +45,7 @@ impl ItemRef {
 pub struct Timestamp(i64);
 
 impl Timestamp {
-    pub fn from_unix_seconds(seconds: i64) -> Self {
+    pub const fn from_unix_seconds(seconds: i64) -> Self {
         Self(seconds)
     }
 

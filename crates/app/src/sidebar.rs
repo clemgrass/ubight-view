@@ -6,6 +6,8 @@
 
 use domain::View;
 
+use crate::Filter;
+
 /// Qué es una fila.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
@@ -22,7 +24,8 @@ pub enum RowKind {
 pub struct Row {
     pub kind: RowKind,
     pub label: String,
-    /// El número a la derecha: cuántos proyectos tiene una vista.
+    /// El número a la derecha: cuántos proyectos tiene una vista, o cuántas
+    /// filas tiene "Te necesita".
     pub count: Option<usize>,
     /// Si la carpeta está abierta. Solo en vistas.
     pub open: bool,
@@ -66,15 +69,19 @@ impl Sidebar {
     }
 
     /// Las filas, en orden. Los proyectos de una vista solo salen si está
-    /// abierta.
-    pub fn rows(&self) -> Vec<Row> {
+    /// abierta. "Te necesita" lleva `needs_you` si es mayor que 0.
+    pub fn rows(&self, needs_you: usize) -> Vec<Row> {
         self.entries()
             .into_iter()
             .map(|(kind, target)| {
                 let (label, count, open) = match target {
                     None => (HEADING.to_owned(), None, false),
                     Some(Selection::All) => (ALL.to_owned(), None, false),
-                    Some(Selection::NeedsYou) => (NEEDS_YOU.to_owned(), None, false),
+                    Some(Selection::NeedsYou) => (
+                        NEEDS_YOU.to_owned(),
+                        (needs_you > 0).then_some(needs_you),
+                        false,
+                    ),
                     Some(Selection::View(v)) => (
                         self.views[v].name.clone(),
                         Some(self.views[v].projects.len()),
@@ -115,6 +122,15 @@ impl Sidebar {
         };
         self.selection = target;
         true
+    }
+
+    /// El filtro de lo elegido. Solo "Te necesita" filtra por ahora: las
+    /// vistas y los proyectos filtran en #63.
+    pub fn filter(&self) -> Filter {
+        match self.selection {
+            Selection::NeedsYou => Filter::NeedsYou,
+            Selection::All | Selection::View(_) | Selection::Project { .. } => Filter::All,
+        }
     }
 
     /// El alcance de lo elegido, para el encabezado del centro.
@@ -186,8 +202,12 @@ mod tests {
     /// Las filas como texto corto: `*` elegida, `v`/`>` carpeta abierta o
     /// cerrada, y el número entre paréntesis.
     fn sketch(sidebar: &Sidebar) -> Vec<String> {
+        sketch_with(sidebar, 0)
+    }
+
+    fn sketch_with(sidebar: &Sidebar, needs_you: usize) -> Vec<String> {
         sidebar
-            .rows()
+            .rows(needs_you)
             .iter()
             .map(|row| {
                 let mark = if row.selected { "*" } else { "" };
@@ -218,7 +238,7 @@ mod tests {
             ]
         );
         assert_eq!(sidebar.selection(), Selection::All);
-        assert_eq!(sidebar.rows()[2].kind, RowKind::Heading);
+        assert_eq!(sidebar.rows(0)[2].kind, RowKind::Heading);
     }
 
     #[test]
@@ -238,7 +258,7 @@ mod tests {
                 "> Vacía (0)"
             ]
         );
-        assert_eq!(sidebar.rows()[4].kind, RowKind::Project);
+        assert_eq!(sidebar.rows(0)[4].kind, RowKind::Project);
         assert_eq!(sidebar.scope(), "Juegos · 2 proyectos");
     }
 
@@ -256,7 +276,7 @@ mod tests {
             }
         );
         assert_eq!(sidebar.scope(), "demo/dos · Juegos");
-        assert!(sidebar.rows()[5].selected);
+        assert!(sidebar.rows(0)[5].selected);
     }
 
     #[test]
@@ -284,8 +304,8 @@ mod tests {
         let mut sidebar = Sidebar::new(views());
 
         assert!(sidebar.click(4));
-        assert_eq!(sidebar.rows().len(), 5);
-        assert!(sidebar.rows()[4].open);
+        assert_eq!(sidebar.rows(0).len(), 5);
+        assert!(sidebar.rows(0)[4].open);
         assert_eq!(sidebar.scope(), "Vacía · sin proyectos");
     }
 
@@ -319,7 +339,7 @@ mod tests {
 
         assert!(sidebar.select(3));
         assert_eq!(sidebar.selection(), Selection::View(0));
-        assert!(!sidebar.rows()[3].open);
+        assert!(!sidebar.rows(0)[3].open);
     }
 
     #[test]
@@ -338,5 +358,39 @@ mod tests {
         sidebar.click(3);
 
         assert_eq!(sidebar.scope(), "Sola · 1 proyecto");
+    }
+
+    #[test]
+    fn needs_you_shows_its_count() {
+        let sidebar = Sidebar::new(views());
+
+        assert_eq!(sketch_with(&sidebar, 8)[1], "Te necesita (8)");
+        assert_eq!(sketch_with(&sidebar, 1)[1], "Te necesita (1)");
+    }
+
+    #[test]
+    fn needs_you_without_anything_has_no_count() {
+        let sidebar = Sidebar::new(views());
+
+        assert_eq!(sidebar.rows(0)[1].count, None);
+        // El número es solo de "Te necesita": las vistas siguen con el suyo.
+        assert_eq!(sketch_with(&sidebar, 8)[3], "> Juegos (2)");
+        assert_eq!(sketch_with(&sidebar, 8)[0], "*Todo");
+    }
+
+    #[test]
+    fn only_needs_you_filters() {
+        let mut sidebar = Sidebar::new(views());
+        assert_eq!(sidebar.filter(), Filter::All);
+
+        sidebar.click(1);
+        assert_eq!(sidebar.filter(), Filter::NeedsYou);
+
+        sidebar.click(3);
+        assert_eq!(sidebar.filter(), Filter::All, "una vista");
+        sidebar.click(4);
+        assert_eq!(sidebar.filter(), Filter::All, "un proyecto");
+        sidebar.click(0);
+        assert_eq!(sidebar.filter(), Filter::All, "Todo");
     }
 }

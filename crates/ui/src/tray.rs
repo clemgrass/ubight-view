@@ -11,7 +11,7 @@ use app::list::{self, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Tabs};
-use app::{Block, Snapshot, Timestamp};
+use app::{Block, Context, Snapshot, needs};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
@@ -28,8 +28,8 @@ pub struct Tray {
     pub appearance: Appearance,
     pub tabs: Tabs,
     snapshot: Snapshot,
-    /// El reloj de las fechas: el del demo, o el del sistema al abrir.
-    now: Timestamp,
+    /// El reloj (el del demo, o el del sistema al abrir) y la lista de bots.
+    context: Context,
     palette: theme::Theme,
     /// Ancho de la ventana en píxeles lógicos.
     width: f32,
@@ -39,13 +39,13 @@ pub struct Tray {
 pub type Shared = Rc<RefCell<Tray>>;
 
 impl Tray {
-    /// Arranca con el panel izquierdo, los datos, los anchos de referencia,
-    /// las cinco pestañas y el modo pedido: `dark` lo fuerza (`--dark`); sin
-    /// él, sigue al sistema.
+    /// Arranca con el panel izquierdo, los datos, el contexto, los anchos de
+    /// referencia, las cinco pestañas y el modo pedido: `dark` lo fuerza
+    /// (`--dark`); sin él, sigue al sistema.
     pub fn new(
         sidebar: Sidebar,
         snapshot: Snapshot,
-        now: Timestamp,
+        context: Context,
         palette: theme::Theme,
         dark: bool,
         system_dark: bool,
@@ -60,21 +60,34 @@ impl Tray {
             appearance,
             tabs: Tabs::default(),
             snapshot,
-            now,
+            context,
             palette,
             width: 0.0,
         }
     }
 
-    /// La lista de la pestaña elegida, con su fila elegida marcada.
+    /// La lista de la pestaña elegida con el filtro del panel izquierdo, con
+    /// su fila elegida marcada.
     fn list(&self) -> List {
-        List::of(self.tabs.active(), &self.snapshot, self.now).with_chosen(self.tabs.chosen())
+        List::of(
+            self.tabs.active(),
+            &self.snapshot,
+            &self.context,
+            self.sidebar.filter(),
+        )
+        .with_chosen(self.tabs.chosen())
     }
 
-    /// El detalle de la fila elegida, si hay una y sigue en los datos.
+    /// El detalle de la fila elegida, si hay una y la lista la muestra.
     fn detail(&self) -> Option<Detail> {
         let id = self.tabs.chosen()?;
-        Detail::of(self.tabs.active(), id, &self.snapshot, self.now)
+        Detail::of(
+            self.tabs.active(),
+            id,
+            &self.snapshot,
+            &self.context,
+            self.sidebar.filter(),
+        )
     }
 }
 
@@ -266,7 +279,8 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         window.invoke_pin_scheme(dark);
     }
 
-    let rows: Vec<SidebarItem> = tray.sidebar.rows().into_iter().map(item).collect();
+    let needs_you = needs::count(&tray.snapshot, &tray.context);
+    let rows: Vec<SidebarItem> = tray.sidebar.rows(needs_you).into_iter().map(item).collect();
     sync(window.get_rows(), rows, |m| window.set_rows(m));
     window.set_scope(tray.sidebar.scope().into());
 
@@ -278,10 +292,10 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     window.set_center_width(widths.center);
     window.set_right_width(widths.right);
 
-    let snapshot = &tray.snapshot;
+    let (snapshot, context, filter) = (&tray.snapshot, &tray.context, tray.sidebar.filter());
     let tab_items: Vec<TabItem> = tray
         .tabs
-        .items(|tab| list::count(tab, snapshot))
+        .items(|tab| list::count(tab, snapshot, context, filter))
         .into_iter()
         .map(tab_item)
         .collect();

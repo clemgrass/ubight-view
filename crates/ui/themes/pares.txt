@@ -33,6 +33,9 @@ accent_text bg2 4.5
 accent_text sel 4.5
 accent_text accent_bg 4.5
 warn bg0 4.5
+# El número de "Te necesita" con la fila elegida o bajo el puntero (#31).
+warn sel 4.5
+warn hover 4.5
 warn bg1 4.5
 warn warn_bg 4.5
 good bg1 4.5
