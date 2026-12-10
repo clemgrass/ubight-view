@@ -100,6 +100,10 @@ impl Stage for WindowStage {
             Key::Tab => slint::platform::Key::Tab.into(),
             Key::Enter => slint::platform::Key::Return.into(),
             Key::Space => " ".into(),
+            Key::Up => slint::platform::Key::UpArrow.into(),
+            Key::Down => slint::platform::Key::DownArrow.into(),
+            Key::Home => slint::platform::Key::Home.into(),
+            Key::End => slint::platform::Key::End.into(),
         };
         let window = self.window()?;
         let window = window.window();
