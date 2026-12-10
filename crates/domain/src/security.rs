@@ -56,6 +56,8 @@ pub enum Severity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecurityAlert {
     pub id: ItemRef,
+    /// El repo de la alerta, como en `View::projects`.
+    pub project: ItemRef,
     pub kind: AlertKind,
     pub state: AlertState,
     /// Un secreto no tiene severidad.

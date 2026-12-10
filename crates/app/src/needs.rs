@@ -52,7 +52,7 @@ pub(crate) fn reasons(needs: &[Need]) -> String {
 pub fn count(snapshot: &Snapshot, context: &Context) -> usize {
     Tab::ALL
         .iter()
-        .map(|&tab| list::count(tab, snapshot, context, Filter::NeedsYou))
+        .map(|&tab| list::count(tab, snapshot, context, &Filter::NeedsYou))
         .sum()
 }
 
@@ -72,10 +72,25 @@ mod tests {
         let (s, cx) = (demo::snapshot(), demo::context());
         let rows: usize = Tab::ALL
             .iter()
-            .map(|&tab| List::of(tab, &s, &cx, Filter::NeedsYou).rows.len())
+            .map(|&tab| List::of(tab, &s, &cx, &Filter::NeedsYou).rows.len())
             .sum();
 
         assert_eq!(count(&s, &cx), rows);
+    }
+
+    #[test]
+    fn count_is_global_and_does_not_follow_a_view() {
+        // "Te necesita" es una fila aparte del panel (#63): con "Producto"
+        // elegido sigue diciendo 8, y cuenta los PRs de demo/motor, que no
+        // están en la vista.
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let producto = &demo::views()[0].projects;
+        let outside = list::pull_requests(&s, &Filter::NeedsYou)
+            .filter(|p| !producto.contains(&p.project))
+            .count();
+
+        assert_eq!(count(&s, &cx), 8);
+        assert_eq!(outside, 2);
     }
 
     #[test]

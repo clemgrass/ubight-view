@@ -20,6 +20,8 @@
 //! - Dos bots: `renovate-demo[bot]` de tipo `Bot` y `deps-demo`, cuenta
 //!   normal que solo reconoce la lista de `context()`.
 //! - La seguridad de `demo/motor` no está disponible, sin permiso (0012).
+//! - Cada pieza lleva su proyecto: `demo/bandeja`, `demo/motor` o `DEMO`. Los
+//!   sprints van sin proyecto, porque cuelgan de un board (#63).
 //!
 //! Todo vínculo apunta a algo del snapshot. El epic `epic:10001` está como
 //! agrupación y no como ticket, porque un epic va a `Grouping` (matriz §2).
@@ -149,6 +151,7 @@ fn version(id: u32) -> ItemRef {
 fn groupings() -> Vec<Grouping> {
     let gh_milestone = |repo: &str, number: u32, name: &str| Grouping {
         id: milestone(repo, number),
+        project: Some(github(repo)),
         kind: GroupingKind::Milestone,
         name: name.to_owned(),
         status: GroupingStatus::Active,
@@ -157,7 +160,9 @@ fn groupings() -> Vec<Grouping> {
         closed_at: None,
         url: Some(format!("https://github.example/{repo}/milestone/{number}")),
     };
+    // Un epic y una versión son del proyecto; un sprint cuelga de un board.
     let jira_grouping = |id: ItemRef, kind: GroupingKind, name: &str| Grouping {
+        project: (kind != GroupingKind::Sprint).then(|| jira(JIRA_PROJECT)),
         id,
         kind,
         name: name.to_owned(),
@@ -208,6 +213,7 @@ fn groupings() -> Vec<Grouping> {
 fn issue(repo: &str, number: u32, title: &str, updated_at: Timestamp) -> Ticket {
     Ticket {
         id: github(&format!("{repo}#{number}")),
+        project: github(repo),
         key: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.example/{repo}/issues/{number}"),
@@ -235,6 +241,7 @@ fn closed_issue(repo: &str, number: u32, title: &str, closed_at: Timestamp) -> T
 fn jira_ticket(number: u32, title: &str, updated_at: Timestamp) -> Ticket {
     Ticket {
         id: jira(&format!("{}", 10_000 + number)),
+        project: jira(JIRA_PROJECT),
         key: format!("{JIRA_PROJECT}-{number}"),
         title: title.to_owned(),
         url: format!("https://jira.example/browse/{JIRA_PROJECT}-{number}"),
@@ -356,6 +363,7 @@ fn tickets() -> Vec<Ticket> {
 fn pr(repo: &str, number: u32, title: &str, author: &str, branch: &str) -> PullRequest {
     PullRequest {
         id: github(&format!("{repo}#{number}")),
+        project: github(repo),
         key: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.example/{repo}/pull/{number}"),
@@ -505,6 +513,7 @@ fn pull_requests() -> Vec<PullRequest> {
 fn run(repo: &str, number: u32, name: &str, status: CheckStatus, branch: &str) -> Check {
     Check {
         id: github(&format!("{repo}/run/{number}")),
+        project: github(repo),
         name: name.to_owned(),
         status,
         branch: branch.to_owned(),
@@ -560,6 +569,7 @@ fn checks() -> Vec<Check> {
 fn alert(repo: &str, path: &str, kind: AlertKind, title: &str) -> SecurityAlert {
     SecurityAlert {
         id: github(&format!("{repo}/{path}")),
+        project: github(repo),
         kind,
         state: AlertState::new(AlertStatus::Open, "open"),
         severity: None,

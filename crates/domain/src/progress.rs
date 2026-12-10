@@ -143,6 +143,7 @@ mod tests {
     fn ticket(id: &str, status: TicketStatus, groupings: &[&ItemRef]) -> Ticket {
         Ticket {
             id: ItemRef::new(ServiceId::new("svc"), id),
+            project: ItemRef::new(ServiceId::new("svc"), "p"),
             key: id.to_owned(),
             title: format!("ticket {id}"),
             url: format!("https://example.test/{id}"),
@@ -242,6 +243,7 @@ mod tests {
     fn pr(id: &str, state: PullRequestState, is_draft: bool, tickets: &[&ItemRef]) -> PullRequest {
         PullRequest {
             id: ItemRef::new(ServiceId::new("svc"), format!("pr:{id}")),
+            project: ItemRef::new(ServiceId::new("svc"), "p"),
             key: format!("#{id}"),
             title: format!("pr {id}"),
             url: format!("https://example.test/pr/{id}"),

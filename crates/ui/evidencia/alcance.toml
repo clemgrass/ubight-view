@@ -1,0 +1,90 @@
+# Guion de evidencia del filtro por alcance (#63).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/alcance.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-10-filtro-alcance-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x437, como paneles.toml. Panel izquierdo: Todo (y 75), Te necesita
+# (y 113), Producto (y 187), Motor (y 225) e Ideas (y 263); una vista
+# abierta corre las de abajo 38 por proyecto. Pestañas: Tickets (y 63) y
+# Seguridad (y 135). Con otro tamaño, un clic que no cae en nada detiene el
+# guion; la captura 01 muestra dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# Todo: todos los proyectos. Los subtítulos dicen el repo (demo/bandeja#15);
+# DEMO-11 ya nombra su proyecto.
+[[step]]
+capture = "01-todo"
+
+# Seguridad en Todo: las cuatro alertas y el aviso de demo/motor.
+[[step]]
+click = { x = 270, y = 135 }
+
+[[step]]
+capture = "02-todo-seguridad-con-aviso"
+
+# Producto (demo/bandeja y DEMO): las mismas alertas, sin el aviso.
+[[step]]
+click = { x = 100, y = 187 }
+
+[[step]]
+capture = "03-producto-seguridad-sin-aviso"
+
+# Cierra Producto y abre Motor (demo/motor y demo/bandeja): vuelve el aviso.
+[[step]]
+click = { x = 100, y = 187 }
+
+[[step]]
+click = { x = 100, y = 225 }
+
+[[step]]
+capture = "04-motor-seguridad-con-aviso"
+
+# Tickets de Motor: solo GitHub, con los números de la vista.
+[[step]]
+click = { x = 270, y = 63 }
+
+[[step]]
+capture = "05-motor-tickets"
+
+# Un proyecto solo, demo/motor: los subtítulos ya no dicen el repo.
+[[step]]
+click = { x = 100, y = 263 }
+
+[[step]]
+capture = "06-proyecto-motor-tickets"
+
+# Seguridad de demo/motor: solo el aviso, sin texto de lista vacía.
+[[step]]
+click = { x = 270, y = 135 }
+
+[[step]]
+capture = "07-proyecto-motor-seguridad"
+
+# Ideas, la vista vacía: el texto de lista vacía, no todas las filas.
+[[step]]
+click = { x = 100, y = 339 }
+
+[[step]]
+capture = "08-ideas-vacia"
+
+# Motor en oscuro: clic en la carpeta la cierra y la elige.
+[[step]]
+click = { x = 100, y = 225 }
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "09-motor-oscuro"
+
+[[step]]
+quit = true

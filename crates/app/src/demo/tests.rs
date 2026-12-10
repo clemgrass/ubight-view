@@ -430,39 +430,120 @@ fn foreign_uses_rejects_network_and_other_crates() {
 
 // --- Vistas ---
 
-/// Proyectos de las vistas que no tienen ninguna pieza en el snapshot. En
-/// GitHub, un repo tiene piezas con id `repo#n` o `repo/…`; en Jira, un
-/// proyecto tiene tickets con clave `CLAVE-n`.
+/// Los proyectos de todas las piezas. Una agrupación sin proyecto no suma.
+fn projects_of(s: &Snapshot) -> Vec<&ItemRef> {
+    s.tickets
+        .iter()
+        .map(|t| &t.project)
+        .chain(s.groupings.iter().filter_map(|g| g.project.as_ref()))
+        .chain(s.pull_requests.iter().map(|p| &p.project))
+        .chain(s.checks.iter().map(|c| &c.project))
+        .chain(s.alerts.iter().map(|a| &a.project))
+        .collect()
+}
+
+/// Proyectos de las vistas que no tienen ninguna pieza en el snapshot.
 fn missing_projects(s: &Snapshot, views: &[View]) -> Vec<ItemRef> {
-    let has_piece = |project: &ItemRef| match project.service.as_str() {
-        "github" => {
-            let (issue, path) = (format!("{}#", project.id), format!("{}/", project.id));
-            s.tickets
-                .iter()
-                .map(|t| &t.id)
-                .chain(s.groupings.iter().map(|g| &g.id))
-                .chain(s.pull_requests.iter().map(|p| &p.id))
-                .chain(s.checks.iter().map(|c| &c.id))
-                .chain(s.alerts.iter().map(|a| &a.id))
-                .any(|id| {
-                    id.service == project.service
-                        && (id.id.starts_with(&issue) || id.id.starts_with(&path))
-                })
-        }
-        "jira" => {
-            let key = format!("{}-", project.id);
-            s.tickets
-                .iter()
-                .any(|t| t.id.service == project.service && t.key.starts_with(&key))
-        }
-        _ => false,
-    };
+    let projects = projects_of(s);
     views
         .iter()
         .flat_map(|v| &v.projects)
-        .filter(|p| !has_piece(p))
+        .filter(|p| !projects.contains(p))
         .cloned()
         .collect()
+}
+
+/// Si `project` calza con el id de la pieza. En GitHub el id empieza con
+/// `repo#` o `repo/`. En Jira, la clave de un ticket empieza con `CLAVE-`, un
+/// sprint va sin proyecto y las demás agrupaciones van con uno de Jira.
+fn fits(id: &ItemRef, key: Option<&str>, project: Option<&ItemRef>) -> bool {
+    let sprint = id.service.as_str() == "jira" && id.id.starts_with("sprint:");
+    let Some(project) = project else {
+        return sprint;
+    };
+    if sprint || project.service != id.service {
+        return false;
+    }
+    match (id.service.as_str(), key) {
+        ("github", _) => {
+            id.id.starts_with(&format!("{}#", project.id))
+                || id.id.starts_with(&format!("{}/", project.id))
+        }
+        ("jira", Some(key)) => key.starts_with(&format!("{}-", project.id)),
+        ("jira", None) => true,
+        _ => false,
+    }
+}
+
+/// Piezas cuyo proyecto no calza con su id (`fits`).
+fn misplaced(s: &Snapshot) -> Vec<ItemRef> {
+    let tickets = s
+        .tickets
+        .iter()
+        .filter(|t| !fits(&t.id, Some(&t.key), Some(&t.project)))
+        .map(|t| &t.id);
+    let groupings = s
+        .groupings
+        .iter()
+        .filter(|g| !fits(&g.id, None, g.project.as_ref()))
+        .map(|g| &g.id);
+    let prs = s
+        .pull_requests
+        .iter()
+        .filter(|p| !fits(&p.id, None, Some(&p.project)))
+        .map(|p| &p.id);
+    let checks = s
+        .checks
+        .iter()
+        .filter(|c| !fits(&c.id, None, Some(&c.project)))
+        .map(|c| &c.id);
+    let alerts = s
+        .alerts
+        .iter()
+        .filter(|a| !fits(&a.id, None, Some(&a.project)))
+        .map(|a| &a.id);
+    tickets
+        .chain(groupings)
+        .chain(prs)
+        .chain(checks)
+        .chain(alerts)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn demo_pieces_belong_to_the_project_of_their_id() {
+    let s = snapshot();
+
+    assert_eq!(misplaced(&s), Vec::<ItemRef>::new());
+    // Los sprints cuelgan de un board: van sin proyecto.
+    let without: Vec<&str> = s
+        .groupings
+        .iter()
+        .filter(|g| g.project.is_none())
+        .map(|g| g.name.as_str())
+        .collect();
+    assert_eq!(without, vec!["Sprint 7", "Sprint 8"]);
+}
+
+#[test]
+fn misplaced_finds_a_piece_in_another_project_and_a_sprint_with_one() {
+    let mut s = snapshot();
+    let motor = ItemRef::new(ServiceId::new("github"), "demo/motor");
+    let issue = ItemRef::new(ServiceId::new("github"), "demo/bandeja#15");
+    let sprint = ItemRef::new(ServiceId::new("jira"), "sprint:7");
+    for t in &mut s.tickets {
+        if t.id == issue {
+            t.project = motor.clone();
+        }
+    }
+    for g in &mut s.groupings {
+        if g.id == sprint {
+            g.project = Some(ItemRef::new(ServiceId::new("jira"), "DEMO"));
+        }
+    }
+
+    assert_eq!(misplaced(&s), vec![issue, sprint]);
 }
 
 #[test]
@@ -513,19 +594,22 @@ fn missing_projects_rejects_unknown_repo_key_and_service() {
 
 // --- Capacidad no disponible ---
 
-/// Piezas de `project` en la capacidad `capability`. Usa la misma regla que
-/// `missing_projects`: en GitHub, ids que empiezan con `repo#` o `repo/`.
+/// Piezas de `project` en la capacidad `capability`.
 fn pieces_of(s: &Snapshot, capability: Capability, project: &ItemRef) -> usize {
-    let (issue, path) = (format!("{}#", project.id), format!("{}/", project.id));
-    let in_project = |id: &ItemRef| {
-        id.service == project.service && (id.id.starts_with(&issue) || id.id.starts_with(&path))
-    };
     match capability {
-        Capability::Tickets => s.tickets.iter().filter(|t| in_project(&t.id)).count(),
-        Capability::PullRequests => s.pull_requests.iter().filter(|p| in_project(&p.id)).count(),
-        Capability::Groupings => s.groupings.iter().filter(|g| in_project(&g.id)).count(),
-        Capability::Checks => s.checks.iter().filter(|c| in_project(&c.id)).count(),
-        Capability::Security => s.alerts.iter().filter(|a| in_project(&a.id)).count(),
+        Capability::Tickets => s.tickets.iter().filter(|t| &t.project == project).count(),
+        Capability::PullRequests => s
+            .pull_requests
+            .iter()
+            .filter(|p| &p.project == project)
+            .count(),
+        Capability::Groupings => s
+            .groupings
+            .iter()
+            .filter(|g| g.project.as_ref() == Some(project))
+            .count(),
+        Capability::Checks => s.checks.iter().filter(|c| &c.project == project).count(),
+        Capability::Security => s.alerts.iter().filter(|a| &a.project == project).count(),
     }
 }
 
