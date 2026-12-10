@@ -1,0 +1,149 @@
+# Guion de evidencia de la lista con flechas (#66). Solo teclado.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/flechas.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-10-flechas-lista-design.md
+#
+# No usa coordenadas. Con la ventana en mosaico de Hyprland, 800x874 lógicos,
+# se ven ocho filas de Tickets y media: con otro alto, la captura 04 puede no
+# mostrar el desplazamiento, pero el guion no falla. Tab pasa por el
+# menú y el modo (2), las cinco pestañas con su × (10) y el + (1); el 14 llega
+# a la lista, que es una sola parada de foco.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+# El foco en la lista, sin fila elegida: el anillo rodea la lista entera.
+[[step]]
+capture = "01-foco-en-la-lista"
+
+# Abajo sin elegida elige la primera. El anillo pasa a la fila.
+[[step]]
+key = "down"
+
+[[step]]
+capture = "02-abajo-elige-la-primera"
+
+[[step]]
+key = "down"
+
+[[step]]
+capture = "03-abajo-la-segunda"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+# Siete abajo más: la novena fila, que en 874 de alto estaba cortada abajo.
+# La lista se desplaza lo justo para que se vea entera.
+[[step]]
+capture = "04-abajo-se-desplaza"
+
+# Fin: la última fila, al fondo de la lista.
+[[step]]
+key = "end"
+
+[[step]]
+capture = "05-fin-la-ultima"
+
+# Abajo en la última no da la vuelta.
+[[step]]
+key = "down"
+
+[[step]]
+capture = "06-abajo-en-la-ultima-no-cambia"
+
+# Inicio: la primera, y la lista vuelve arriba.
+[[step]]
+key = "home"
+
+[[step]]
+capture = "07-inicio-la-primera"
+
+# Arriba en la primera no da la vuelta.
+[[step]]
+key = "up"
+
+[[step]]
+capture = "08-arriba-en-la-primera-no-cambia"
+
+# En oscuro, con el foco todavía en la lista: el anillo en la elegida.
+[[step]]
+dark = true
+
+[[step]]
+capture = "09-oscuro-con-foco"
+
+# Tab sale de la lista de una vez: llega a "Abrir en …" del detalle.
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "10-tab-sale-de-la-lista"
+
+[[step]]
+quit = true

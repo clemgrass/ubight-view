@@ -22,7 +22,8 @@ pub enum Step {
     /// `drag = { from = { x, y }, to = { x, y } }`: arrastre con el botón
     /// izquierdo, en píxeles lógicos.
     Drag { from: Point, to: Point },
-    /// `key = "tab" | "enter" | "space"`: aprieta y suelta una tecla.
+    /// `key = "tab" | "enter" | "space" | "up" | "down" | "home" | "end"`:
+    /// aprieta y suelta una tecla.
     Key(Key),
     /// `dark = true | false`: cambia de modo.
     Dark(bool),
@@ -43,6 +44,10 @@ pub enum Key {
     Tab,
     Enter,
     Space,
+    Up,
+    Down,
+    Home,
+    End,
 }
 
 /// Un guion validado.
@@ -131,7 +136,13 @@ fn step(value: &Value) -> Result<Step> {
             Some("tab") => Ok(Step::Key(Key::Tab)),
             Some("enter") => Ok(Step::Key(Key::Enter)),
             Some("space") => Ok(Step::Key(Key::Space)),
-            _ => bail!("key solo admite \"tab\", \"enter\" o \"space\""),
+            Some("up") => Ok(Step::Key(Key::Up)),
+            Some("down") => Ok(Step::Key(Key::Down)),
+            Some("home") => Ok(Step::Key(Key::Home)),
+            Some("end") => Ok(Step::Key(Key::End)),
+            _ => bail!(
+                "key solo admite \"tab\", \"enter\", \"space\", \"up\", \"down\", \"home\" o \"end\""
+            ),
         },
         "dark" => match value.as_bool() {
             Some(dark) => Ok(Step::Dark(dark)),
@@ -343,6 +354,14 @@ mod tests {
             key = "enter"
             [[step]]
             key = "space"
+            [[step]]
+            key = "up"
+            [[step]]
+            key = "down"
+            [[step]]
+            key = "home"
+            [[step]]
+            key = "end"
         "#;
         assert_eq!(
             steps_of(source),
@@ -354,6 +373,10 @@ mod tests {
                 Step::Key(Key::Tab),
                 Step::Key(Key::Enter),
                 Step::Key(Key::Space),
+                Step::Key(Key::Up),
+                Step::Key(Key::Down),
+                Step::Key(Key::Home),
+                Step::Key(Key::End),
             ]
         );
     }
@@ -403,11 +426,20 @@ mod tests {
 
     #[test]
     fn rejects_unknown_keys() {
-        for value in ["\"esc\"", "\"Tab\"", "\"\"", "1", "true"] {
+        for value in [
+            "\"esc\"",
+            "\"Tab\"",
+            "\"Up\"",
+            "\"pageup\"",
+            "\"left\"",
+            "\"\"",
+            "1",
+            "true",
+        ] {
             let source = format!("[[step]]\nkey = {value}\n");
             assert_eq!(
                 error_of(&source),
-                "paso 1: key solo admite \"tab\", \"enter\" o \"space\"",
+                "paso 1: key solo admite \"tab\", \"enter\", \"space\", \"up\", \"down\", \"home\" o \"end\"",
                 "valor {value}"
             );
         }

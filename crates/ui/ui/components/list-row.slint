@@ -1,8 +1,9 @@
 // Una fila de la lista del centro: título, subtítulo, chips y, en
 // Agrupaciones, el % y la barra. Sin lógica: dibuja lo que llega de
 // app::list y avisa con clicked. Todo es texto plano: lo que viene de un
-// servicio no se interpreta. Se elige con clic, o con Enter o Espacio si tiene
-// el foco; la elegida va en sel.
+// servicio no se interpreta. Se elige con clic; con el teclado la elige
+// RowList, que es la parada de foco (#66). La elegida va en sel y, con el foco
+// en la lista, lleva el anillo (focused).
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
@@ -24,6 +25,8 @@ export struct ListRow {
 
 export component ListRowView {
     in property <ListRow> item;
+    // Si dibuja el anillo del foco: es la elegida y la lista tiene el foco.
+    in property <bool> focused;
     callback clicked();
 
     accessible-role: list-item;
@@ -32,77 +35,65 @@ export component ListRowView {
     accessible-item-selected: root.item.selected;
     accessible-action-default => { root.clicked(); }
 
-    focus := FocusScope {
-        // El anillo sale con el teclado y no con el mouse, como Button.
-        focus-on-click: false;
-        key-pressed(event) => {
-            if (event.text == Key.Return || event.text == Key.Space) {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
+    Rectangle {
+        background: root.item.selected ? Theme.sel : touch.has-hover ? Theme.hover : transparent;
+        border-width: root.focused ? Metrics.focus-ring : 0;
+        border-color: Theme.accent;
+    }
 
-        Rectangle {
-            background: root.item.selected ? Theme.sel : touch.has-hover ? Theme.hover : transparent;
-            border-width: focus.has-focus ? Metrics.focus-ring : 0;
-            border-color: Theme.accent;
-        }
+    VerticalLayout {
+        padding-top: Metrics.space-10;
+        padding-bottom: Metrics.space-10;
+        padding-left: Metrics.space-14;
+        padding-right: Metrics.space-14;
+        spacing: Metrics.space-6;
 
-        VerticalLayout {
-            padding-top: Metrics.space-10;
-            padding-bottom: Metrics.space-10;
-            padding-left: Metrics.space-14;
-            padding-right: Metrics.space-14;
-            spacing: Metrics.space-6;
+        HorizontalLayout {
+            spacing: Metrics.space-10;
 
-            HorizontalLayout {
-                spacing: Metrics.space-10;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Metrics.space-2;
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: Metrics.space-2;
-
-                    Text {
-                        text: root.item.title;
-                        color: Theme.text;
-                        font-size: Metrics.font-14;
-                        font-weight: Metrics.weight-semibold;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: root.item.subtitle;
-                        color: Theme.muted;
-                        font-size: Metrics.font-12;
-                        overflow: elide;
-                    }
+                Text {
+                    text: root.item.title;
+                    color: Theme.text;
+                    font-size: Metrics.font-14;
+                    font-weight: Metrics.weight-semibold;
+                    overflow: elide;
                 }
-
-                if root.item.has-bar: Text {
-                    text: root.item.percent;
-                    color: Theme.accent-text;
+                Text {
+                    text: root.item.subtitle;
+                    color: Theme.muted;
                     font-size: Metrics.font-12;
-                    vertical-alignment: top;
+                    overflow: elide;
                 }
             }
 
-            if root.item.has-bar: BlockBar {
-                blocks: root.item.blocks;
-            }
-
-            if root.item.chips.length > 0: FlexboxLayout {
-                spacing: Metrics.space-4;
-
-                for chip in root.item.chips: Chip {
-                    item: chip;
-                }
+            if root.item.has-bar: Text {
+                text: root.item.percent;
+                color: Theme.accent-text;
+                font-size: Metrics.font-12;
+                vertical-alignment: top;
             }
         }
 
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.clicked(); }
+        if root.item.has-bar: BlockBar {
+            blocks: root.item.blocks;
         }
+
+        if root.item.chips.length > 0: FlexboxLayout {
+            spacing: Metrics.space-4;
+
+            for chip in root.item.chips: Chip {
+                item: chip;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 
     // Separador de filas.

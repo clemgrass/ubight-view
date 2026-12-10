@@ -407,18 +407,30 @@ mod tests {
             key = "enter"
             [[step]]
             key = "space"
+            [[step]]
+            key = "down"
+            [[step]]
+            key = "end"
+            [[step]]
+            key = "home"
+            [[step]]
+            key = "up"
         "#;
         let mut runner = Runner::new(&script(source));
         let ticks =
             run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
-        assert_eq!(ticks, 4, "un paso por tick");
+        assert_eq!(ticks, 8, "un paso por tick");
         assert_eq!(
             stage.log,
             vec![
                 "drag 252 300 320.5 290",
                 "key Tab",
                 "key Enter",
-                "key Space"
+                "key Space",
+                "key Down",
+                "key End",
+                "key Home",
+                "key Up"
             ]
         );
     }

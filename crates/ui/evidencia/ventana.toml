@@ -1,4 +1,4 @@
-# Guion de evidencia de la ventana con el tema salvia (#27, actualizado en #28, #29 y #30).
+# Guion de evidencia de la ventana con el tema salvia (#27, actualizado en #28, #29, #30 y #66).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/ventana.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -25,10 +25,10 @@ capture = "02-ventana-oscuro"
 [[step]]
 dark = false
 
-# "Acerca de" está en el detalle vacío (#30). Antes se llegaba con 14 Tab, pero
-# las filas de la lista ahora toman el foco y cuántas hay depende del alto de
-# la ventana. El clic usa la ventana en mosaico de Hyprland (800x437
-# lógicos), como paneles.toml: el detalle empieza en x 500.
+# "Acerca de" está en el detalle vacío (#30). Se llega con un clic: la ventana
+# en mosaico de Hyprland (800x437 lógicos), como paneles.toml, deja el detalle
+# en x 500. Con Tab serían 15, porque la lista es una sola parada de foco
+# (#66).
 [[step]]
 click = { x = 570, y = 103 }
 

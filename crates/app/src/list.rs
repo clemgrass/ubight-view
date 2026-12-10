@@ -124,6 +124,12 @@ impl List {
         }
         self
     }
+
+    /// El lugar de la fila marcada, si hay una. La UI desplaza la lista
+    /// hasta ella (#66).
+    pub fn chosen_index(&self) -> Option<usize> {
+        self.rows.iter().position(|row| row.selected)
+    }
 }
 
 /// Cuántas filas tiene `tab` con `filter`, sin armar los textos.
@@ -1121,6 +1127,24 @@ mod tests {
 
         assert!(selected(&tickets.clone().with_chosen(Some(&pr))).is_empty());
         assert!(selected(&tickets.with_chosen(None)).is_empty());
+    }
+
+    #[test]
+    fn chosen_index_is_the_place_of_the_marked_row() {
+        let prs = list(Tab::PullRequests);
+        let last = prs.rows.len() - 1;
+        let id = prs.rows[last].id.clone();
+
+        assert_eq!(prs.with_chosen(Some(&id)).chosen_index(), Some(last));
+    }
+
+    #[test]
+    fn chosen_index_is_none_without_a_marked_row() {
+        let tickets = list(Tab::Tickets);
+        let pr = row(&list(Tab::PullRequests), "Modo oscuro").id.clone();
+
+        assert_eq!(tickets.clone().chosen_index(), None);
+        assert_eq!(tickets.with_chosen(Some(&pr)).chosen_index(), None);
     }
 
     #[test]

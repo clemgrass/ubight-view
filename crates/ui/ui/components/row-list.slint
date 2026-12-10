@@ -1,0 +1,108 @@
+// La lista del centro (#66): una sola parada de foco. Tab entra y el
+// siguiente Tab sale, sin pasar fila por fila. Sin lógica (0017): traduce
+// teclas a moved, y app::tabs decide qué fila sigue. Con el foco, la fila
+// elegida dibuja el anillo; sin elegida, lo dibuja la lista entera.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { ListRow, ListRowView } from "list-row.slint";
+
+// Lo mismo que app::tabs::Move.
+export enum ListMove {
+    previous,
+    next,
+    first,
+    last,
+    current,
+}
+
+// Las filas. Un ListView usado directo solo admite un for como hijo: la parada
+// de foco se suma en KeyedRows, que hereda de este, como StandardListView.
+component Rows inherits ListView {
+    in property <[ListRow]> rows;
+    in property <int> chosen-row: -1;
+    // Si la lista tiene el foco: la elegida dibuja el anillo.
+    in property <bool> list-focused;
+    callback row-clicked(index: int);
+
+    // El lector de pantalla anuncia la fila elegida, no la lista, como
+    // StandardListView. Con -1 se queda en la lista.
+    accessible-delegate-focus: root.chosen-row;
+
+    for row[index] in root.rows: ListRowView {
+        item: row;
+        // El ListView solo construye las filas que se ven: el lector busca la
+        // elegida por este número y no por su lugar entre las construidas.
+        accessible-item-index: index;
+        focused: root.list-focused && index == root.chosen-row;
+        clicked => { root.row-clicked(index); }
+    }
+}
+
+// Las filas con la parada de foco adentro, con ancho cero, como
+// StandardListView: así el ancestro accesible del foco es la lista, y el
+// lector sigue a accessible-delegate-focus.
+component KeyedRows inherits Rows {
+    callback moved(step: ListMove);
+
+    list-focused: focus.has-focus;
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        // El anillo sale con el teclado y no con el mouse, como Button.
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.moved(ListMove.previous);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.moved(ListMove.next);
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                root.moved(ListMove.first);
+                return accept;
+            }
+            if (event.text == Key.End) {
+                root.moved(ListMove.last);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.moved(ListMove.current);
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component RowList {
+    in property <[ListRow]> rows;
+    // El lugar de la fila elegida en rows, o -1 si no hay.
+    in property <int> chosen-row: -1;
+    callback row-clicked(index: int);
+    callback moved(step: ListMove);
+
+    view := KeyedRows {
+        rows: root.rows;
+        chosen-row: root.chosen-row;
+        row-clicked(index) => { root.row-clicked(index); }
+        // Avisa la tecla y desplaza la lista hasta la elegida. Rust atiende
+        // moved en el acto y deja chosen-row al día antes de que vuelva. Si la
+        // fila ya se ve, la lista no se mueve; con -1, tampoco.
+        moved(step) => {
+            root.moved(step);
+            self.ensure-row-visible(root.chosen-row, ScrollBehavior.instant);
+        }
+    }
+
+    // El anillo de la lista sin fila elegida. Va encima de las filas y no
+    // toma clics.
+    Rectangle {
+        border-width: view.list-focused && root.chosen-row < 0 ? Metrics.focus-ring : 0;
+        border-color: Theme.accent;
+    }
+}
