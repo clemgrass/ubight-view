@@ -408,6 +408,44 @@ fn invented_name_check_rejects_a_real_host() {
     );
 }
 
+/// Las URLs del demo que no se abren con los hosts de `context()`.
+fn unopenable_urls(s: &Snapshot) -> Vec<String> {
+    let hosts = context().web_hosts;
+    let mut pieces: Vec<(&ItemRef, &str)> = Vec::new();
+    pieces.extend(s.tickets.iter().map(|t| (&t.id, t.url.as_str())));
+    pieces.extend(
+        s.groupings
+            .iter()
+            .filter_map(|g| Some((&g.id, g.url.as_deref()?))),
+    );
+    pieces.extend(s.pull_requests.iter().map(|p| (&p.id, p.url.as_str())));
+    pieces.extend(s.checks.iter().map(|c| (&c.id, c.url.as_str())));
+    pieces.extend(s.alerts.iter().map(|a| (&a.id, a.url.as_str())));
+    pieces
+        .into_iter()
+        .filter(|(id, url)| hosts.url(&id.service, url).is_none())
+        .map(|(_, url)| url.to_owned())
+        .collect()
+}
+
+#[test]
+fn every_demo_url_opens_with_the_demo_hosts_of_its_service() {
+    assert_eq!(unopenable_urls(&snapshot()), Vec::<String>::new());
+}
+
+#[test]
+fn a_demo_url_on_the_host_of_another_service_does_not_open() {
+    let mut s = snapshot();
+    let ticket = s.tickets.first_mut().expect("el demo trae tickets");
+    // El primero es de GitHub: el host de Jira no le sirve.
+    ticket.url = "https://jira.example/browse/DEMO-1".to_owned();
+
+    assert_eq!(
+        unopenable_urls(&s),
+        vec!["https://jira.example/browse/DEMO-1".to_owned()]
+    );
+}
+
 // --- Sin red ---
 
 #[test]
