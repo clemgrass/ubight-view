@@ -72,12 +72,15 @@ projects = [
 - `load` sin archivo devuelve `Config::default()` y no crea nada: ni el archivo ni la carpeta.
 - `save` (decisión de la IA):
   1. Crea la carpeta con 0700 si falta (`DirBuilder::mode`, recursivo).
-  2. Borra un temporal viejo, si quedó de un corte, y crea `.config.toml.tmp` en la misma carpeta con `create_new` y 0600.
-  3. Escribe, hace `sync_all` y lo renombra sobre `config.toml`. Después hace `sync` de la carpeta.
-  4. Si algo falla después de crear el temporal, lo borra.
+  2. Toma un lock exclusivo (`File::lock`, flock) sobre la carpeta abierta y lo tiene hasta el final, también si algo falla. El mismo handle sirve para el `sync` de la carpeta.
+  3. Borra un temporal viejo, si quedó de un corte, y crea `.config.toml.tmp` en la misma carpeta con `create_new` y 0600.
+  4. Escribe, hace `sync_all` y lo renombra sobre `config.toml`. Después hace `sync` de la carpeta.
+  5. Si algo falla después de crear el temporal, lo borra.
 - Permisos 0600 en el archivo (decisión de la IA). La config no lleva secretos, pero sí nombres de repos privados y, más adelante, el email de Jira (0013).
 - Un `config.toml` que es un symlink queda reemplazado por un archivo normal. Es una limitación conocida: quien versiona sus dotfiles con symlinks pierde el enlace. Se revisa si alguien lo pide.
-- Una sola instancia escribe. Dos instancias guardando a la vez: gana la última, sin corromper el archivo.
+- Dos instancias que guardan a la vez se turnan con el lock: ninguna borra ni renombra el temporal de la otra, y gana la que guarda última. Sin el lock, el nombre fijo del temporal dejaba que una renombrara el temporal a medio escribir de la otra (revisión del #32).
+- El lock va sobre la carpeta y no sobre un `.config.toml.lock` (decisión de la IA): no deja un archivo más en la carpeta del usuario. flock es un lock de aviso: solo lo respetan los guardados de ubight-view. En NFS su comportamiento no está verificado.
+- Test determinista, sin hilos ni `sleep`: `save_with` (solo en el crate) corre "otra instancia" justo antes del rename, con `Lock::Try`. Esa instancia choca con `WouldBlock` y no toca el temporal. Sin el lock, el test falló con `NotFound` en el rename de la primera.
 
 ## En `app` (`app::config`)
 
@@ -125,7 +128,7 @@ Datos de la API de crates.io y `cargo info`, 2026-12-10. Los tres cumplen los 7 
 
 ## Pruebas
 
-- `store`: ida y vuelta; archivo vacío; sin campos opcionales; migración con pasos inyectados; sin `version`; versión futura; versión inválida; TOML roto con línea; tipo erróneo con línea y sin el valor; nombre de pestaña desconocido; no UTF-8; sin credenciales; leer sin archivo no crea nada; `save` crea la carpeta con 0700 y el archivo con 0600; no deja temporales; si el rename falla, borra el temporal; reemplaza un temporal viejo.
+- `store`: lock entre dos guardados (determinista, con `save_with`) y lock suelto después de un guardado bueno o fallido; ida y vuelta; archivo vacío; sin campos opcionales; migración con pasos inyectados; sin `version`; versión futura; versión inválida; TOML roto con línea; tipo erróneo con línea y sin el valor; nombre de pestaña desconocido; no UTF-8; sin credenciales; leer sin archivo no crea nada; `save` crea la carpeta con 0700 y el archivo con 0600; no deja temporales; si el rename falla, borra el temporal; reemplaza un temporal viejo.
 - `app`: vistas, bots, pestañas y modo desde la config; defaults sin archivo; config inválida da aviso sin valores, `config: None` y el archivo intacto, byte a byte; sin ruta, defaults sin aviso; `Tabs::with_open`.
 - `ui`: el resumen con el aviso. La rama `--demo` no llama a `app::config`: se revisa en el código y con una prueba a mano con `XDG_CONFIG_HOME` en `.tmp/`.
 - Pasan contra el esqueleto, porque cuidan que algo no pase: leer sin archivo no crea nada, leer no cambia el archivo, guardar no cambia los permisos de una carpeta que ya existe, el archivo vacío da los valores por defecto, `with_open` sin pestañas da las cinco y `startup` sin ruta da los valores por defecto. Los demás fallaron primero por la razón correcta.
