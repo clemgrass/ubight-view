@@ -1,23 +1,25 @@
 // Ventana de ubight-view: los tres paneles de la bandeja (#28), las pestañas
-// del centro (#29) y el detalle de la fila elegida (#30).
+// del centro (#29), el detalle de la fila elegida (#30) y la lista con
+// flechas (#66).
 // Sin lógica (0017): los anchos, las filas, las pestañas, el detalle y el modo
 // los decide app y los llena Rust; la ventana avisa con callbacks.
 
-import { AboutSlint, ListView, Palette } from "std-widgets.slint";
+import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
 import { Metrics } from "tokens/metrics.slint";
 import { Sidebar } from "components/sidebar.slint";
 import { RowKind, SidebarItem } from "components/sidebar-row.slint";
 import { Splitter } from "components/splitter.slint";
 import { TabItem, TabStrip } from "components/tab-strip.slint";
-import { BlockKind, ChipItem, ChipTone, ListRow, ListRowView } from "components/list-row.slint";
+import { BlockKind, ChipItem, ChipTone, ListRow } from "components/list-row.slint";
+import { ListMove, RowList } from "components/row-list.slint";
 import { Notice } from "components/notice.slint";
 import { Button } from "components/button.slint";
 import { Icons } from "components/icon.slint";
 import { IconButton } from "components/icon-button.slint";
 import { DetailData, DetailField, DetailGrouping, DetailPane, PendingTicket } from "components/detail.slint";
 
-export { Theme, RowKind, SidebarItem, TabItem, ListRow, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
+export { Theme, RowKind, SidebarItem, TabItem, ListRow, ListMove, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
 
 export component MainWindow inherits Window {
     // El aviso de que no hay fuente de datos. Con --demo no sale.
@@ -40,6 +42,8 @@ export component MainWindow inherits Window {
     in property <bool> adding;
     in property <[string]> addable;
     in property <[ListRow]> list-rows;
+    // El lugar de la fila elegida en list-rows, o -1 si no hay.
+    in property <int> chosen-row: -1;
     in property <[string]> notices;
     in property <string> empty-text;
     in property <bool> has-empty;
@@ -72,6 +76,8 @@ export component MainWindow inherits Window {
     callback add-clicked();
     callback add-chosen(index: int);
     callback list-row-clicked(index: int);
+    // Una flecha, Inicio, Fin, Enter o Espacio con el foco en la lista (#66).
+    callback list-moved(step: ListMove);
     // La × del detalle o el botón del centro: oculta o muestra el detalle.
     callback detail-toggled();
     // "Abrir en GitHub" del detalle (#65).
@@ -185,12 +191,13 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                ListView {
+                // Una sola parada de foco: Tab entra y el siguiente sale (#66).
+                RowList {
                     vertical-stretch: 1;
-                    for row[index] in root.list-rows: ListRowView {
-                        item: row;
-                        clicked => { root.list-row-clicked(index); }
-                    }
+                    rows: root.list-rows;
+                    chosen-row: root.chosen-row;
+                    row-clicked(index) => { root.list-row-clicked(index); }
+                    moved(step) => { root.list-moved(step); }
                 }
             }
         }

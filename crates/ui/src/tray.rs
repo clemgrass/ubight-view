@@ -11,13 +11,13 @@ use app::detail::{self, Detail};
 use app::list::{self, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
-use app::tabs::{self, Tabs};
+use app::tabs::{self, Move, Tabs};
 use app::{Block, Context, Snapshot, needs};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
-    BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListRow, MainWindow,
-    PendingTicket, RowKind, SidebarItem, TabItem, Theme,
+    BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListMove, ListRow,
+    MainWindow, PendingTicket, RowKind, SidebarItem, TabItem, Theme,
 };
 use crate::theme;
 
@@ -183,6 +183,15 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
             t.tabs.choose(index, &list);
         },
     );
+    on_arg(
+        window,
+        &shared,
+        |w, f| w.on_list_moved(f),
+        |t, step: ListMove| {
+            let list = t.list();
+            t.tabs.step(list_move(step), &list);
+        },
+    );
     on(
         window,
         &shared,
@@ -234,6 +243,17 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
 
     render(window, &shared.borrow());
     shared
+}
+
+/// Una tecla sobre la lista, para `app::tabs` (#66).
+fn list_move(step: ListMove) -> Move {
+    match step {
+        ListMove::Previous => Move::Previous,
+        ListMove::Next => Move::Next,
+        ListMove::First => Move::First,
+        ListMove::Last => Move::Last,
+        ListMove::Current => Move::Current,
+    }
 }
 
 /// Registra un callback sin argumentos: cambia el estado y redibuja.
@@ -330,11 +350,14 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         .collect();
     sync(window.get_addable(), addable, |m| window.set_addable(m));
 
+    let list = tray.list();
+    // Con -1, la lista no desplaza nada y su anillo rodea la lista entera.
+    window.set_chosen_row(list.chosen_index().map_or(-1, count));
     let List {
         rows,
         notices,
         empty,
-    } = tray.list();
+    } = list;
     let rows: Vec<ListRow> = rows.into_iter().map(list_row).collect();
     sync(window.get_list_rows(), rows, |m| window.set_list_rows(m));
     let notices: Vec<SharedString> = notices.into_iter().map(Into::into).collect();

@@ -1,4 +1,4 @@
-# Guion de evidencia del detalle y la barra de la agrupación (#30).
+# Guion de evidencia del detalle y la barra de la agrupación (#30, actualizado en #66).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/detalle.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -90,7 +90,8 @@ dark = true
 capture = "10-oscuro"
 
 # Teclado: Tab pasa por el menú y el modo (2), las cinco pestañas con su ×
-# (10), el + (1) y las dos primeras filas. Enter elige la segunda.
+# (10) y el + (1); el 14 llega a la lista, una sola parada de foco (#66). El
+# anillo va en la fila elegida de Tickets, la primera. Abajo elige la segunda.
 [[step]]
 key = "tab"
 
@@ -134,24 +135,18 @@ key = "tab"
 key = "tab"
 
 [[step]]
-key = "tab"
+capture = "11-foco-lista"
 
 [[step]]
-capture = "11-foco-fila"
+key = "down"
 
 [[step]]
-key = "enter"
+capture = "12-fila-con-flecha"
 
-[[step]]
-capture = "12-fila-con-enter"
-
-# Tres Tab más: la tercera fila (la última que dibuja el ListView en 437 de
-# alto), "Abrir en GitHub" del pie del detalle (#65) y la × del detalle.
-# Enter lo oculta y el foco sigue en el mismo botón, ahora "Mostrar el
-# detalle" junto al alcance. Espacio lo vuelve a mostrar, con el foco en la ×.
-[[step]]
-key = "tab"
-
+# Dos Tab más: Tab sale de la lista de una vez y pasa por "Abrir en GitHub"
+# del pie del detalle (#65) hasta la × del detalle. Enter lo oculta y el foco
+# sigue en el mismo botón, ahora "Mostrar el detalle" junto al alcance.
+# Espacio lo vuelve a mostrar, con el foco en la ×.
 [[step]]
 key = "tab"
 

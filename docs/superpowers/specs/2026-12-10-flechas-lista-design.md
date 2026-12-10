@@ -45,15 +45,17 @@ impl List { pub fn chosen_index(&self) -> Option<usize> }
 - Anillo del foco (decisión de la IA): con el foco en la lista, la fila elegida dibuja el anillo en `accent`. Sin elegida visible, el anillo rodea la lista entera. Pares de contraste: `accent sel` y `accent bg1`, que ya estaban.
 - `focus-on-click: false`, como los botones (decisión de la IA): el anillo sale con el teclado y no con el mouse. Contra: después de un clic en una fila, las flechas no andan hasta que Tab llegue a la lista. Queda como pregunta para el dueño.
 - Una lista vacía sigue siendo una parada de foco, con el anillo alrededor (decisión de la IA): así el número de Tab no depende de los datos.
-- Desplazar: `ListView` de Slint 1.19.1 trae `ensure-row-visible(row, ScrollBehavior)` (`i-slint-compiler-1.19.1/widgets/common/listview.slint`; el cuerpo lo pone el compilador y lo cumple `Repeater::listview_ensure_row_visible` en `i-slint-core-1.19.1/model/repeater.rs`). Con una fila ya visible no se mueve; con una arriba, la deja en el borde de arriba; con una abajo, en el de abajo. Acepta filas de alto distinto, como las de Agrupaciones. `RowList` lo expone como `public function reveal(row)`, con `ScrollBehavior.instant` (sin animación: no hay tiempo que esperar en el guion). `tray.rs`, después de un `moved`, redibuja y llama `reveal(chosen_index)`.
-- `main.slint` suma `callback list-moved(ListMove)` y `public function reveal-row(row)`.
+- Desplazar: `ListView` de Slint 1.19.1 trae `ensure-row-visible(row, ScrollBehavior)` (`i-slint-compiler-1.19.1/widgets/common/listview.slint`; el cuerpo lo pone el compilador y lo cumple `Repeater::listview_ensure_row_visible` en `i-slint-core-1.19.1/model/repeater.rs`). Con una fila ya visible no se mueve; con una arriba, la deja en el borde de arriba; con una abajo, en el de abajo. Acepta filas de alto distinto, como las de Agrupaciones.
+- Quién lo llama (decisión de la IA): `RowList`, justo después de avisar `moved`, con `chosen-row` y `ScrollBehavior.instant` (sin animación: el guion no espera). Rust atiende el callback en el acto, así que `chosen-row` ya está al día cuando vuelve. Se probó primero una `public function reveal-row` en `MainWindow` que llamara Rust, pero Slint no deja nombrar desde la raíz un elemento que vive dentro de un `if` (la lista está dentro de `if !root.show-about`).
+- `chosen-row` es el lugar de la elegida (`List::chosen_index`), o -1 sin elegida. Con -1, `ensure-row-visible` no hace nada y el anillo rodea la lista.
+- `main.slint` suma `in property <int> chosen-row` y `callback list-moved(ListMove)`.
 
 ### Guion (`ui::evidence`)
 
 - `key` suma `up`, `down`, `home` y `end`. Los guiones viejos siguen valiendo.
-- `flechas.toml`: Tab hasta la lista (anillo alrededor, sin elegida), abajo varias veces hasta que la lista se desplaza, Fin, Inicio, arriba en la primera (no cambia), Tab sale al botón del detalle, y oscuro.
+- `flechas.toml`: Tab hasta la lista (anillo alrededor, sin elegida), abajo hasta una fila cortada (la lista se desplaza), Fin, abajo en la última (no cambia), Inicio, arriba en la primera (no cambia), oscuro con el foco en la lista, y Tab sale al botón del detalle.
 - `detalle.toml`: antes llegaba a la segunda fila con 15 Tab y la elegía con Enter. Ahora son 14 Tab hasta la lista y abajo; después, 2 Tab hasta la × del detalle (antes 3).
-- `ventana.toml` solo cambia su comentario: sigue con un clic.
+- `ventana.toml` solo cambia su comentario: sigue con un clic. Con Tab serían 15 hasta "Acerca de"; se comprobó con un guion temporal.
 - Los otros guiones no pasan Tab por la lista.
 
 ## Tests
