@@ -37,11 +37,14 @@ impl Config {
 /// `steps.len() + 1`.
 pub(crate) fn parse_with(text: &str, steps: &[Step]) -> Result<Config, Error> {
     let mut table: Table = toml::from_str(text).map_err(|e| from_toml(text, &e))?;
-    let target = steps.len() + 1;
-    // Sin `version`, el archivo es de la 1 (decisión de la IA).
+    let target_u32 = u32::try_from(steps.len() + 1).map_err(|_| Error::Version)?;
+    let target = u64::from(target_u32);
+    // Sin `version`, el archivo es de la 1 (decisión de la IA). Se compara
+    // como `u64` y no como `usize`: en 32 bits, una versión enorme también
+    // tiene que ser "más nueva" y no "inválida".
     let version = match table.get("version") {
         None => 1,
-        Some(Value::Integer(n)) => usize::try_from(*n).map_err(|_| Error::Version)?,
+        Some(Value::Integer(n)) => u64::try_from(*n).map_err(|_| Error::Version)?,
         Some(_) => return Err(Error::Version),
     };
     if version == 0 {
@@ -50,13 +53,14 @@ pub(crate) fn parse_with(text: &str, steps: &[Step]) -> Result<Config, Error> {
     if version > target {
         return Err(Error::Future);
     }
-    let target_u32 = u32::try_from(target).map_err(|_| Error::Version)?;
     if version == target {
         // Desde el texto, para que un error diga su línea.
         let config: Config = toml::from_str(text).map_err(|e| from_toml(text, &e))?;
         return Ok(config.with_version(target_u32));
     }
-    for step in steps.get(version - 1..).unwrap_or_default() {
+    // `version` es menor que `target`, que cabe en `u32`: cabe en `usize`.
+    let from = usize::try_from(version - 1).map_err(|_| Error::Version)?;
+    for step in steps.get(from..).unwrap_or_default() {
         step(&mut table);
     }
     table.insert("version".to_owned(), Value::Integer(i64::from(target_u32)));
@@ -286,6 +290,18 @@ projects = [
             Config::parse("version = 9999999999999\n").unwrap_err(),
             Error::Future
         ));
+    }
+
+    #[test]
+    fn version_beyond_u32_is_newer_not_invalid() {
+        let beyond = u64::from(u32::MAX) + 1;
+        for text in [
+            format!("version = {beyond}\n"),
+            format!("version = {}\n", i64::MAX),
+        ] {
+            let error = Config::parse(&text).unwrap_err();
+            assert!(matches!(error, Error::Future), "{text}: {error:?}");
+        }
     }
 
     #[test]
