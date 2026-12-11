@@ -33,9 +33,13 @@ impl ViewError {
     }
 }
 
-/// El nombre que se guarda para `name`, sin espacios al inicio ni al final.
-/// Falla si queda vacío o si otra vista de `views` ya lo tiene, sin contar
-/// `except` (la que se renombra).
+/// El nombre que se guarda para `name`, sin espacios ni caracteres invisibles
+/// (`invisible`) al inicio ni al final. Falla si no queda nada visible o si
+/// otra vista de `views` ya lo tiene, sin contar `except` (la que se
+/// renombra).
+///
+/// Los invisibles de adentro se guardan: un emoji de familia une sus partes
+/// con U+200D. Al comparar no cuentan (`key`).
 ///
 /// Renombrar una vista a su propio nombre, o cambiarle solo las mayúsculas,
 /// siempre vale. También si el archivo trae otra vista con el mismo nombre:
@@ -45,8 +49,8 @@ pub(crate) fn clean_name(
     views: &[View],
     except: Option<usize>,
 ) -> Result<String, ViewError> {
-    let name = name.trim();
-    if name.is_empty() {
+    let name = name.trim_matches(|c: char| c.is_whitespace() || invisible(c));
+    if name.chars().all(|c| c.is_whitespace() || invisible(c)) {
         return Err(ViewError::Empty);
     }
     let wanted = key(name);
@@ -64,14 +68,28 @@ pub(crate) fn clean_name(
     Ok(name.to_owned())
 }
 
-/// Con qué se comparan dos nombres: sin distinguir mayúsculas y con los
-/// espacios juntados. "Mi  vista" y " mi vista" son el mismo. Sin normalizar
-/// Unicode (NFC): pediría un crate.
+/// Con qué se comparan dos nombres: sin distinguir mayúsculas, sin
+/// caracteres invisibles y con los espacios juntados. "Mi  vista",
+/// " mi vista" y "Mi\u{200B} vista" son el mismo. Sin normalizar Unicode
+/// (NFC): pediría un crate.
 fn key(name: &str) -> String {
-    name.split_whitespace()
+    let visible: String = name.chars().filter(|&c| !invisible(c)).collect();
+    visible
+        .split_whitespace()
         .map(str::to_lowercase)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Un carácter que no se ve y que `trim` no quita: los de control y los de
+/// formato de ancho cero (U+200B, U+200C, U+200D, U+2060 y U+FEFF). Pegados
+/// solos, darían una vista con el nombre en blanco.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+        )
 }
 
 /// Los proyectos que la app conoce: el de cada pieza de `snapshot` (la caché
@@ -179,6 +197,58 @@ mod tests {
             // El mismo id en otro servicio es otro proyecto.
             [github("demo/uno"), jira("demo/uno")]
         );
+    }
+
+    // --- Caracteres invisibles en el nombre (#34) ---
+
+    const INVISIBLE: [char; 6] = [
+        '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{7}',
+    ];
+
+    #[test]
+    fn a_name_with_only_invisible_characters_is_empty() {
+        for c in INVISIBLE {
+            let name = format!(" {c}{c} ");
+            assert_eq!(clean_name(&name, &[], None), Err(ViewError::Empty), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn invisible_characters_do_not_make_a_name_different() {
+        let views = [view("Ideas", Vec::new())];
+
+        for c in INVISIBLE {
+            for name in [
+                format!("Ideas{c}"),
+                format!("{c}ideas"),
+                format!("Id{c}eas"),
+            ] {
+                assert_eq!(
+                    clean_name(&name, &views, None),
+                    Err(ViewError::Repeated),
+                    "{name:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn invisible_characters_around_the_name_are_not_saved() {
+        assert_eq!(
+            clean_name("\u{FEFF}Producto\u{200B} ", &[], None),
+            Ok("Producto".to_owned())
+        );
+    }
+
+    #[test]
+    fn accents_and_joined_emoji_are_kept() {
+        assert_eq!(
+            clean_name("Diseño y acción", &[], None),
+            Ok("Diseño y acción".to_owned())
+        );
+        // Un emoji de familia une sus partes con U+200D: adentro se queda.
+        let family = "Casa \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(clean_name(family, &[], None), Ok(family.to_owned()));
     }
 
     #[test]
