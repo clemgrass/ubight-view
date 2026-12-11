@@ -2,6 +2,7 @@
 
 pub mod appearance;
 pub mod browser;
+pub mod cache;
 pub mod config;
 mod context;
 pub mod dates;
@@ -12,6 +13,7 @@ pub mod needs;
 pub mod panes;
 pub mod sidebar;
 mod snapshot;
+pub mod start;
 pub mod tabs;
 
 pub use context::{Context, Filter, NEW_ALERT_DAYS};

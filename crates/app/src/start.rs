@@ -1,0 +1,92 @@
+//! Con qué abre la bandeja: el demo, o la config y la caché del usuario
+//! (#32, #33).
+//!
+//! `--demo` no pide ni las rutas: no lee ni escribe la config, la caché ni
+//! el estado del usuario. Sin `--demo`, la caché se muestra antes de
+//! cualquier refresco (0006). Abrir nunca escribe.
+
+use std::path::PathBuf;
+
+use domain::{Timestamp, View};
+
+use crate::cache::{self, Discard, Loaded};
+use crate::config::{self, UserConfig};
+use crate::tabs::Tabs;
+use crate::{Context, Snapshot, demo};
+
+/// Las rutas del usuario: la config y la carpeta del estado. `None` si no hay
+/// HOME.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    pub config: Option<PathBuf>,
+    pub state: Option<PathBuf>,
+}
+
+impl Paths {
+    /// Las de XDG (0006). Solo las arma: no lee nada.
+    pub fn user() -> Self {
+        Self {
+            config: config::user_path(),
+            state: cache::user_dir(),
+        }
+    }
+}
+
+/// Con qué abre la bandeja.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    pub snapshot: Snapshot,
+    pub views: Vec<View>,
+    pub tabs: Tabs,
+    pub context: Context,
+    /// El modo de la config. `None` sigue al sistema.
+    pub dark: Option<bool>,
+    /// El aviso si la config no se pudo usar (#32).
+    pub notice: Option<String>,
+    /// Cuándo se guardó la caché que se muestra. `None` sin caché.
+    pub cached_at: Option<Timestamp>,
+    /// Por qué se descartó la caché. No avisa: es desechable (0006). Queda
+    /// para la pantalla de salud (0015).
+    pub discarded: Option<Discard>,
+    /// La config leída, la única que se puede guardar. `None` en demo.
+    pub config: Option<UserConfig>,
+}
+
+/// Arma el arranque. Con `demo`, los datos sintéticos y `paths` no se
+/// llama. Sin `demo`, la config y la caché de `paths()`, con `now` de reloj.
+pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start {
+    if demo {
+        return Start {
+            snapshot: demo::snapshot(),
+            views: demo::views(),
+            tabs: Tabs::default(),
+            context: demo::context(),
+            dark: None,
+            notice: None,
+            cached_at: None,
+            discarded: None,
+            config: None,
+        };
+    }
+    let paths = paths();
+    let start = config::startup(paths.config);
+    let (snapshot, cached_at, discarded) = match paths.state.as_deref().map(cache::load) {
+        Some(Loaded::Found(cached)) => (cached.snapshot, Some(cached.saved_at), None),
+        Some(Loaded::Discarded(why)) => (Snapshot::default(), None, Some(why)),
+        Some(Loaded::Missing) | None => (Snapshot::default(), None, None),
+    };
+    Start {
+        snapshot,
+        views: start.views,
+        tabs: start.tabs,
+        context: Context {
+            bots: start.bots,
+            ..Context::new(now)
+        },
+        dark: start.dark,
+        notice: start.notice,
+        cached_at,
+        discarded,
+        config: start.config,
+    }
+}
