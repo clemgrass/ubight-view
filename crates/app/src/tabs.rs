@@ -137,6 +137,11 @@ impl Tabs {
         }
     }
 
+    /// Las que están, en el orden fijo: lo que se guarda en la config (#34).
+    pub fn open(&self) -> &[Tab] {
+        &self.open
+    }
+
     pub fn active(&self) -> Tab {
         self.active
     }
