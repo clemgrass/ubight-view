@@ -23,6 +23,10 @@ pub enum Error {
     Future,
     #[error("no se pudo guardar la config")]
     Write(#[source] io::Error),
+    /// `config.toml` es un enlace roto, un ciclo o una cadena de más de 40
+    /// enlaces (#34). Guardar no crea el destino.
+    #[error("el enlace de la config no lleva a un archivo")]
+    Link,
     #[error("no se pudo guardar la caché")]
     WriteCache(#[source] io::Error),
     #[error("no se pudo guardar el estado")]
@@ -71,6 +75,10 @@ mod tests {
         assert_eq!(
             Error::Read(io::Error::other("x")).to_string(),
             "no se pudo leer la config"
+        );
+        assert_eq!(
+            Error::Link.to_string(),
+            "el enlace de la config no lleva a un archivo"
         );
         assert_eq!(
             Error::WriteCache(io::Error::other("x")).to_string(),

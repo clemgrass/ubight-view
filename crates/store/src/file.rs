@@ -39,8 +39,34 @@ pub fn load(path: &Path) -> Result<Config, Error> {
 /// la crea con 0700; una que ya existe no cambia. Si algo falla, borra el
 /// temporal y `path` queda como estaba. Otro guardado en curso tiene el lock
 /// de la carpeta: este espera a que termine.
+///
+/// Si `path` es un enlace, escribe en su destino y el enlace queda (#34).
 pub fn save(path: &Path, config: &Config) -> Result<(), Error> {
     save_with(path, config, Lock::Wait, &mut || {})
+}
+
+/// Lee la config de `path`, le aplica `change` y la guarda si cambió: lo
+/// que usa la app cuando el usuario cambia algo (0015, #34). Devuelve si
+/// escribió.
+///
+/// No escribe lo que la app tiene en memoria: lo que se editó a mano con la
+/// app abierta se queda. El lock de la carpeta cubre la lectura y la
+/// escritura, así que otra instancia no se mete entre las dos. Si la config
+/// es inválida o de una versión más nueva, da ese error y no la toca. Sigue
+/// el enlace como `save`.
+pub fn update(path: &Path, change: impl FnOnce(&mut Config)) -> Result<bool, Error> {
+    let target = resolve(path)?;
+    let (dir, tmp) = parts(&target).map_err(Error::Write)?;
+    let folder = lock_dir(dir, Lock::Wait).map_err(Error::Write)?;
+    let before = load(&target)?;
+    let mut config = before.clone();
+    change(&mut config);
+    if config == before {
+        return Ok(false);
+    }
+    let text = config.to_toml()?;
+    replace(&target, &tmp, text.as_bytes(), &folder, &mut || {}).map_err(Error::Write)?;
+    Ok(true)
 }
 
 /// Qué hace `save_with` si otro guardado tiene el lock.
@@ -64,7 +90,48 @@ pub(crate) fn save_with(
     before_rename: &mut dyn FnMut(),
 ) -> Result<(), Error> {
     let text = config.to_toml()?;
-    write_atomic(path, text.as_bytes(), lock, before_rename).map_err(Error::Write)
+    let target = resolve(path)?;
+    write_atomic(&target, text.as_bytes(), lock, before_rename).map_err(Error::Write)
+}
+
+/// Cuántos enlaces sigue `resolve`: el `MAXSYMLINKS` de Linux. Más cuenta
+/// como ciclo.
+const MAX_LINKS: usize = 40;
+
+/// Dónde se escribe `path`: el mismo `path`, o el destino final si es un
+/// enlace o una cadena de enlaces (#34). Solo mira el último componente: una
+/// carpeta padre que es enlace ya funciona, porque el temporal y el rename
+/// van dentro de ella. Un destino relativo cuenta desde la carpeta del
+/// enlace. Sin `fs::canonicalize`: falla si el archivo no existe y resuelve
+/// también las carpetas padre.
+///
+/// Si `path` no existe, es el primer guardado y se escribe ahí. Un enlace
+/// roto, un ciclo o más de `MAX_LINKS` enlaces dan `Error::Link`: no se crea
+/// el destino ni su carpeta.
+fn resolve(path: &Path) -> Result<PathBuf, Error> {
+    let mut current = path.to_path_buf();
+    for followed in 0..=MAX_LINKS {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = fs::read_link(&current).map_err(Error::Write)?;
+                // Un destino absoluto reemplaza la carpeta al unirlo.
+                current = match current.parent() {
+                    Some(dir) => dir.join(target),
+                    None => target,
+                };
+            }
+            Ok(_) => return Ok(current),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return if followed == 0 {
+                    Ok(current)
+                } else {
+                    Err(Error::Link)
+                };
+            }
+            Err(error) => return Err(Error::Write(error)),
+        }
+    }
+    Err(Error::Link)
 }
 
 /// Escribe `bytes` en `path` de una vez: lo que usan la config, la caché y
@@ -76,6 +143,13 @@ pub(crate) fn write_atomic(
     lock: Lock,
     before_rename: &mut dyn FnMut(),
 ) -> io::Result<()> {
+    let (dir, tmp) = parts(path)?;
+    let folder = lock_dir(dir, lock)?;
+    replace(path, &tmp, bytes, &folder, before_rename)
+}
+
+/// La carpeta de `path` y su temporal, `.<nombre>.tmp`.
+fn parts(path: &Path) -> io::Result<(&Path, PathBuf)> {
     let Some(name) = path.file_name() else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
@@ -86,13 +160,15 @@ pub(crate) fn write_atomic(
     let mut tmp_name = std::ffi::OsString::from(".");
     tmp_name.push(name);
     tmp_name.push(".tmp");
-    let tmp = dir.join(tmp_name);
+    Ok((dir, dir.join(tmp_name)))
+}
 
+/// Crea `dir` con 0700 si falta y toma un lock exclusivo (flock) sobre ella.
+/// Cubre todo lo que sigue: dos instancias que guardan a la vez se turnan y
+/// ninguna toca el temporal de la otra. Se suelta al cerrar la carpeta que
+/// devuelve, también si algo falla.
+fn lock_dir(dir: &Path, lock: Lock) -> io::Result<File> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-    // Un lock exclusivo (flock) sobre la carpeta cubre todo lo que sigue:
-    // dos instancias que guardan a la vez se turnan y ninguna toca el
-    // temporal de la otra. Se suelta al cerrar `folder`, también si algo
-    // falla.
     let folder = File::open(dir)?;
     match lock {
         Lock::Wait => folder.lock()?,
@@ -101,19 +177,31 @@ pub(crate) fn write_atomic(
             TryLockError::Error(error) => error,
         })?,
     }
+    Ok(folder)
+}
+
+/// Con el lock de `folder` tomado: escribe `tmp`, lo renombra sobre `path`
+/// y baja la carpeta a disco. Si algo falla, borra el temporal.
+fn replace(
+    path: &Path,
+    tmp: &Path,
+    bytes: &[u8],
+    folder: &File,
+    before_rename: &mut dyn FnMut(),
+) -> io::Result<()> {
     // Un temporal viejo es de un guardado cortado: se descarta.
-    match fs::remove_file(&tmp) {
+    match fs::remove_file(tmp) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    let result = write_new(&tmp, bytes)
+    let result = write_new(tmp, bytes)
         .map(|()| before_rename())
-        .and_then(|()| fs::rename(&tmp, path))
+        .and_then(|()| fs::rename(tmp, path))
         .and_then(|()| folder.sync_all());
     if result.is_err() {
         // Si el rename ya pasó, no hay temporal y esto no hace nada.
-        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(tmp);
     }
     result
 }
@@ -189,6 +277,40 @@ mod tests {
         }
         assert_eq!(load(&path).unwrap(), with_bots("a-demo"));
         assert_eq!(names(&dir), [CONFIG_FILE]);
+    }
+
+    /// Por un enlace, el lock va sobre la carpeta del destino: otro guardado
+    /// directo al destino choca con él (#34).
+    #[test]
+    fn through_a_link_the_lock_is_on_the_target_folder() {
+        let dir = fresh("lock_on_target");
+        let real = dir.join("dotfiles").join(CONFIG_FILE);
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::write(&real, "bots = []\n").unwrap();
+        let link = dir.join("app").join(CONFIG_FILE);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mut other = None;
+
+        save_with(&link, &with_bots("a-demo"), Lock::Wait, &mut || {
+            other = Some(save_with(
+                &real,
+                &with_bots("b-demo"),
+                Lock::Try,
+                &mut || {},
+            ));
+        })
+        .unwrap();
+
+        match other {
+            Some(Err(Error::Write(error))) => {
+                assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error:?}");
+            }
+            other => panic!("el guardado directo debía chocar con el lock: {other:?}"),
+        }
+        assert_eq!(load(&real).unwrap(), with_bots("a-demo"));
+        assert_eq!(names(&dir.join("app")), [CONFIG_FILE]);
+        assert_eq!(names(&dir.join("dotfiles")), [CONFIG_FILE]);
     }
 
     #[test]
