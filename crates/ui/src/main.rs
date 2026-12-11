@@ -56,16 +56,18 @@ fn run() -> Result<()> {
     // la caché ni el estado. Sin demo, la config da vistas, bots, pestañas y
     // modo (#32), y la caché, los datos de la última vez (#33).
     let start = app::start::open(args.demo, Paths::user, summary::system_now());
-    if !args.demo {
-        if let Some(notice) = &start.notice {
-            eprintln!("ubight-view: {notice}");
-        }
-        window.set_summary(
-            summary::text(start.notice.as_deref(), start.cached_at, start.context.now).into(),
-        );
-        window.set_has_summary(true);
+    if !args.demo
+        && let Some(notice) = &start.notice
+    {
+        eprintln!("ubight-view: {notice}");
     }
-    // `--dark` gana sobre la config.
+    // El resumen lo dibuja `tray::render`, con el aviso de la config (#34).
+    let summary = (!args.demo).then_some(summary::Summary {
+        cached_at: start.cached_at,
+        now: start.context.now,
+    });
+    // `--dark` gana sobre la config al abrir y no guarda nada. El botón de
+    // modo sí guarda, también con `--dark` (#34).
     let dark = if args.dark { Some(true) } else { start.dark };
     // El sistema se lee de nuevo cuando responde el portal: system-dark-changed.
     let tray = tray::Tray::new(
@@ -78,6 +80,9 @@ fn run() -> Result<()> {
         app::browser::Browser::new(Box::new(browser::XdgOpen::default()), args.demo),
         dark,
         window.get_system_dark(),
+        // En demo guarda solo en memoria: nunca toca la config del usuario.
+        start.settings,
+        summary,
     );
     let tray = tray::connect(&window, tray);
     #[cfg(feature = "evidence")]
