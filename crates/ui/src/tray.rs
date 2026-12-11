@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
     BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListMove, ListRow,
-    MainWindow, PendingTicket, RowKind, SidebarItem, TabItem, Theme,
+    MainWindow, PendingTicket, RowAction, RowFocus, RowKind, SidebarItem, TabItem, Theme,
 };
 use crate::summary::{self, Summary};
 use crate::theme;
@@ -88,6 +88,16 @@ impl Tray {
         }
     }
 
+    /// El botón de menú: pliega o despliega el panel izquierdo. Plegar
+    /// cancela lo que se editaba, como Esc y sin guardar: plegado, cada vista
+    /// tiene que verse como su carpeta (#34).
+    pub fn toggle_folded(&mut self) {
+        self.panes.toggle_folded();
+        if self.panes.is_folded() {
+            self.sidebar.stop_editing();
+        }
+    }
+
     /// El botón de modo: cambia al otro y lo guarda (#34).
     pub fn toggle_mode(&mut self) {
         self.appearance.toggle();
@@ -108,6 +118,54 @@ impl Tray {
         if self.tabs.add(index) {
             self.save_tabs();
         }
+    }
+
+    /// Un botón de una fila del panel izquierdo (#34). `app::sidebar`
+    /// decide; si cambiaron las vistas, se guardan.
+    pub fn row_action(&mut self, row: usize, action: RowAction) {
+        let sidebar = &mut self.sidebar;
+        let changed = match action {
+            RowAction::Choose => sidebar.choose(row),
+            RowAction::Remove => sidebar.remove(row),
+            RowAction::Confirm => sidebar.confirm_delete(),
+            // Abrir o cerrar el campo, la pregunta o la lista no cambia las
+            // vistas.
+            RowAction::Create => {
+                sidebar.start_create();
+                false
+            }
+            RowAction::Rename => {
+                sidebar.start_rename(row);
+                false
+            }
+            RowAction::Delete => {
+                sidebar.start_delete(row);
+                false
+            }
+            RowAction::Add => {
+                sidebar.toggle_adding(row, &self.snapshot);
+                false
+            }
+            RowAction::Cancel => {
+                sidebar.cancel();
+                false
+            }
+        };
+        if changed {
+            self.save_views();
+        }
+    }
+
+    /// Enter en el campo del nombre de una vista.
+    pub fn enter_name(&mut self, text: &str) {
+        if self.sidebar.enter_name(text) {
+            self.save_views();
+        }
+    }
+
+    fn save_views(&mut self) {
+        let saved = self.settings.save_views(self.sidebar.views());
+        self.report(saved);
     }
 
     fn save_tabs(&mut self) {
@@ -172,7 +230,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_menu_clicked(f),
         |t| {
-            t.panes.toggle_folded();
+            t.toggle_folded();
         },
     );
     on(
@@ -197,6 +255,25 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         |w, f| w.on_row_selected(f),
         |t, row| {
             t.sidebar.select(row);
+        },
+    );
+    // Los botones y el campo de las vistas (#34).
+    {
+        let weak = window.as_weak();
+        let tray = Rc::clone(&shared);
+        window.on_row_action(move |row, action| {
+            if let Ok(row) = usize::try_from(row) {
+                tray.borrow_mut().row_action(row, action);
+            }
+            redraw(&weak, &tray);
+        });
+    }
+    on_arg(
+        window,
+        &shared,
+        |w, f| w.on_name_entered(f),
+        |t, text: SharedString| {
+            t.enter_name(&text);
         },
     );
     on_index(
@@ -326,9 +403,7 @@ fn on<R>(
         window,
         Box::new(move || {
             update(&mut tray.borrow_mut());
-            if let Some(window) = weak.upgrade() {
-                render(&window, &tray.borrow());
-            }
+            redraw(&weak, &tray);
         }),
     );
 }
@@ -346,11 +421,19 @@ fn on_arg<A: 'static, R>(
         window,
         Box::new(move |arg| {
             update(&mut tray.borrow_mut(), arg);
-            if let Some(window) = weak.upgrade() {
-                render(&window, &tray.borrow());
-            }
+            redraw(&weak, &tray);
         }),
     );
+}
+
+/// Dibuja el estado después de un callback. El pedido de foco del panel
+/// izquierdo ya llegó a la ventana: se olvida, para que plegar y desplegar
+/// el panel no lo repita (#34).
+fn redraw(weak: &slint::Weak<MainWindow>, tray: &Shared) {
+    if let Some(window) = weak.upgrade() {
+        render(&window, &tray.borrow());
+    }
+    tray.borrow_mut().sidebar.forget_focus();
 }
 
 /// Registra un callback que trae un índice de Slint. Un índice negativo no
@@ -473,12 +556,27 @@ fn item(row: sidebar::Row) -> SidebarItem {
             sidebar::RowKind::Heading => RowKind::Heading,
             sidebar::RowKind::View => RowKind::View,
             sidebar::RowKind::Project => RowKind::Project,
+            sidebar::RowKind::Naming => RowKind::Naming,
+            sidebar::RowKind::Confirm => RowKind::Confirm,
+            sidebar::RowKind::Choice => RowKind::Choice,
+            sidebar::RowKind::Note => RowKind::Note,
         },
         label: row.label.into(),
         count: row.count.map_or(0, count),
         has_count: row.count.is_some(),
         open: row.open,
         selected: row.selected,
+        adding: row.adding,
+        has_error: row.error.is_some(),
+        error: row.error.map(|e| e.text()).unwrap_or_default().into(),
+        focus: match row.focus {
+            None => RowFocus::None,
+            Some(sidebar::RowFocus::Main) => RowFocus::Main,
+            Some(sidebar::RowFocus::Create) => RowFocus::Create,
+            Some(sidebar::RowFocus::Rename) => RowFocus::Rename,
+            Some(sidebar::RowFocus::Add) => RowFocus::Add,
+            Some(sidebar::RowFocus::Delete) => RowFocus::Delete,
+        },
     }
 }
 
@@ -601,6 +699,8 @@ mod tests {
     use app::config::Settings;
     use app::{Timestamp, demo};
 
+    use crate::generated::RowAction;
+
     use super::*;
     use crate::browser::XdgOpen;
 
@@ -627,7 +727,7 @@ mod tests {
         Tray::new(
             Sidebar::new(demo::views()),
             Tabs::default(),
-            Snapshot::default(),
+            demo::snapshot(),
             demo::context(),
             theme::Theme::parse(theme::SALVIA).unwrap(),
             Browser::new(Box::new(XdgOpen::default()), true),
@@ -640,6 +740,102 @@ mod tests {
 
     fn config(path: &Path) -> String {
         fs::read_to_string(path).unwrap()
+    }
+
+    /// Las vistas que quedaron en el archivo, como nombre y ids.
+    fn saved_views(path: &Path) -> Vec<(String, Vec<String>)> {
+        app::config::UserConfig::load(path.to_path_buf())
+            .unwrap()
+            .views()
+            .into_iter()
+            .map(|v| (v.name, v.projects.into_iter().map(|p| p.id).collect()))
+            .collect()
+    }
+
+    fn saved_names(path: &Path) -> Vec<String> {
+        saved_views(path)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    // Filas del demo: 2 "Mis vistas", 3 Producto, 4 Motor, 5 Ideas.
+
+    #[test]
+    fn creating_renaming_and_deleting_a_view_saves_the_views() {
+        let path = fresh("views").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.row_action(2, RowAction::Create);
+        tray.enter_name("Consolas");
+        assert_eq!(
+            saved_names(&path),
+            ["Producto", "Motor", "Ideas", "Consolas"]
+        );
+
+        tray.row_action(6, RowAction::Rename);
+        tray.enter_name("Juegos");
+        assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas", "Juegos"]);
+
+        tray.row_action(6, RowAction::Delete);
+        tray.row_action(6, RowAction::Confirm);
+        assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas"]);
+    }
+
+    #[test]
+    fn adding_and_removing_a_project_saves_the_view() {
+        let path = fresh("projects").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        // La lista de Ideas: DEMO, demo/bandeja y demo/motor en 6, 7 y 8.
+        tray.row_action(5, RowAction::Add);
+        tray.row_action(7, RowAction::Choose);
+        assert_eq!(
+            saved_views(&path)[2],
+            ("Ideas".to_owned(), vec!["demo/bandeja".to_owned()])
+        );
+
+        // La carpeta quedó abierta: demo/bandeja está en la fila 6.
+        tray.row_action(6, RowAction::Remove);
+        assert_eq!(saved_views(&path)[2], ("Ideas".to_owned(), Vec::new()));
+    }
+
+    #[test]
+    fn folding_closes_the_edit_without_saving() {
+        let path = fresh("fold").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+        let kinds = |tray: &Tray| -> Vec<sidebar::RowKind> {
+            tray.sidebar.rows(0).into_iter().map(|r| r.kind).collect()
+        };
+        let plain = kinds(&tray);
+
+        tray.row_action(3, RowAction::Rename);
+        tray.enter_name("motor");
+        tray.toggle_folded();
+
+        assert!(tray.panes.is_folded());
+        assert_eq!(kinds(&tray), plain, "las tres vistas como carpetas");
+        tray.toggle_folded();
+        assert_eq!(kinds(&tray), plain, "al desplegar no vuelve el campo");
+        assert!(!path.exists());
+        assert_eq!(tray.sidebar.views()[0].name, "Producto");
+    }
+
+    #[test]
+    fn a_wrong_name_or_a_cancel_does_not_write() {
+        let path = fresh("views_nothing").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.row_action(2, RowAction::Create);
+        tray.enter_name("  ");
+        tray.enter_name("motor");
+        tray.row_action(3, RowAction::Delete);
+        tray.row_action(3, RowAction::Cancel);
+        tray.row_action(3, RowAction::Rename);
+        tray.enter_name("Producto");
+
+        assert!(!path.exists());
+        assert_eq!(tray.sidebar.views().len(), 3);
     }
 
     #[test]
@@ -695,9 +891,12 @@ mod tests {
 
         tray.toggle_mode();
         tray.close_tab(0);
+        tray.row_action(2, RowAction::Create);
+        tray.enter_name("Consolas");
 
         assert!(tray.appearance.is_dark());
         assert_eq!(tray.tabs.open().len(), 4);
+        assert_eq!(tray.sidebar.views().len(), 4);
         assert!(!tray.settings.saves());
         assert_eq!(tray.settings.notice(), None);
         assert_eq!(tray.summary_text(), None);

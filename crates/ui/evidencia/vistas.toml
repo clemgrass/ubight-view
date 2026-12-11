@@ -1,0 +1,243 @@
+# Guion de evidencia de las vistas del panel izquierdo (#34): crear,
+# renombrar, borrar, y agregar y quitar proyectos.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/vistas.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-11-vistas-ui-design.md
+#
+# Casi todo con teclado. Tab pasa por el menú y el modo (2) y llega al + de
+# "MIS VISTAS" (3). Después, cada vista del demo tiene tres íconos: Producto
+# (4 a 6), Motor (7 a 9) e Ideas (10 a 12). Una vista nueva va al final.
+# El único clic, en la fila de Motor, solo depende del ancho del panel
+# izquierdo (250 al abrir) y de que las filas empiezan arriba: no del alto de
+# la ventana.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicio"
+
+# Clic en Motor: abre su carpeta. Con el puntero encima se ven sus íconos y
+# la × de cada proyecto queda a mano.
+[[step]]
+click = { x = 100, y = 223 }
+
+[[step]]
+capture = "02-iconos-con-el-puntero"
+
+# Se cierra de nuevo, para que las filas de abajo no se muevan.
+[[step]]
+click = { x = 100, y = 223 }
+
+# Tab hasta el + de "MIS VISTAS" y Enter: el campo al final, con el foco.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "03-foco-en-crear"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "04-campo-nuevo"
+
+# Enter sin nombre: el error en la misma fila y el campo sigue abierto.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "05-error-vacio"
+
+# Un nombre que ya existe, con otras mayúsculas.
+[[step]]
+type = "motor"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "06-error-repetido"
+
+[[step]]
+key = "backspace"
+
+[[step]]
+key = "backspace"
+
+[[step]]
+key = "backspace"
+
+[[step]]
+key = "backspace"
+
+[[step]]
+key = "backspace"
+
+[[step]]
+type = "Consolas"
+
+# Enter guarda: la vista nueva al final, cerrada, y el foco vuelve al +.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "07-creada"
+
+# Renombrar: del + hasta el lápiz de Consolas son 10 Tab (9 íconos de las
+# tres vistas del demo y el lápiz).
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "08-foco-en-renombrar"
+
+# El campo trae el nombre seleccionado: escribir lo reemplaza.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "09-renombrar"
+
+[[step]]
+type = "Juegos"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "10-renombrada"
+
+# El + de Juegos abre la lista de los proyectos conocidos, con el foco en el
+# primero. Juegos está vacía: salen los tres del demo.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "11-lista-para-agregar"
+
+# Tab al segundo, demo/bandeja, y Enter: se agrega, se abre la carpeta y el
+# foco vuelve al + de Juegos.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "12-proyecto-agregado"
+
+# Tab pasa por la papelera y llega a la × de demo/bandeja. Enter lo quita.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "13-foco-en-quitar"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "14-proyecto-quitado"
+
+# Borrar: la pregunta en la misma fila, con el foco en "Cancelar". Esc
+# cancela y el foco vuelve a la papelera.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "15-confirmar-borrar"
+
+[[step]]
+key = "escape"
+
+[[step]]
+capture = "16-borrar-cancelado"
+
+# De nuevo, y ahora Shift+Tab a "Borrar" y Enter: la vista ya no está y el
+# foco va al + de "MIS VISTAS".
+[[step]]
+key = "enter"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "17-borrada"
+
+# Oscuro: el campo con su error y, después, los íconos de Producto con el
+# foco.
+[[step]]
+dark = true
+
+[[step]]
+key = "enter"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "18-oscuro-error"
+
+[[step]]
+key = "escape"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "19-oscuro-iconos"
+
+[[step]]
+quit = true

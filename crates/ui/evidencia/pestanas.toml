@@ -1,4 +1,4 @@
-# Guion de evidencia de las pestañas del centro (#29, actualizado en #30).
+# Guion de evidencia de las pestañas del centro (#29, actualizado en #30 y #34).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/pestanas.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -74,8 +74,38 @@ dark = true
 [[step]]
 capture = "09-oscuro"
 
-# Teclado: Tab pasa por el menú y el modo, y el tercero llega a Tickets. Enter
-# la elige.
+# Teclado: Tab pasa por el menú y el modo, el + de "MIS VISTAS" y los tres
+# íconos de cada vista del demo (#34), y el 13 llega a Tickets. Enter la elige.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
 [[step]]
 key = "tab"
 

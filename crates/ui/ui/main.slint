@@ -8,7 +8,7 @@ import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme } from "tokens/theme.slint";
 import { Metrics } from "tokens/metrics.slint";
 import { Sidebar } from "components/sidebar.slint";
-import { RowKind, SidebarItem } from "components/sidebar-row.slint";
+import { RowAction, RowFocus, RowKind, SidebarItem } from "components/sidebar-row.slint";
 import { Splitter } from "components/splitter.slint";
 import { TabItem, TabStrip } from "components/tab-strip.slint";
 import { BlockKind, ChipItem, ChipTone, ListRow } from "components/list-row.slint";
@@ -19,7 +19,7 @@ import { Icons } from "components/icon.slint";
 import { IconButton } from "components/icon-button.slint";
 import { DetailData, DetailField, DetailGrouping, DetailPane, PendingTicket } from "components/detail.slint";
 
-export { Theme, RowKind, SidebarItem, TabItem, ListRow, ListMove, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
+export { Theme, RowAction, RowFocus, RowKind, SidebarItem, TabItem, ListRow, ListMove, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
 
 export component MainWindow inherits Window {
     // El aviso de que no hay fuente de datos. Con --demo no sale.
@@ -69,6 +69,9 @@ export component MainWindow inherits Window {
     callback mode-clicked();
     callback row-clicked(index: int);
     callback row-selected(index: int);
+    // Los botones y el campo de las vistas en el panel izquierdo (#34).
+    callback row-action(index: int, action: RowAction);
+    callback name-entered(text: string);
     callback left-border-dragged(delta: length);
     callback center-border-dragged(delta: length);
     callback tab-clicked(index: int);
@@ -109,6 +112,8 @@ export component MainWindow inherits Window {
             mode-clicked => { root.mode-clicked(); }
             row-clicked(index) => { root.row-clicked(index); }
             row-selected(index) => { root.row-selected(index); }
+            row-action(index, action) => { root.row-action(index, action); }
+            name-entered(text) => { root.name-entered(text); }
         }
 
         Splitter {
