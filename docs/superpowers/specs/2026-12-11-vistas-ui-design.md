@@ -32,7 +32,7 @@ Crear, renombrar y borrar vistas, y agregarles y quitarles proyectos, sin salir 
   - Sin proyectos conocidos: "No hay proyectos conocidos todavía."
   - Con todos ya en la vista: "La vista ya tiene todos los proyectos conocidos."
 - **Una edición a la vez** (decisión de la IA): empezar otra cierra la que estaba, sin guardar. Elegir una fila no cierra nada.
-- **Panel plegado:** no muestra nada de esto. Lo que estaba abierto sigue ahí al desplegar.
+- **Panel plegado:** no muestra nada de esto. Plegar cancela la edición abierta (crear, renombrar, borrar o la lista para agregar), como Esc y sin guardar, y no pide foco (decisión del orquestador al revisar). Así la columna plegada siempre muestra todas las vistas, y al desplegar no vuelve un campo con el nombre viejo ni un error viejo.
 - **Límite que ya estaba:** el panel izquierdo no tiene scroll. Con muchas vistas, o con la lista para agregar abierta en una ventana baja, las filas de abajo quedan fuera. No es de este issue; queda anotado para el PR.
 
 ## Proyectos conocidos
@@ -78,7 +78,8 @@ Al abrir algo, el foco va a lo que se abrió; al cerrarlo, vuelve al botón que 
 - `RowKind` suma `Naming` (el campo), `Confirm` (la pregunta de borrar), `Choice` (un proyecto para agregar) y `Note` (la lista vacía).
 - `Row` suma `adding` (la lista de esa vista está abierta), `error` (el del campo) y `focus` (qué control pide el foco).
 - Métodos por índice de fila, como `click`: `start_create`, `start_rename`, `start_delete`, `toggle_adding(row, &Snapshot)`, `enter_name(text)`, `confirm_delete`, `choose(row)`, `remove(row)`, `cancel`. Devuelven `true` si cambiaron las vistas: ahí `Tray` llama a `Settings::save_views`.
-- Las reglas de nombre y proyectos son las de la parte 1.
+- `stop_editing` cierra la edición sin pedir foco. `Tray::toggle_folded` lo llama al plegar.
+- Las reglas de nombre y proyectos son las de la parte 1, con un arreglo: los caracteres invisibles (de control, U+200B, U+200C, U+200D, U+2060 y U+FEFF) no cuentan para "vacío" ni al comparar, y se quitan del inicio y del final. Adentro se guardan, porque un emoji de familia une sus partes con U+200D (decisión de la IA).
 
 ## Diseño en `ui`
 

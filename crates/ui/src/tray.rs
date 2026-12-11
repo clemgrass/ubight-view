@@ -88,6 +88,16 @@ impl Tray {
         }
     }
 
+    /// El botón de menú: pliega o despliega el panel izquierdo. Plegar
+    /// cancela lo que se editaba, como Esc y sin guardar: plegado, cada vista
+    /// tiene que verse como su carpeta (#34).
+    pub fn toggle_folded(&mut self) {
+        self.panes.toggle_folded();
+        if self.panes.is_folded() {
+            self.sidebar.stop_editing();
+        }
+    }
+
     /// El botón de modo: cambia al otro y lo guarda (#34).
     pub fn toggle_mode(&mut self) {
         self.appearance.toggle();
@@ -220,7 +230,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_menu_clicked(f),
         |t| {
-            t.panes.toggle_folded();
+            t.toggle_folded();
         },
     );
     on(
@@ -788,6 +798,27 @@ mod tests {
         // La carpeta quedó abierta: demo/bandeja está en la fila 6.
         tray.row_action(6, RowAction::Remove);
         assert_eq!(saved_views(&path)[2], ("Ideas".to_owned(), Vec::new()));
+    }
+
+    #[test]
+    fn folding_closes_the_edit_without_saving() {
+        let path = fresh("fold").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+        let kinds = |tray: &Tray| -> Vec<sidebar::RowKind> {
+            tray.sidebar.rows(0).into_iter().map(|r| r.kind).collect()
+        };
+        let plain = kinds(&tray);
+
+        tray.row_action(3, RowAction::Rename);
+        tray.enter_name("motor");
+        tray.toggle_folded();
+
+        assert!(tray.panes.is_folded());
+        assert_eq!(kinds(&tray), plain, "las tres vistas como carpetas");
+        tray.toggle_folded();
+        assert_eq!(kinds(&tray), plain, "al desplegar no vuelve el campo");
+        assert!(!path.exists());
+        assert_eq!(tray.sidebar.views()[0].name, "Producto");
     }
 
     #[test]

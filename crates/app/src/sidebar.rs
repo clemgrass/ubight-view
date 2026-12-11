@@ -533,6 +533,15 @@ impl Sidebar {
         self.focus = Some(focus);
     }
 
+    /// Cierra lo que se editaba sin cambios y sin pedir foco. Lo usa la UI
+    /// al plegar el panel: plegado, cada vista vuelve a ser su carpeta.
+    pub fn stop_editing(&mut self) {
+        if self.editing != Editing::Nothing {
+            self.editing = Editing::Nothing;
+            self.focus = None;
+        }
+    }
+
     /// Olvida el pedido de foco. La UI lo llama después de dibujar: así
     /// plegar y desplegar el panel no lo repite.
     pub fn forget_focus(&mut self) {
@@ -1494,6 +1503,54 @@ mod tests {
         assert!(!sidebar.click(7));
         assert!(!sidebar.select(7));
         assert!(sidebar.enter_name("Otra"));
+    }
+
+    #[test]
+    fn stopping_closes_any_edit_without_changes_and_shows_every_view() {
+        let snapshot = crate::demo::snapshot();
+        type Open = fn(&mut Sidebar, &Snapshot);
+        let opens: [(&str, Open); 4] = [
+            ("crear", |s, _| s.start_create()),
+            ("renombrar", |s, _| {
+                s.start_rename(3);
+            }),
+            ("borrar", |s, _| {
+                s.start_delete(3);
+            }),
+            ("agregar", |s, snapshot| {
+                s.toggle_adding(3, snapshot);
+            }),
+        ];
+        for (what, open) in opens {
+            let mut sidebar = Sidebar::new(views());
+            sidebar.click(4);
+            open(&mut sidebar, &snapshot);
+            sidebar.enter_name("");
+
+            sidebar.stop_editing();
+
+            // Sin pedido de foco: el panel plegado no tiene esos botones.
+            assert_eq!(
+                panel(&sidebar),
+                with_fixed(&["> Juegos", "v Vacía"]),
+                "{what}"
+            );
+            assert_eq!(sidebar.views(), views(), "{what}");
+            assert!(!sidebar.enter_name("Otra"), "{what}");
+            assert!(!sidebar.confirm_delete(), "{what}");
+        }
+    }
+
+    #[test]
+    fn stopping_without_an_edit_changes_nothing() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        let before = sidebar.clone();
+
+        sidebar.stop_editing();
+
+        assert_eq!(sidebar, before);
     }
 
     #[test]
