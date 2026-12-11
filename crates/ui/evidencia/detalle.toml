@@ -1,4 +1,4 @@
-# Guion de evidencia del detalle y la barra de la agrupación (#30, actualizado en #66).
+# Guion de evidencia del detalle y la barra de la agrupación (#30, actualizado en #66 y #34).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/detalle.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -89,9 +89,40 @@ dark = true
 [[step]]
 capture = "10-oscuro"
 
-# Teclado: Tab pasa por el menú y el modo (2), las cinco pestañas con su ×
-# (10) y el + (1); el 14 llega a la lista, una sola parada de foco (#66). El
+# Teclado: Tab pasa por el menú y el modo (2), el + de "MIS VISTAS" y los
+# tres íconos de cada vista del demo (10, #34), las cinco pestañas con su ×
+# (10) y el + (1); el 24 llega a la lista, una sola parada de foco (#66). El
 # anillo va en la fila elegida de Tickets, la primera. Abajo elige la segunda.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
 [[step]]
 key = "tab"
 

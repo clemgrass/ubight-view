@@ -1,7 +1,7 @@
 // Botón cuadrado con un ícono: menú, modo, carpeta del panel plegado, la × y
-// el + de las pestañas. Mide 36 salvo que se le dé otro ancho y alto. Sin
-// lógica: avisa con clicked. Toma el foco con Tab y se activa con Enter o
-// Espacio, como Button.
+// el + de las pestañas, y las acciones de las vistas. Mide 36 salvo que se le
+// dé otro ancho y alto. Sin lógica: avisa con clicked. Toma el foco con Tab y
+// se activa con Enter o Espacio, como Button.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
@@ -16,6 +16,12 @@ export component IconButton {
     in property <length> icon-size: Metrics.icon-16;
     // Fondo de elegido, como una fila.
     in property <bool> selected;
+    // Cuando pasa a true, o si nace en true, toma el foco del teclado. Lo
+    // pide app después de una acción (#34).
+    in property <bool> take-focus;
+    // Para que una fila muestre sus acciones con el puntero o el foco encima.
+    out property <bool> has-focus: focus.has-focus;
+    out property <bool> has-hover: touch.has-hover;
     callback clicked();
 
     width: Metrics.icon-button-size;
@@ -23,6 +29,17 @@ export component IconButton {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
+
+    init => {
+        if (root.take-focus) {
+            focus.focus();
+        }
+    }
+    changed take-focus => {
+        if (root.take-focus) {
+            focus.focus();
+        }
+    }
 
     focus := FocusScope {
         focus-on-click: false;

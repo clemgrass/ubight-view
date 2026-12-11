@@ -1,18 +1,33 @@
-// Botón principal: texto btn-text sobre btn (0017). Sin lógica: avisa con
-// clicked. Toma el foco con Tab y se activa con Enter o Espacio; con foco
-// dibuja un anillo en accent.
+// Botón principal: texto btn-text sobre btn (0017). Con quiet, sin relleno:
+// texto text2 con borde, para la opción que no hace nada, como "Cancelar"
+// (#34). Sin lógica: avisa con clicked. Toma el foco con Tab y se activa con
+// Enter o Espacio; con foco dibuja un anillo en accent.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 
 export component Button {
     in property <string> text;
+    in property <bool> quiet;
+    // Cuando pasa a true, o si nace en true, toma el foco del teclado (#34).
+    in property <bool> take-focus;
     callback clicked();
 
     min-height: Metrics.button-min-height;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
+
+    init => {
+        if (root.take-focus) {
+            focus.focus();
+        }
+    }
+    changed take-focus => {
+        if (root.take-focus) {
+            focus.focus();
+        }
+    }
 
     focus := FocusScope {
         // El anillo sale con el teclado y no con el mouse.
@@ -26,8 +41,10 @@ export component Button {
         }
 
         Rectangle {
-            background: Theme.btn;
+            background: root.quiet ? (touch.has-hover ? Theme.hover : transparent) : Theme.btn;
             border-radius: Metrics.radius-6;
+            border-width: root.quiet ? Metrics.hairline : 0;
+            border-color: Theme.line;
         }
 
         Rectangle {
@@ -45,14 +62,14 @@ export component Button {
             padding-right: Metrics.space-14;
             Text {
                 text: root.text;
-                color: Theme.btn-text;
+                color: root.quiet ? Theme.text2 : Theme.btn-text;
                 font-size: Metrics.font-14;
                 font-weight: Metrics.weight-semibold;
                 vertical-alignment: center;
             }
         }
 
-        TouchArea {
+        touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
         }

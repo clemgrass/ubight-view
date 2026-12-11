@@ -1,16 +1,27 @@
 // Una fila del panel izquierdo: "Todo", "Te necesita", el título "Mis
-// vistas", una vista como carpeta o uno de sus proyectos. Sin lógica: dibuja
-// lo que llega de app::sidebar y avisa con clicked.
+// vistas" con su +, una vista como carpeta o uno de sus proyectos, y lo que se
+// edita (#34): el campo del nombre, la pregunta antes de borrar, un proyecto
+// para agregar o el aviso de que no hay. Sin lógica: dibuja lo que llega de
+// app::sidebar y avisa con clicked, action y name-entered.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 import { Icon, Icons } from "icon.slint";
+import { IconButton } from "icon-button.slint";
+import { DeleteConfirm, NameField, ProjectChoice } from "sidebar-edit.slint";
 
 // Lo mismo que app::sidebar::RowKind.
-export enum RowKind { all, needs-you, heading, view, project }
+export enum RowKind { all, needs-you, heading, view, project, naming, confirm, choice, note }
 
-// Lo mismo que app::sidebar::Row. Sin número, has-count va en false. El
-// número de "Te necesita" va en warn, como el prototipo.
+// Lo mismo que app::sidebar::RowFocus, con none para "nada".
+export enum RowFocus { none, main, create, rename, add, delete }
+
+// Lo que pide un botón de la fila. Rust lo traduce a un método de
+// app::sidebar::Sidebar.
+export enum RowAction { create, rename, add, delete, remove, choose, confirm, cancel }
+
+// Lo mismo que app::sidebar::Row. Sin número, has-count va en false; sin
+// error, has-error. El número de "Te necesita" va en warn, como el prototipo.
 export struct SidebarItem {
     kind: RowKind,
     label: string,
@@ -18,20 +29,105 @@ export struct SidebarItem {
     has-count: bool,
     open: bool,
     selected: bool,
+    adding: bool,
+    error: string,
+    has-error: bool,
+    focus: RowFocus,
+}
+
+// Los íconos de una vista: renombrar, agregar un proyecto y borrar. Se ven
+// con el puntero en la fila, con el foco en uno de ellos o con la lista para
+// agregar abierta. Siempre son paradas de Tab.
+component ViewActions {
+    in property <string> label;
+    in property <bool> adding;
+    in property <RowFocus> request;
+    in property <bool> row-hover;
+    out property <bool> shown: root.row-hover || root.adding || rename.has-focus || add.has-focus || delete.has-focus;
+    callback action(action: RowAction);
+
+    width: 3 * Metrics.tab-close-size + 2 * Metrics.space-2;
+    height: Metrics.tab-close-size;
+    opacity: root.shown ? 1 : 0;
+
+    HorizontalLayout {
+        spacing: Metrics.space-2;
+
+        rename := IconButton {
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: Icons.pencil;
+            label: "Renombrar " + root.label;
+            take-focus: root.request == RowFocus.rename;
+            clicked => { root.action(RowAction.rename); }
+        }
+        add := IconButton {
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: Icons.plus;
+            selected: root.adding;
+            label: root.adding ? "Cerrar la lista de proyectos de " + root.label : "Agregar un proyecto a " + root.label;
+            take-focus: root.request == RowFocus.add;
+            clicked => { root.action(RowAction.add); }
+        }
+        delete := IconButton {
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: Icons.trash;
+            label: "Borrar " + root.label;
+            take-focus: root.request == RowFocus.delete;
+            clicked => { root.action(RowAction.delete); }
+        }
+    }
+}
+
+// La × de un proyecto, que lo quita de su vista. Se ve como las de la vista.
+component ProjectActions {
+    in property <string> label;
+    in property <bool> row-hover;
+    out property <bool> shown: root.row-hover || remove.has-focus;
+    callback action(action: RowAction);
+
+    width: Metrics.tab-close-size;
+    height: Metrics.tab-close-size;
+    opacity: root.shown ? 1 : 0;
+
+    remove := IconButton {
+        width: Metrics.tab-close-size;
+        height: Metrics.tab-close-size;
+        icon: Icons.close;
+        icon-size: Metrics.icon-12;
+        label: "Quitar " + root.label + " de la vista";
+        clicked => { root.action(RowAction.remove); }
+    }
 }
 
 export component SidebarRow {
     in property <SidebarItem> item;
     callback clicked();
+    callback action(action: RowAction);
+    callback name-entered(text: string);
 
     property <bool> is-heading: root.item.kind == RowKind.heading;
     property <bool> is-view: root.item.kind == RowKind.view;
     property <bool> is-project: root.item.kind == RowKind.project;
+    property <bool> is-naming: root.item.kind == RowKind.naming;
+    property <bool> is-confirm: root.item.kind == RowKind.confirm;
+    property <bool> is-choice: root.item.kind == RowKind.choice;
+    property <bool> is-note: root.item.kind == RowKind.note;
+    // Lo que se elige con un clic.
+    property <bool> selectable: root.item.kind == RowKind.all || root.item.kind == RowKind.needs-you || root.is-view || root.is-project;
+    // Si se ven los íconos de la fila. Lo escriben ViewActions y
+    // ProjectActions, que viven dentro de un if.
+    property <bool> actions-shown;
+    property <bool> show-actions: root.actions-shown && (root.is-view || root.is-project);
+    // El ancho que tapan los íconos a la derecha.
+    property <length> actions-width: root.is-view ? 3 * Metrics.tab-close-size + 2 * Metrics.space-2 : Metrics.tab-close-size;
 
     min-height: root.is-heading ? 0 : Metrics.row-min-height;
     accessible-role: list-item;
     accessible-label: root.item.label;
-    accessible-item-selectable: !root.is-heading;
+    accessible-item-selectable: root.selectable;
     accessible-item-selected: root.item.selected;
     accessible-expandable: root.is-view;
     accessible-expanded: root.item.open;
@@ -39,54 +135,135 @@ export component SidebarRow {
 
     Rectangle {
         border-radius: Metrics.radius-6;
-        background: root.item.selected ? Theme.sel : touch.has-hover && !root.is-heading ? Theme.hover : transparent;
+        background: root.item.selected ? Theme.sel : (touch.has-hover || root.show-actions) && root.selectable ? Theme.hover : transparent;
     }
 
-    HorizontalLayout {
-        padding-left: root.is-project ? Metrics.space-26 : Metrics.space-10;
-        padding-right: Metrics.space-10;
-        padding-top: root.is-heading ? Metrics.space-14 : 0;
-        padding-bottom: root.is-heading ? Metrics.space-6 : 0;
-        spacing: Metrics.space-8;
+    VerticalLayout {
+        if !root.is-naming && !root.is-confirm && !root.is-choice && !root.is-note: HorizontalLayout {
+            padding-left: root.is-project ? Metrics.space-26 : Metrics.space-10;
+            padding-right: root.is-heading ? Metrics.space-6 : Metrics.space-10;
+            padding-top: root.is-heading ? Metrics.space-14 : 0;
+            padding-bottom: root.is-heading ? Metrics.space-6 : 0;
+            spacing: Metrics.space-8;
 
-        if root.is-view: VerticalLayout {
-            alignment: center;
-            Icon {
-                size: Metrics.icon-12;
+            if root.is-view: VerticalLayout {
+                alignment: center;
+                Icon {
+                    size: Metrics.icon-12;
+                    color: Theme.muted;
+                    path: root.item.open ? Icons.chevron-down : Icons.chevron-right;
+                }
+            }
+            if root.is-view: VerticalLayout {
+                alignment: center;
+                Icon {
+                    color: Theme.accent;
+                    path: Icons.folder;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                // El título va en mayúsculas, como las etiquetas del prototipo.
+                text: root.is-heading ? root.item.label.to-uppercase() : root.item.label;
+                color: root.is-heading ? Theme.muted : Theme.text;
+                font-size: root.is-heading ? Metrics.font-11 : root.is-project ? Metrics.font-12 : Metrics.font-14;
+                letter-spacing: root.is-heading ? Metrics.label-letter-spacing : 0;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.item.has-count && !root.show-actions: Text {
+                text: root.item.count;
+                color: root.item.kind == RowKind.needs-you ? Theme.warn : Theme.muted;
+                font-size: Metrics.font-11;
+                vertical-alignment: center;
+            }
+            // El lugar de los íconos, para que el nombre se corte antes.
+            if root.show-actions: Rectangle {
+                width: root.actions-width - Metrics.space-4;
+            }
+            // El lugar del + del título.
+            if root.is-heading: Rectangle {
+                width: Metrics.tab-close-size;
+            }
+        }
+
+        if root.is-naming: NameField {
+            initial: root.item.label;
+            error: root.item.error;
+            has-error: root.item.has-error;
+            take-focus: root.item.focus == RowFocus.main;
+            entered(text) => { root.name-entered(text); }
+            cancelled => { root.action(RowAction.cancel); }
+        }
+
+        if root.is-confirm: DeleteConfirm {
+            question: root.item.label;
+            take-focus: root.item.focus == RowFocus.main;
+            confirmed => { root.action(RowAction.confirm); }
+            cancelled => { root.action(RowAction.cancel); }
+        }
+
+        if root.is-choice: ProjectChoice {
+            label: root.item.label;
+            take-focus: root.item.focus == RowFocus.main;
+            chosen => { root.action(RowAction.choose); }
+            cancelled => { root.action(RowAction.cancel); }
+        }
+
+        if root.is-note: HorizontalLayout {
+            padding-left: Metrics.space-26;
+            padding-right: Metrics.space-10;
+            padding-top: Metrics.space-6;
+            padding-bottom: Metrics.space-6;
+            Text {
+                text: root.item.label;
                 color: Theme.muted;
-                path: root.item.open ? Icons.chevron-down : Icons.chevron-right;
+                font-size: Metrics.font-12;
+                wrap: word-wrap;
             }
-        }
-        if root.is-view: VerticalLayout {
-            alignment: center;
-            Icon {
-                color: Theme.accent;
-                path: Icons.folder;
-            }
-        }
-
-        Text {
-            horizontal-stretch: 1;
-            // El título va en mayúsculas, como las etiquetas del prototipo.
-            text: root.is-heading ? root.item.label.to-uppercase() : root.item.label;
-            color: root.is-heading ? Theme.muted : Theme.text;
-            font-size: root.is-heading ? Metrics.font-11 : root.is-project ? Metrics.font-12 : Metrics.font-14;
-            letter-spacing: root.is-heading ? Metrics.label-letter-spacing : 0;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        if root.item.has-count: Text {
-            text: root.item.count;
-            color: root.item.kind == RowKind.needs-you ? Theme.warn : Theme.muted;
-            font-size: Metrics.font-11;
-            vertical-alignment: center;
         }
     }
 
+    // Los botones van dentro del TouchArea: así la fila sigue con el puntero
+    // encima (has-hover) mientras se apunta a uno de ellos.
     touch := TouchArea {
-        enabled: !root.is-heading;
-        mouse-cursor: root.is-heading ? MouseCursor.default : MouseCursor.pointer;
+        enabled: root.selectable;
+        mouse-cursor: root.selectable ? MouseCursor.pointer : MouseCursor.default;
         clicked => { root.clicked(); }
+
+        if root.is-heading: IconButton {
+            x: parent.width - self.width - Metrics.space-6;
+            y: Metrics.space-14 + (parent.height - Metrics.space-14 - Metrics.space-6 - self.height) / 2;
+            width: Metrics.tab-close-size;
+            height: Metrics.tab-close-size;
+            icon: Icons.plus;
+            label: "Crear una vista";
+            take-focus: root.item.focus == RowFocus.create;
+            clicked => { root.action(RowAction.create); }
+        }
+
+        if root.is-view: ViewActions {
+            x: parent.width - self.width - Metrics.space-6;
+            y: (parent.height - self.height) / 2;
+            label: root.item.label;
+            adding: root.item.adding;
+            request: root.item.focus;
+            row-hover: touch.has-hover;
+            action(action) => { root.action(action); }
+            init => { root.actions-shown = self.shown; }
+            changed shown => { root.actions-shown = self.shown; }
+        }
+
+        if root.is-project: ProjectActions {
+            x: parent.width - self.width - Metrics.space-6;
+            y: (parent.height - self.height) / 2;
+            label: root.item.label;
+            row-hover: touch.has-hover;
+            action(action) => { root.action(action); }
+            init => { root.actions-shown = self.shown; }
+            changed shown => { root.actions-shown = self.shown; }
+        }
     }
 }

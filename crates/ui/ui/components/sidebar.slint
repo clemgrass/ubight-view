@@ -1,12 +1,13 @@
 // El panel izquierdo, abierto o plegado (requisitos, "La bandeja"). Sin
 // lógica: dibuja las filas de app::sidebar y avisa con el índice de la fila.
+// Abierto, también edita las vistas (#34).
 // Plegado muestra el menú, el modo y un ícono de carpeta por vista.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 import { Icons } from "icon.slint";
 import { IconButton } from "icon-button.slint";
-import { RowKind, SidebarItem, SidebarRow } from "sidebar-row.slint";
+import { RowAction, RowKind, SidebarItem, SidebarRow } from "sidebar-row.slint";
 
 // El botón de modo: muestra el modo al que se cambia, como el prototipo.
 component ModeButton inherits IconButton {
@@ -44,6 +45,11 @@ export component Sidebar inherits Rectangle {
     callback row-clicked(index: int);
     // Clic en una carpeta del panel plegado.
     callback row-selected(index: int);
+    // Un botón de una fila: crear, renombrar, borrar, agregar o quitar un
+    // proyecto, confirmar o cancelar (#34).
+    callback row-action(index: int, action: RowAction);
+    // Enter en el campo del nombre de una vista.
+    callback name-entered(text: string);
 
     // Donde empiezan las filas: debajo de la cabecera, o de los dos botones
     // cuando está plegado.
@@ -94,6 +100,8 @@ export component Sidebar inherits Rectangle {
         for item[index] in root.rows: SidebarRow {
             item: item;
             clicked => { root.row-clicked(index); }
+            action(action) => { root.row-action(index, action); }
+            name-entered(text) => { root.name-entered(text); }
         }
     }
 

@@ -23,7 +23,7 @@ Crear, renombrar y borrar vistas, y agregarles y quitarles proyectos, sin salir 
 ## Cómo se ve y se usa
 
 - **Crear:** un `+` a la derecha de "MIS VISTAS", siempre visible. Abre un campo vacío en una fila nueva al final de las vistas.
-- **Acciones de una vista:** tres íconos a la derecha de la fila: renombrar (lápiz), agregar un proyecto (`+`) y borrar (papelera). Se ven con el puntero encima de la fila o con el foco del teclado en uno de ellos; si no, se ve el número de proyectos. Son paradas de Tab siempre (decisión de la IA, la que recomendó el orquestador). Contra: Tab pasa por tres íconos por vista antes de llegar a las pestañas.
+- **Acciones de una vista:** tres íconos a la derecha de la fila: renombrar (lápiz), agregar un proyecto (`+`) y borrar (papelera). Se ven con el puntero encima de la fila, con el foco del teclado en uno de ellos o con la lista para agregar abierta; si no, se ve el número de proyectos. Cuando se ven, el nombre se corta antes para no quedar debajo ("Prod…"). Son paradas de Tab siempre (decisión de la IA, la que recomendó el orquestador). Contra: Tab pasa por tres íconos por vista antes de llegar a las pestañas.
 - **Quitar un proyecto:** una `×` en la fila del proyecto, igual que las acciones de la vista. Quita al tiro, sin confirmar (decisión de la IA): se deshace agregándolo de nuevo y no se pierde nada más.
 - **Renombrar:** la fila de la vista pasa a ser el campo, con el nombre de ahora seleccionado. Escribir lo reemplaza.
 - **Error:** con un nombre vacío o repetido, el texto corto de `ViewError` sale debajo del campo, en la misma fila, y el campo sigue abierto con lo escrito. El error queda hasta el próximo Enter (decisión de la IA).
@@ -33,6 +33,7 @@ Crear, renombrar y borrar vistas, y agregarles y quitarles proyectos, sin salir 
   - Con todos ya en la vista: "La vista ya tiene todos los proyectos conocidos."
 - **Una edición a la vez** (decisión de la IA): empezar otra cierra la que estaba, sin guardar. Elegir una fila no cierra nada.
 - **Panel plegado:** no muestra nada de esto. Lo que estaba abierto sigue ahí al desplegar.
+- **Límite que ya estaba:** el panel izquierdo no tiene scroll. Con muchas vistas, o con la lista para agregar abierta en una ventana baja, las filas de abajo quedan fuera. No es de este issue; queda anotado para el PR.
 
 ## Proyectos conocidos
 
@@ -65,7 +66,7 @@ Al abrir algo, el foco va a lo que se abrió; al cerrarlo, vuelve al botón que 
 
 ## Accesibilidad
 
-- Los íconos son `IconButton`, con rol `button` y nombre: "Crear una vista", "Renombrar Producto", "Agregar un proyecto a Producto", "Borrar Producto" y "Quitar demo/motor de Producto".
+- Los íconos son `IconButton`, con rol `button` y nombre: "Crear una vista", "Renombrar Producto", "Agregar un proyecto a Producto", "Borrar Producto" y "Quitar demo/motor de la vista". Con la lista abierta, el `+` dice "Cerrar la lista de proyectos de Producto".
 - El campo es un `TextInput` con nombre "Nombre de la vista nueva" o "Nuevo nombre de Producto", y el error como descripción accesible.
 - Los proyectos de la lista son botones: "Agregar demo/motor".
 - La confirmación son dos `Button`.
@@ -98,4 +99,5 @@ Al abrir algo, el foco va a lo que se abrió; al cerrarlo, vuelve al botón que 
 - `Sidebar`: abrir, cancelar y guardar el campo (crear y renombrar, con error vacío y repetido); confirmar y cancelar el borrado; la lista para agregar excluye los de la vista, se cierra con el `+`, elige y abre la carpeta, y avisa vacía; quitar desde la fila; una edición a la vez; el foco que pide cada acción.
 - `Tray`: guardar las vistas en un archivo en `target/`; en demo no se escribe.
 - Guion: parseo de `type`, `escape`, `backspace` y `backtab`; el runner los pasa en orden.
-- La UI en Slint no lleva test propio (0001). La evidencia la cubre.
+- La UI en Slint no lleva test propio (0001). La evidencia la cubre. Tampoco `redraw`, que borra el pedido de foco: pide una ventana.
+- Pasan contra el esqueleto, porque cuidan que algo no pase: la lista vacía de `known_projects`, las acciones en filas que no las aceptan y el nombre con error o el cancelar en `Tray`, que no escriben. Los demás fallaron primero por la razón correcta.

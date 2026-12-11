@@ -2,7 +2,9 @@
 //! Las cumple `Sidebar` al crear, renombrar y borrar vistas y al agregar y
 //! quitar proyectos. Guardarlas es de `config::Settings`.
 
-use domain::View;
+use domain::{ItemRef, View};
+
+use crate::Snapshot;
 
 /// Por qué no se hizo un cambio en las vistas. Es una regla que el usuario
 /// no cumplió, no un fallo: no implementa `std::error::Error` y su texto
@@ -70,4 +72,134 @@ fn key(name: &str) -> String {
         .map(str::to_lowercase)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Los proyectos que la app conoce: el de cada pieza de `snapshot` (la caché
+/// o el demo) y los de `views`. Sin repetidos y ordenados por id sin
+/// distinguir mayúsculas, después por servicio y al final por id exacto.
+/// De aquí se eligen los que se agregan a una vista (#34).
+pub fn known_projects(snapshot: &Snapshot, views: &[View]) -> Vec<ItemRef> {
+    let mut known: Vec<ItemRef> = snapshot
+        .tickets
+        .iter()
+        .map(|t| &t.project)
+        .chain(snapshot.groupings.iter().filter_map(|g| g.project.as_ref()))
+        .chain(snapshot.pull_requests.iter().map(|p| &p.project))
+        .chain(snapshot.checks.iter().map(|c| &c.project))
+        .chain(snapshot.alerts.iter().map(|a| &a.project))
+        .chain(snapshot.unavailable.iter().map(|u| &u.project))
+        .chain(views.iter().flat_map(|v| &v.projects))
+        .cloned()
+        .collect();
+    known.sort_by(|a, b| {
+        a.id.to_lowercase()
+            .cmp(&b.id.to_lowercase())
+            .then_with(|| a.service.as_str().cmp(b.service.as_str()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    known.dedup();
+    known
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::ServiceId;
+
+    use super::*;
+    use crate::{Capability, Reason, Unavailable, demo};
+
+    fn github(id: &str) -> ItemRef {
+        ItemRef::new(ServiceId::new("github"), id)
+    }
+
+    fn jira(id: &str) -> ItemRef {
+        ItemRef::new(ServiceId::new("jira"), id)
+    }
+
+    /// Un snapshot con solo capacidades no disponibles: la pieza más corta
+    /// que lleva un proyecto.
+    fn with_projects(projects: &[ItemRef]) -> Snapshot {
+        Snapshot {
+            unavailable: projects
+                .iter()
+                .map(|project| Unavailable {
+                    capability: Capability::Security,
+                    project: project.clone(),
+                    reason: Reason::NoPermission,
+                })
+                .collect(),
+            ..Snapshot::default()
+        }
+    }
+
+    fn view(name: &str, projects: Vec<ItemRef>) -> View {
+        View {
+            name: name.to_owned(),
+            projects,
+        }
+    }
+
+    #[test]
+    fn the_demo_knows_its_three_projects() {
+        assert_eq!(
+            known_projects(&demo::snapshot(), &[]),
+            [jira("DEMO"), github("demo/bandeja"), github("demo/motor")]
+        );
+    }
+
+    #[test]
+    fn projects_of_the_views_count_too() {
+        let views = [view("Otra", vec![github("demo/solo-en-vista")])];
+
+        assert_eq!(
+            known_projects(&Snapshot::default(), &views),
+            [github("demo/solo-en-vista")]
+        );
+    }
+
+    #[test]
+    fn nothing_known_gives_an_empty_list() {
+        assert_eq!(known_projects(&Snapshot::default(), &[]), []);
+        assert_eq!(
+            known_projects(&Snapshot::default(), &[view("Vacía", Vec::new())]),
+            []
+        );
+    }
+
+    #[test]
+    fn a_project_is_listed_once() {
+        let snapshot = with_projects(&[github("demo/uno"), github("demo/uno")]);
+        let views = [
+            view("A", vec![github("demo/uno")]),
+            view("B", vec![github("demo/uno"), jira("demo/uno")]),
+        ];
+
+        assert_eq!(
+            known_projects(&snapshot, &views),
+            // El mismo id en otro servicio es otro proyecto.
+            [github("demo/uno"), jira("demo/uno")]
+        );
+    }
+
+    #[test]
+    fn the_order_ignores_case_then_service_then_exact_id() {
+        let snapshot = with_projects(&[
+            github("demo/zeta"),
+            jira("ALFA"),
+            github("demo/Beta"),
+            github("Demo/beta"),
+            github("alfa"),
+        ]);
+
+        assert_eq!(
+            known_projects(&snapshot, &[]),
+            [
+                github("alfa"),
+                jira("ALFA"),
+                github("Demo/beta"),
+                github("demo/Beta"),
+                github("demo/zeta"),
+            ]
+        );
+    }
 }
