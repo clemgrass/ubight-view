@@ -2,6 +2,7 @@
 
 pub mod appearance;
 pub mod browser;
+pub mod config;
 mod context;
 pub mod dates;
 pub mod demo;

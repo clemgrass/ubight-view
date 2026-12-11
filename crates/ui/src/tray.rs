@@ -42,27 +42,32 @@ pub struct Tray {
 pub type Shared = Rc<RefCell<Tray>>;
 
 impl Tray {
-    /// Arranca con el panel izquierdo, los datos, el contexto, los anchos de
-    /// referencia, las cinco pestañas, el lanzador del navegador y el modo
-    /// pedido: `dark` lo fuerza (`--dark`); sin él, sigue al sistema.
+    /// Arranca con el panel izquierdo, las pestañas, los datos, el contexto,
+    /// los anchos de referencia, el lanzador del navegador y el modo pedido:
+    /// `Some` lo fija (`--dark` o la config); `None` sigue al sistema.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "un argumento por pieza del estado; main los arma uno a uno"
+    )]
     pub fn new(
         sidebar: Sidebar,
+        tabs: Tabs,
         snapshot: Snapshot,
         context: Context,
         palette: theme::Theme,
         browser: Browser,
-        dark: bool,
+        dark: Option<bool>,
         system_dark: bool,
     ) -> Self {
         let mut appearance = Appearance::follow(system_dark);
-        if dark {
-            appearance.set(true);
+        if let Some(dark) = dark {
+            appearance.set(dark);
         }
         Self {
             sidebar,
             panes: Panes::default(),
             appearance,
-            tabs: Tabs::default(),
+            tabs,
             snapshot,
             context,
             palette,

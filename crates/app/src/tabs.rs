@@ -118,6 +118,25 @@ impl Default for Tabs {
 }
 
 impl Tabs {
+    /// Las pestañas de la config (#32): solo `open`, en el orden fijo, con
+    /// la primera elegida. Una repetida cuenta una vez. Sin ninguna, las
+    /// cinco: la barra nunca queda vacía.
+    pub fn with_open(open: impl IntoIterator<Item = Tab>) -> Self {
+        let wanted: Vec<Tab> = open.into_iter().collect();
+        let open: Vec<Tab> = Tab::ALL
+            .into_iter()
+            .filter(|tab| wanted.contains(tab))
+            .collect();
+        match open.first() {
+            Some(&active) => Self {
+                open,
+                active,
+                ..Self::default()
+            },
+            None => Self::default(),
+        }
+    }
+
     pub fn active(&self) -> Tab {
         self.active
     }
@@ -283,6 +302,28 @@ mod tests {
         );
         assert!(tabs.addable().is_empty());
         assert!(!tabs.is_adding());
+    }
+
+    // --- Desde la config (#32) ---
+
+    #[test]
+    fn with_open_keeps_only_those_in_the_fixed_order() {
+        let tabs = Tabs::with_open([Tab::Security, Tab::Tickets]);
+
+        assert_eq!(sketch(&tabs), vec!["*Tickets ×", "Seguridad ×"]);
+        assert_eq!(labels(&tabs.addable()), vec!["PRs", "Agrupaciones", "CI"]);
+    }
+
+    #[test]
+    fn with_open_counts_a_repeated_tab_once() {
+        let tabs = Tabs::with_open([Tab::Checks, Tab::Checks]);
+
+        assert_eq!(sketch(&tabs), vec!["*CI"]);
+    }
+
+    #[test]
+    fn with_open_and_nothing_gives_the_five() {
+        assert_eq!(Tabs::with_open([]), Tabs::default());
     }
 
     #[test]
