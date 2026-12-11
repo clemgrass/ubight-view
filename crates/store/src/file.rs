@@ -64,8 +64,20 @@ pub(crate) fn save_with(
     before_rename: &mut dyn FnMut(),
 ) -> Result<(), Error> {
     let text = config.to_toml()?;
+    write_atomic(path, text.as_bytes(), lock, before_rename).map_err(Error::Write)
+}
+
+/// Escribe `bytes` en `path` de una vez: lo que usan la config, la caché y
+/// el estado. El temporal es `.<nombre>.tmp` en la misma carpeta, así que
+/// dos archivos de una carpeta no chocan.
+pub(crate) fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    lock: Lock,
+    before_rename: &mut dyn FnMut(),
+) -> io::Result<()> {
     let Some(name) = path.file_name() else {
-        return Err(Error::Write(io::Error::from(io::ErrorKind::InvalidInput)));
+        return Err(io::ErrorKind::InvalidInput.into());
     };
     let dir = match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
@@ -76,32 +88,26 @@ pub(crate) fn save_with(
     tmp_name.push(".tmp");
     let tmp = dir.join(tmp_name);
 
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(Error::Write)?;
+    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     // Un lock exclusivo (flock) sobre la carpeta cubre todo lo que sigue:
     // dos instancias que guardan a la vez se turnan y ninguna toca el
     // temporal de la otra. Se suelta al cerrar `folder`, también si algo
     // falla.
-    let folder = File::open(dir).map_err(Error::Write)?;
+    let folder = File::open(dir)?;
     match lock {
-        Lock::Wait => folder.lock().map_err(Error::Write)?,
-        Lock::Try => folder.try_lock().map_err(|error| {
-            Error::Write(match error {
-                TryLockError::WouldBlock => io::ErrorKind::WouldBlock.into(),
-                TryLockError::Error(error) => error,
-            })
+        Lock::Wait => folder.lock()?,
+        Lock::Try => folder.try_lock().map_err(|error| match error {
+            TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
+            TryLockError::Error(error) => error,
         })?,
     }
     // Un temporal viejo es de un guardado cortado: se descarta.
     match fs::remove_file(&tmp) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(Error::Write(error)),
+        Err(error) => return Err(error),
     }
-    let result = write_new(&tmp, text.as_bytes())
+    let result = write_new(&tmp, bytes)
         .map(|()| before_rename())
         .and_then(|()| fs::rename(&tmp, path))
         .and_then(|()| folder.sync_all());
@@ -109,7 +115,7 @@ pub(crate) fn save_with(
         // Si el rename ya pasó, no hay temporal y esto no hace nada.
         let _ = fs::remove_file(&tmp);
     }
-    result.map_err(Error::Write)
+    result
 }
 
 /// Crea `path`, que no debe existir, con 0600 y `bytes`, y lo baja a disco.

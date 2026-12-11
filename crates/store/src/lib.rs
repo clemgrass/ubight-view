@@ -3,13 +3,27 @@
 //! La config es un TOML en `$XDG_CONFIG_HOME/ubight-view/config.toml` (0006),
 //! con `version` y migración hacia adelante. Nunca lleva una credencial.
 //! Spec: `docs/superpowers/specs/2026-12-10-config-store-design.md`.
+//!
+//! La caché y el estado son JSON versionados en
+//! `$XDG_STATE_HOME/ubight-view/` (0006, 0015). Son desechables: uno que no
+//! calza se descarta sin error.
+//! Spec: `docs/superpowers/specs/2026-12-11-cache-estado-design.md`.
 
+pub mod cache;
 mod config;
 mod error;
 mod file;
+mod local;
+mod state;
 mod version;
 
+pub use cache::Cache;
 pub use config::{Config, ModName, Mode, ProjectRef, TabName, Theme, ViewConfig};
 pub use error::Error;
 pub use file::{CONFIG_FILE, config_path, load, save};
+pub use local::{
+    CACHE_FILE, CACHE_VERSION, Discard, Loaded, STATE_FILE, STATE_VERSION, load_cache, load_state,
+    save_cache, save_state, state_dir,
+};
+pub use state::State;
 pub use version::CURRENT;

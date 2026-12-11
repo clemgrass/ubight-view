@@ -2,7 +2,9 @@
 
 use std::io;
 
-/// Por qué no se pudo leer o guardar la config.
+/// Por qué no se pudo leer o guardar la config, o guardar la caché o el
+/// estado. Leer la caché o el estado nunca falla: lo que no sirve se
+/// descarta (`Loaded::Discarded`).
 ///
 /// Ningún mensaje cita un valor del archivo, ni el texto de `toml`, que sí lo
 /// cita: un token pegado por error saldría en el aviso o en stderr. Solo la
@@ -21,6 +23,10 @@ pub enum Error {
     Future,
     #[error("no se pudo guardar la config")]
     Write(#[source] io::Error),
+    #[error("no se pudo guardar la caché")]
+    WriteCache(#[source] io::Error),
+    #[error("no se pudo guardar el estado")]
+    WriteState(#[source] io::Error),
 }
 
 fn invalid(line: Option<usize>) -> String {
@@ -65,6 +71,14 @@ mod tests {
         assert_eq!(
             Error::Read(io::Error::other("x")).to_string(),
             "no se pudo leer la config"
+        );
+        assert_eq!(
+            Error::WriteCache(io::Error::other("x")).to_string(),
+            "no se pudo guardar la caché"
+        );
+        assert_eq!(
+            Error::WriteState(io::Error::other("x")).to_string(),
+            "no se pudo guardar el estado"
         );
     }
 }
