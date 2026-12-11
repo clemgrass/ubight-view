@@ -35,6 +35,8 @@ pub trait Stage {
     fn drag(&mut self, from: Point, to: Point) -> Result<bool>;
     /// Aprieta y suelta una tecla.
     fn key(&mut self, key: Key) -> Result<()>;
+    /// Escribe `text` letra por letra, como un teclado.
+    fn type_text(&mut self, text: &str) -> Result<()>;
     /// Cambia de modo, como `--dark`.
     fn set_dark(&mut self, dark: bool);
     /// Dibuja la ventana en una imagen.
@@ -141,6 +143,7 @@ impl Runner {
                 }
             }
             Step::Key(key) => stage.key(*key).with_context(|| format!("paso {n}"))?,
+            Step::Type(text) => stage.type_text(text).with_context(|| format!("paso {n}"))?,
             Step::Dark(dark) => stage.set_dark(*dark),
             Step::Quit => {
                 self.next = self.steps.len();
@@ -204,6 +207,13 @@ mod tests {
                 bail!("sin foco");
             }
             self.log.push(format!("key {key:?}"));
+            Ok(())
+        }
+        fn type_text(&mut self, text: &str) -> Result<()> {
+            if self.key_fails {
+                bail!("sin foco");
+            }
+            self.log.push(format!("type {text}"));
             Ok(())
         }
         fn set_dark(&mut self, dark: bool) {
@@ -432,6 +442,48 @@ mod tests {
                 "key Home",
                 "key Up"
             ]
+        );
+    }
+
+    #[test]
+    fn text_and_editing_keys_reach_the_window_in_order() {
+        let (mut stage, mut sink) = (FakeStage::new(), FakeSink::default());
+        let source = r#"
+            [[step]]
+            type = "Consolas"
+            [[step]]
+            key = "backspace"
+            [[step]]
+            key = "escape"
+            [[step]]
+            key = "backtab"
+        "#;
+        let mut runner = Runner::new(&script(source));
+        let ticks =
+            run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
+        assert_eq!(ticks, 4, "un paso por tick");
+        assert_eq!(
+            stage.log,
+            vec![
+                "type Consolas",
+                "key Backspace",
+                "key Escape",
+                "key Backtab"
+            ]
+        );
+    }
+
+    #[test]
+    fn type_error_names_the_step() {
+        let mut stage = FakeStage::new();
+        stage.key_fails = true;
+        assert_eq!(
+            error_of(
+                "[[step]]\ntype = \"a\"\n",
+                &mut stage,
+                &mut FakeSink::default()
+            ),
+            "paso 1: sin foco"
         );
     }
 
