@@ -49,7 +49,7 @@ Un cambio que falla queda pendiente en `Settings` (el último valor de cada part
 
 Límite conocido: el enlace se resuelve antes de tomar el lock. Si otro programa cambia a dónde apunta justo entre las dos cosas, se guarda en el destino viejo. Revisarlo de nuevo con el lock tomado achica la ventana pero no la cierra: el lock es de aviso y un gestor de dotfiles no lo respeta.
 
-Contra: escribir pasa el archivo por `toml` y se pierden los comentarios y el formato hecho a mano. Conservarlos pide `toml_edit` como crate directo (no discutida: no está en 0019).
+Contra: escribir pasa el archivo por `toml` y se pierden los comentarios y el formato hecho a mano. Conservarlos pide `toml_edit` como crate directo, que no está en 0019. El dueño decidió el 2026-12-11 aceptar perderlos, sin `toml_edit` (anotado en #34).
 
 ## Cuándo no se guarda
 
