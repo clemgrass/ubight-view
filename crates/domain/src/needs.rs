@@ -23,6 +23,14 @@ impl Me {
         self
     }
 
+    /// Mis cuentas, en el orden en que se sumaron: el servicio y mi id. Lo
+    /// usa la caché (#33).
+    pub fn accounts(&self) -> impl Iterator<Item = (&ServiceId, &str)> {
+        self.accounts
+            .iter()
+            .map(|(service, id)| (service, id.as_str()))
+    }
+
     /// Si `person`, de `service`, soy yo. Compara el id exacto: viene del
     /// mismo servicio que la pieza.
     pub fn is(&self, service: &ServiceId, person: &Person) -> bool {
@@ -150,6 +158,18 @@ mod tests {
     fn me_does_not_match_my_id_in_another_service() {
         assert!(!me().is(&ServiceId::new("jira"), &person("yo-demo")));
         assert!(!me().is(&ServiceId::new("plane"), &person("yo-demo")));
+    }
+
+    #[test]
+    fn accounts_list_mine_in_order() {
+        let me = me();
+        let accounts: Vec<(&str, &str)> = me
+            .accounts()
+            .map(|(service, id)| (service.as_str(), id))
+            .collect();
+
+        assert_eq!(accounts, [("github", "yo-demo"), ("jira", "cuenta-yo")]);
+        assert_eq!(Me::default().accounts().count(), 0);
     }
 
     #[test]

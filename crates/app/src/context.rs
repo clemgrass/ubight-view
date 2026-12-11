@@ -4,8 +4,10 @@
 use domain::{Bots, ItemRef, Timestamp, WebHosts};
 
 /// Cuántos días cuenta como nueva una alerta en "Te necesita" (decisión de
-/// la IA, spec de #31). Cuando el estado guarde qué alerta ya vi (#32, #33),
-/// cambia quién calcula el corte, no la regla de `domain`.
+/// la IA, spec de #31). Cuando el estado guarde qué alerta ya vi, cambia
+/// quién calcula el corte, no la regla de `domain` (decisión del dueño en
+/// #33). #33 dejó el estado listo, pero ninguna parte de la UI marca una
+/// alerta como vista todavía.
 pub const NEW_ALERT_DAYS: i64 = 7;
 
 const DAY: i64 = 24 * 3_600;
