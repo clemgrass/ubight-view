@@ -686,28 +686,33 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// Lo que arma `main` con `--demo`: `start::open` da `Settings` en
+    /// memoria (lo prueba `app`) y no hay resumen.
     #[test]
     fn demo_changes_stay_in_memory() {
-        let dir = fresh("demo");
-        let mut tray = tray(Settings::memory(None), true);
+        let start = app::start::open(true, || panic!("--demo pidió las rutas"), demo::now());
+        let mut tray = tray(start.settings, true);
 
         tray.toggle_mode();
         tray.close_tab(0);
 
         assert!(tray.appearance.is_dark());
         assert_eq!(tray.tabs.open().len(), 4);
-        assert!(fs::read_dir(&dir).unwrap().next().is_none());
+        assert!(!tray.settings.saves());
+        assert_eq!(tray.settings.notice(), None);
         assert_eq!(tray.summary_text(), None);
     }
 
     #[test]
     fn a_failed_save_shows_its_notice_in_the_summary() {
         let dir = fresh("failed");
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
-        let mut tray = tray(Settings::file(dir.join("config.toml")), false);
+        // Un archivo donde va la carpeta: guardar falla aunque corra como
+        // root.
+        let blocker = dir.join("carpeta-tapada");
+        fs::write(&blocker, "").unwrap();
+        let mut tray = tray(Settings::file(blocker.join("config.toml")), false);
 
         tray.toggle_mode();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert!(tray.appearance.is_dark(), "el cambio sigue en memoria");
         let text = tray.summary_text().unwrap();
@@ -717,6 +722,6 @@ mod tests {
             ),
             "{text}"
         );
-        assert!(!text.contains("ui-tray"), "sin la ruta: {text}");
+        assert!(!text.contains("carpeta-tapada"), "sin la ruta: {text}");
     }
 }

@@ -2,12 +2,11 @@
 //! Las cumple `Sidebar` al crear, renombrar y borrar vistas y al agregar y
 //! quitar proyectos. Guardarlas es de `config::Settings`.
 
-use std::fmt;
-
 use domain::View;
 
-/// Por qué no se hizo un cambio en las vistas. El texto es el que ve el
-/// usuario.
+/// Por qué no se hizo un cambio en las vistas. Es una regla que el usuario
+/// no cumplió, no un fallo: no implementa `std::error::Error` y su texto
+/// sale de `text` (así `app` no suma `thiserror` por un enum).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewError {
     /// El nombre está vacío o solo tiene espacios.
@@ -20,22 +19,25 @@ pub enum ViewError {
     Missing,
 }
 
-impl fmt::Display for ViewError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl ViewError {
+    /// El aviso corto que ve el usuario.
+    pub fn text(self) -> &'static str {
+        match self {
             ViewError::Empty => "La vista necesita un nombre.",
             ViewError::Repeated => "Ya hay una vista con ese nombre.",
             ViewError::ProjectRepeated => "El proyecto ya está en la vista.",
             ViewError::Missing => "La vista o el proyecto ya no está.",
-        })
+        }
     }
 }
 
-impl std::error::Error for ViewError {}
-
 /// El nombre que se guarda para `name`, sin espacios al inicio ni al final.
 /// Falla si queda vacío o si otra vista de `views` ya lo tiene, sin contar
-/// `except` (la que se renombra: cambiarle solo las mayúsculas vale).
+/// `except` (la que se renombra).
+///
+/// Renombrar una vista a su propio nombre, o cambiarle solo las mayúsculas,
+/// siempre vale. También si el archivo trae otra vista con el mismo nombre:
+/// la app no las crea, pero las deja como vienen.
 pub(crate) fn clean_name(
     name: &str,
     views: &[View],
@@ -46,10 +48,14 @@ pub(crate) fn clean_name(
         return Err(ViewError::Empty);
     }
     let wanted = key(name);
-    let taken = views
-        .iter()
-        .enumerate()
-        .any(|(i, view)| Some(i) != except && key(&view.name) == wanted);
+    let own = except
+        .and_then(|i| views.get(i))
+        .is_some_and(|view| key(&view.name) == wanted);
+    let taken = !own
+        && views
+            .iter()
+            .enumerate()
+            .any(|(i, view)| Some(i) != except && key(&view.name) == wanted);
     if taken {
         return Err(ViewError::Repeated);
     }

@@ -610,6 +610,26 @@ mod tests {
     }
 
     #[test]
+    fn a_view_repeated_in_the_file_can_keep_its_own_name() {
+        // Dos vistas con el mismo nombre, como las puede traer el archivo.
+        let mut sidebar = Sidebar::new(vec![
+            View {
+                name: "Producto".to_owned(),
+                projects: Vec::new(),
+            },
+            View {
+                name: "producto".to_owned(),
+                projects: Vec::new(),
+            },
+        ]);
+
+        assert_eq!(sidebar.rename_view(0, "Producto"), Ok(()));
+        assert_eq!(sidebar.rename_view(1, "PRODUCTO"), Ok(()));
+        assert_eq!(sidebar.create_view("producto"), Err(ViewError::Repeated));
+        assert_eq!(names(&sidebar), ["Producto", "PRODUCTO"]);
+    }
+
+    #[test]
     fn deleting_the_chosen_view_goes_back_to_all() {
         let mut sidebar = Sidebar::new(views());
         sidebar.click(4);
@@ -754,17 +774,17 @@ mod tests {
 
     #[test]
     fn errors_are_short_spanish_sentences() {
-        assert_eq!(ViewError::Empty.to_string(), "La vista necesita un nombre.");
+        assert_eq!(ViewError::Empty.text(), "La vista necesita un nombre.");
         assert_eq!(
-            ViewError::Repeated.to_string(),
+            ViewError::Repeated.text(),
             "Ya hay una vista con ese nombre."
         );
         assert_eq!(
-            ViewError::ProjectRepeated.to_string(),
+            ViewError::ProjectRepeated.text(),
             "El proyecto ya está en la vista."
         );
         assert_eq!(
-            ViewError::Missing.to_string(),
+            ViewError::Missing.text(),
             "La vista o el proyecto ya no está."
         );
     }

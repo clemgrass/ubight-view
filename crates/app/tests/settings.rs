@@ -277,22 +277,22 @@ fn a_newer_config_is_never_written_over() {
 #[test]
 fn a_failed_save_gives_a_short_notice_and_a_later_save_writes_everything() {
     let dir = fresh("failed");
-    let folder = dir.join("solo-lectura");
-    fs::create_dir(&folder).unwrap();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+    // Un archivo donde va la carpeta: guardar falla aunque corra como root.
+    let folder = dir.join("carpeta-tapada");
+    fs::write(&folder, "").unwrap();
     let path = folder.join(CONFIG_FILE);
     let mut settings = Settings::file(path.clone());
 
-    let first = settings.save_mode(true);
-    let notice = settings.notice().map(str::to_owned);
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(settings.save_mode(true), Saved::Failed);
 
-    assert_eq!(first, Saved::Failed);
-    assert_eq!(notice.as_deref(), Some(SAVE_FAILED));
-    assert!(!notice.unwrap().contains("solo-lectura"), "sin la ruta");
-    assert!(names(&folder).is_empty());
+    let notice = settings.notice().unwrap();
+    assert_eq!(notice, SAVE_FAILED);
+    assert!(!notice.contains("carpeta-tapada"), "sin la ruta");
+    assert_eq!(names(&dir), ["carpeta-tapada"]);
 
     // La carpeta se arregla: el próximo cambio guarda también el modo.
+    fs::remove_file(&folder).unwrap();
+    fs::create_dir(&folder).unwrap();
     let mut tabs = Tabs::default();
     tabs.close(0);
     assert_eq!(settings.save_tabs(&tabs), Saved::Written);
