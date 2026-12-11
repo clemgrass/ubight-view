@@ -5,14 +5,16 @@ targets = ["x86_64-unknown-linux-gnu"]
 all-features = true
 
 [advisories]
-# serde_json 1.0.154 llega solo en build (i-slint-compiler y la proc-macro
-# i-slint-core-macros), no en el binario. El arreglo es la 1.0.157, publicada el
-# 2026-12-07: cumple 7 días el 2026-12-14 (0005). Ese día se actualiza y se
-# borran estas líneas (#26).
+# serde_json 1.0.154 llega en build (i-slint-compiler y la proc-macro
+# i-slint-core-macros) y, desde #33, en el binario: store lee la caché y el
+# estado solo como structs tipados, sin Value, RawValue ni mapas con claves bool,
+# así que ninguno de los tres avisos aplica. El arreglo es la 1.0.157, publicada
+# el 2026-12-07: cumple 7 días el 2026-12-14 (0005). Ese día se actualiza y se
+# borran estas líneas (#59). El dueño aprobó este motivo el 2026-12-11.
 ignore = [
-  { id = "RUSTSEC-2026-0649", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
-  { id = "RUSTSEC-2026-0650", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
-  { id = "RUSTSEC-2026-0659", reason = "serde_json solo en build; 1.0.157 cumple 7 días el 2026-12-14 (#26)" },
+  { id = "RUSTSEC-2026-0649", reason = "store no deserializa RawValue; 1.0.157 cumple 7 días el 2026-12-14 (#59)" },
+  { id = "RUSTSEC-2026-0650", reason = "store no parsea Value, solo structs tipados; 1.0.157 cumple 7 días el 2026-12-14 (#59)" },
+  { id = "RUSTSEC-2026-0659", reason = "store no usa mapas con claves bool; 1.0.157 cumple 7 días el 2026-12-14 (#59)" },
 ]
 
 [licenses]
