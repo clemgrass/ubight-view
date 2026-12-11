@@ -12,6 +12,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use app::config::{Saved, Settings};
+use app::sidebar::Sidebar;
 use app::start::{Paths, open};
 use app::tabs::Tabs;
 use app::{Timestamp, demo};
@@ -354,4 +355,25 @@ fn saving_through_a_link_keeps_the_link() {
 
     assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
     assert_eq!(store::load(&real).unwrap().theme.mode, Mode::Dark);
+}
+
+#[test]
+fn views_changed_in_the_sidebar_open_the_same_next_time() {
+    let dir = fresh("sidebar_views");
+    let path = dir.join(CONFIG_FILE);
+    let mut start = open(false, || paths(path.clone()), now());
+    let mut sidebar = Sidebar::new(start.views);
+
+    sidebar.create_view("Producto").unwrap();
+    sidebar.create_view("Ideas").unwrap();
+    sidebar.add_project(0, github("demo/bandeja")).unwrap();
+    sidebar.add_project(1, github("demo/bandeja")).unwrap();
+    sidebar.rename_view(1, "Más ideas").unwrap();
+    sidebar.create_view("Borrar").unwrap();
+    sidebar.delete_view(2).unwrap();
+    assert_eq!(start.settings.save_views(sidebar.views()), Saved::Written);
+
+    let again = open(false, || paths(path), now());
+    assert_eq!(again.views, sidebar.views());
+    assert_eq!(again.views[1].name, "Más ideas");
 }
