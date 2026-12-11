@@ -64,7 +64,7 @@ fn demo_does_not_even_ask_for_the_paths() {
     assert_eq!(start.cached_at, None);
     assert_eq!(start.discarded, None);
     assert_eq!(start.notice, None);
-    assert!(start.config.is_none());
+    assert!(!start.settings.saves());
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn without_demo_it_opens_with_the_cache() {
     assert_eq!(start.context.now, now());
     assert_eq!(start.context.bots, Bots::new(["deps-demo"]));
     assert_eq!(start.dark, Some(true));
-    assert!(start.config.is_some());
+    assert!(start.settings.saves());
 }
 
 #[test]

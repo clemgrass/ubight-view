@@ -4,9 +4,10 @@
 //! La UI dibuja `rows()` tal cual y avisa con el índice de la fila. Qué se
 //! elige y qué carpeta se abre se decide aquí (0017).
 
-use domain::View;
+use domain::{ItemRef, View};
 
 use crate::Filter;
+use crate::views::{self, ViewError};
 
 /// Qué es una fila.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +157,91 @@ impl Sidebar {
                 format!("{} · {}", view.projects[project].id, view.name)
             }
         }
+    }
+
+    /// Las vistas, en su orden: lo que se guarda en la config (#34).
+    pub fn views(&self) -> &[View] {
+        &self.views
+    }
+
+    /// Crea una vista vacía al final, con la carpeta cerrada, y devuelve su
+    /// lugar. Lo elegido no cambia. Ver `views::clean_name` para el nombre.
+    pub fn create_view(&mut self, name: &str) -> Result<usize, ViewError> {
+        let name = views::clean_name(name, &self.views, None)?;
+        self.views.push(View {
+            name,
+            projects: Vec::new(),
+        });
+        self.open.push(false);
+        Ok(self.views.len() - 1)
+    }
+
+    /// Cambia el nombre de la vista `view`. Su propio nombre, o el mismo con
+    /// otras mayúsculas, vale.
+    pub fn rename_view(&mut self, view: usize, name: &str) -> Result<(), ViewError> {
+        if view >= self.views.len() {
+            return Err(ViewError::Missing);
+        }
+        self.views[view].name = views::clean_name(name, &self.views, Some(view))?;
+        Ok(())
+    }
+
+    /// Borra la vista `view`. Si era la elegida, o tenía elegido un
+    /// proyecto suyo, vuelve a "Todo". Las de abajo corren un lugar y lo
+    /// elegido las sigue.
+    pub fn delete_view(&mut self, view: usize) -> Result<(), ViewError> {
+        if view >= self.views.len() {
+            return Err(ViewError::Missing);
+        }
+        self.views.remove(view);
+        self.open.remove(view);
+        self.selection = match self.selection {
+            Selection::View(v) | Selection::Project { view: v, .. } if v == view => Selection::All,
+            Selection::View(v) if v > view => Selection::View(v - 1),
+            Selection::Project { view: v, project } if v > view => Selection::Project {
+                view: v - 1,
+                project,
+            },
+            other => other,
+        };
+        Ok(())
+    }
+
+    /// Agrega `project` al final de la vista `view`. Un proyecto puede estar
+    /// en varias vistas, pero una vez en cada una.
+    pub fn add_project(&mut self, view: usize, project: ItemRef) -> Result<(), ViewError> {
+        let projects = &mut self.views.get_mut(view).ok_or(ViewError::Missing)?.projects;
+        if projects.contains(&project) {
+            return Err(ViewError::ProjectRepeated);
+        }
+        projects.push(project);
+        Ok(())
+    }
+
+    /// Quita el proyecto `project` de la vista `view`. Si era el elegido,
+    /// elige su vista. Los de abajo corren un lugar y lo elegido los sigue.
+    pub fn remove_project(&mut self, view: usize, project: usize) -> Result<(), ViewError> {
+        let projects = &mut self.views.get_mut(view).ok_or(ViewError::Missing)?.projects;
+        if project >= projects.len() {
+            return Err(ViewError::Missing);
+        }
+        projects.remove(project);
+        if let Selection::Project {
+            view: v,
+            project: p,
+        } = self.selection
+            && v == view
+        {
+            self.selection = match p.cmp(&project) {
+                std::cmp::Ordering::Equal => Selection::View(view),
+                std::cmp::Ordering::Greater => Selection::Project {
+                    view,
+                    project: p - 1,
+                },
+                std::cmp::Ordering::Less => self.selection,
+            };
+        }
+        Ok(())
     }
 
     /// Lo que se elige con la fila, o `None` si es el título o no existe.
@@ -417,5 +503,289 @@ mod tests {
 
         sidebar.click(4);
         assert_eq!(sidebar.filter(), Filter::Projects(Vec::new()));
+    }
+
+    // --- Crear, renombrar y borrar vistas; agregar y quitar proyectos (#34) ---
+
+    fn names(sidebar: &Sidebar) -> Vec<&str> {
+        sidebar.views().iter().map(|v| v.name.as_str()).collect()
+    }
+
+    fn ids(sidebar: &Sidebar, view: usize) -> Vec<&str> {
+        sidebar.views()[view]
+            .projects
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn creating_a_view_adds_it_at_the_end_closed_and_keeps_the_selection() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+
+        assert_eq!(sidebar.create_view("Consolas"), Ok(2));
+
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía", "Consolas"]);
+        assert_eq!(sidebar.selection(), Selection::View(0));
+        assert_eq!(
+            sketch(&sidebar).last().map(String::as_str),
+            Some("> Consolas (0)")
+        );
+    }
+
+    #[test]
+    fn a_name_is_saved_without_spaces_around() {
+        let mut sidebar = Sidebar::new(Vec::new());
+
+        assert_eq!(sidebar.create_view("  Mis  ideas \t"), Ok(0));
+
+        assert_eq!(names(&sidebar), ["Mis  ideas"]);
+    }
+
+    #[test]
+    fn an_empty_name_is_refused() {
+        let mut sidebar = Sidebar::new(views());
+        let before = sidebar.clone();
+
+        for name in ["", "   ", "\t\n"] {
+            assert_eq!(sidebar.create_view(name), Err(ViewError::Empty), "{name:?}");
+            assert_eq!(
+                sidebar.rename_view(0, name),
+                Err(ViewError::Empty),
+                "{name:?}"
+            );
+        }
+        assert_eq!(sidebar, before);
+    }
+
+    #[test]
+    fn a_repeated_name_is_refused_without_case_or_extra_spaces() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.create_view("Mis ideas").unwrap();
+        let before = sidebar.clone();
+
+        for name in ["Juegos", "juegos", " JUEGOS ", "VACÍA", "mis  ideas"] {
+            assert_eq!(
+                sidebar.create_view(name),
+                Err(ViewError::Repeated),
+                "{name:?}"
+            );
+        }
+        assert_eq!(sidebar, before);
+        // Otro nombre parecido sí vale.
+        assert!(sidebar.create_view("Juegos viejos").is_ok());
+        assert!(sidebar.create_view("Vacia").is_ok());
+    }
+
+    #[test]
+    fn renaming_changes_only_the_name() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        sidebar.click(4);
+
+        assert_eq!(sidebar.rename_view(0, " Consolas "), Ok(()));
+
+        assert_eq!(names(&sidebar), ["Consolas", "Vacía"]);
+        assert_eq!(ids(&sidebar, 0), ["demo/uno", "demo/dos"]);
+        assert_eq!(sidebar.scope(), "demo/uno · Consolas");
+    }
+
+    #[test]
+    fn renaming_to_its_own_name_or_changing_its_case_is_fine() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert_eq!(sidebar.rename_view(0, "Juegos"), Ok(()));
+        assert_eq!(sidebar.rename_view(0, "JUEGOS"), Ok(()));
+
+        assert_eq!(names(&sidebar), ["JUEGOS", "Vacía"]);
+    }
+
+    #[test]
+    fn renaming_to_the_name_of_another_view_is_refused() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert_eq!(sidebar.rename_view(0, "vacía"), Err(ViewError::Repeated));
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+    }
+
+    #[test]
+    fn a_view_repeated_in_the_file_can_keep_its_own_name() {
+        // Dos vistas con el mismo nombre, como las puede traer el archivo.
+        let mut sidebar = Sidebar::new(vec![
+            View {
+                name: "Producto".to_owned(),
+                projects: Vec::new(),
+            },
+            View {
+                name: "producto".to_owned(),
+                projects: Vec::new(),
+            },
+        ]);
+
+        assert_eq!(sidebar.rename_view(0, "Producto"), Ok(()));
+        assert_eq!(sidebar.rename_view(1, "PRODUCTO"), Ok(()));
+        assert_eq!(sidebar.create_view("producto"), Err(ViewError::Repeated));
+        assert_eq!(names(&sidebar), ["Producto", "PRODUCTO"]);
+    }
+
+    #[test]
+    fn deleting_the_chosen_view_goes_back_to_all() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(4);
+
+        assert_eq!(sidebar.delete_view(1), Ok(()));
+
+        assert_eq!(names(&sidebar), ["Juegos"]);
+        assert_eq!(sidebar.selection(), Selection::All);
+        assert_eq!(
+            sketch(&sidebar),
+            vec!["*Todo", "Te necesita", "Mis vistas", "> Juegos (2)"]
+        );
+    }
+
+    #[test]
+    fn deleting_a_view_with_its_project_chosen_goes_back_to_all() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        sidebar.click(5);
+
+        assert_eq!(sidebar.delete_view(0), Ok(()));
+
+        assert_eq!(sidebar.selection(), Selection::All);
+        assert_eq!(sidebar.filter(), Filter::All);
+    }
+
+    #[test]
+    fn deleting_a_view_above_keeps_the_chosen_one_and_its_folder() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.create_view("Consolas").unwrap();
+        sidebar.add_project(2, repo("demo/tres")).unwrap();
+        // Abre Consolas (fila 5) y elige su proyecto (fila 6).
+        sidebar.click(5);
+        sidebar.click(6);
+
+        assert_eq!(sidebar.delete_view(0), Ok(()));
+
+        assert_eq!(
+            sidebar.selection(),
+            Selection::Project {
+                view: 1,
+                project: 0
+            }
+        );
+        assert_eq!(sidebar.scope(), "demo/tres · Consolas");
+        assert_eq!(
+            sketch(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas",
+                "> Vacía (0)",
+                "v Consolas (1)",
+                "*  demo/tres"
+            ]
+        );
+    }
+
+    #[test]
+    fn deleting_a_view_below_keeps_everything_else() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+
+        assert_eq!(sidebar.delete_view(1), Ok(()));
+
+        assert_eq!(sidebar.selection(), Selection::View(0));
+        assert!(sidebar.rows(0)[3].open);
+    }
+
+    #[test]
+    fn a_project_can_be_in_several_views() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert_eq!(sidebar.add_project(1, repo("demo/uno")), Ok(()));
+
+        assert_eq!(ids(&sidebar, 0), ["demo/uno", "demo/dos"]);
+        assert_eq!(ids(&sidebar, 1), ["demo/uno"]);
+    }
+
+    #[test]
+    fn a_project_twice_in_the_same_view_is_refused() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert_eq!(
+            sidebar.add_project(0, repo("demo/dos")),
+            Err(ViewError::ProjectRepeated)
+        );
+        assert_eq!(ids(&sidebar, 0), ["demo/uno", "demo/dos"]);
+        // El mismo id en otro servicio es otro proyecto.
+        assert_eq!(
+            sidebar.add_project(0, ItemRef::new(ServiceId::new("jira"), "demo/dos")),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn removing_the_chosen_project_chooses_its_view() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        sidebar.click(5);
+
+        assert_eq!(sidebar.remove_project(0, 1), Ok(()));
+
+        assert_eq!(ids(&sidebar, 0), ["demo/uno"]);
+        assert_eq!(sidebar.selection(), Selection::View(0));
+    }
+
+    #[test]
+    fn removing_a_project_above_keeps_the_chosen_one() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        sidebar.click(5);
+
+        assert_eq!(sidebar.remove_project(0, 0), Ok(()));
+
+        assert_eq!(
+            sidebar.selection(),
+            Selection::Project {
+                view: 0,
+                project: 0
+            }
+        );
+        assert_eq!(sidebar.scope(), "demo/dos · Juegos");
+    }
+
+    #[test]
+    fn missing_views_and_projects_change_nothing() {
+        let mut sidebar = Sidebar::new(views());
+        let before = sidebar.clone();
+
+        assert_eq!(sidebar.rename_view(2, "Otra"), Err(ViewError::Missing));
+        assert_eq!(sidebar.delete_view(2), Err(ViewError::Missing));
+        assert_eq!(sidebar.delete_view(usize::MAX), Err(ViewError::Missing));
+        assert_eq!(
+            sidebar.add_project(2, repo("demo/tres")),
+            Err(ViewError::Missing)
+        );
+        assert_eq!(sidebar.remove_project(0, 2), Err(ViewError::Missing));
+        assert_eq!(sidebar.remove_project(1, 0), Err(ViewError::Missing));
+        assert_eq!(sidebar, before);
+    }
+
+    #[test]
+    fn errors_are_short_spanish_sentences() {
+        assert_eq!(ViewError::Empty.text(), "La vista necesita un nombre.");
+        assert_eq!(
+            ViewError::Repeated.text(),
+            "Ya hay una vista con ese nombre."
+        );
+        assert_eq!(
+            ViewError::ProjectRepeated.text(),
+            "El proyecto ya está en la vista."
+        );
+        assert_eq!(
+            ViewError::Missing.text(),
+            "La vista o el proyecto ya no está."
+        );
     }
 }

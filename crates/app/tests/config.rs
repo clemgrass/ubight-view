@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use app::config::{ConfigError, Startup, UserConfig, startup};
+use app::config::{ConfigError, Saved, Settings, Startup, UserConfig, startup};
 use app::tabs::{Tab, Tabs};
 use domain::{Bots, ItemRef, ServiceId, View};
 
@@ -123,7 +123,7 @@ fn invalid_config_gives_defaults_a_short_notice_and_no_way_to_save() {
         start.notice.as_deref(),
         Some(
             "No se usa la config: la config no es válida en la línea 3. \
-             Se abre con los valores por defecto."
+             Se abre con los valores por defecto y los cambios no se guardan."
         )
     );
     assert!(!format!("{start:?}").contains(secret));
@@ -144,7 +144,7 @@ fn newer_config_is_not_used_nor_touched() {
         start.notice.as_deref(),
         Some(
             "No se usa la config: la config es de una versión más nueva de ubight-view. \
-             Se abre con los valores por defecto."
+             Se abre con los valores por defecto y los cambios no se guardan."
         )
     );
     assert!(start.config.is_none());
@@ -152,16 +152,16 @@ fn newer_config_is_not_used_nor_touched() {
 }
 
 #[test]
-fn saved_config_reads_back_the_same() {
+fn saving_the_views_just_read_does_not_write() {
     let dir = fresh("save");
     let path = write(&dir, FULL);
     let config = UserConfig::load(path.clone()).unwrap();
 
-    config.save().unwrap();
+    let saved = Settings::file(path.clone()).save_views(&config.views());
 
-    let again = UserConfig::load(path).unwrap();
-    assert_eq!(again, config);
-    assert_eq!(again.views().len(), 2);
+    assert_eq!(saved, Saved::Unchanged);
+    assert_eq!(fs::read_to_string(&path).unwrap(), FULL);
+    assert_eq!(UserConfig::load(path).unwrap(), config);
 }
 
 #[test]

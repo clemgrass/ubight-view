@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use domain::{Timestamp, View};
 
 use crate::cache::{self, Discard, Loaded};
-use crate::config::{self, UserConfig};
+use crate::config::{self, Settings};
 use crate::tabs::Tabs;
 use crate::{Context, Snapshot, demo};
 
@@ -48,8 +48,8 @@ pub struct Start {
     /// Por qué se descartó la caché. No avisa: es desechable (0006). Queda
     /// para la pantalla de salud (0015).
     pub discarded: Option<Discard>,
-    /// La config leída, la única que se puede guardar. `None` en demo.
-    pub config: Option<UserConfig>,
+    /// Si los cambios del usuario se guardan en la config, y dónde (#34).
+    pub settings: Settings,
 }
 
 /// Arma el arranque. Con `demo`, los datos sintéticos y `paths` no se
@@ -65,7 +65,7 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
             notice: None,
             cached_at: None,
             discarded: None,
-            config: None,
+            settings: Settings::memory(None),
         };
     }
     let paths = paths();
@@ -74,6 +74,12 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
         Some(Loaded::Found(cached)) => (cached.snapshot, Some(cached.saved_at), None),
         Some(Loaded::Discarded(why)) => (Snapshot::default(), None, Some(why)),
         Some(Loaded::Missing) | None => (Snapshot::default(), None, None),
+    };
+    // Solo una config que se leyó bien (o que no existe) recibe cambios. Sin
+    // ella, los cambios quedan en memoria y el aviso de arranque lo dice.
+    let settings = match &start.config {
+        Some(config) => Settings::file(config.path().to_owned()),
+        None => Settings::memory(start.notice.clone()),
     };
     Start {
         snapshot,
@@ -87,6 +93,6 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
         notice: start.notice,
         cached_at,
         discarded,
-        config: start.config,
+        settings,
     }
 }

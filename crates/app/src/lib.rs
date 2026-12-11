@@ -15,6 +15,7 @@ pub mod sidebar;
 mod snapshot;
 pub mod start;
 pub mod tabs;
+pub mod views;
 
 pub use context::{Context, Filter, NEW_ALERT_DAYS};
 pub use snapshot::{Capability, Reason, Snapshot, Unavailable};

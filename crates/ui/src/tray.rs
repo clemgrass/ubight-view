@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use app::appearance::Appearance;
 use app::browser::Browser;
+use app::config::{Saved, Settings};
 use app::detail::{self, Detail};
 use app::list::{self, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
@@ -19,6 +20,7 @@ use crate::generated::{
     BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListMove, ListRow,
     MainWindow, PendingTicket, RowKind, SidebarItem, TabItem, Theme,
 };
+use crate::summary::{self, Summary};
 use crate::theme;
 
 /// El estado de la bandeja que dibuja la ventana.
@@ -34,6 +36,10 @@ pub struct Tray {
     palette: theme::Theme,
     /// El botón "Abrir en …" del detalle y su aviso (#65).
     browser: Browser,
+    /// Si el modo y las pestañas se guardan en la config, y su aviso (#34).
+    settings: Settings,
+    /// El resumen arriba de las pestañas. `None` en `--demo` (#29).
+    summary: Option<Summary>,
     /// Ancho de la ventana en píxeles lógicos.
     width: f32,
 }
@@ -44,7 +50,9 @@ pub type Shared = Rc<RefCell<Tray>>;
 impl Tray {
     /// Arranca con el panel izquierdo, las pestañas, los datos, el contexto,
     /// los anchos de referencia, el lanzador del navegador y el modo pedido:
-    /// `Some` lo fija (`--dark` o la config); `None` sigue al sistema.
+    /// `Some` lo fija (`--dark` o la config); `None` sigue al sistema. Fijarlo
+    /// así no guarda nada. `settings` guarda lo que el usuario cambia y
+    /// `summary` es `None` en `--demo`.
     #[allow(
         clippy::too_many_arguments,
         reason = "un argumento por pieza del estado; main los arma uno a uno"
@@ -58,6 +66,8 @@ impl Tray {
         browser: Browser,
         dark: Option<bool>,
         system_dark: bool,
+        settings: Settings,
+        summary: Option<Summary>,
     ) -> Self {
         let mut appearance = Appearance::follow(system_dark);
         if let Some(dark) = dark {
@@ -72,8 +82,50 @@ impl Tray {
             context,
             palette,
             browser,
+            settings,
+            summary,
             width: 0.0,
         }
+    }
+
+    /// El botón de modo: cambia al otro y lo guarda (#34).
+    pub fn toggle_mode(&mut self) {
+        self.appearance.toggle();
+        let saved = self.settings.save_mode(self.appearance.is_dark());
+        self.report(saved);
+    }
+
+    /// La `×` de la pestaña `index`. Si no quitó nada, no guarda.
+    pub fn close_tab(&mut self, index: usize) {
+        if self.tabs.close(index) {
+            self.save_tabs();
+        }
+    }
+
+    /// La pestaña quitada `index` de la franja del `+`. Si no agregó nada,
+    /// no guarda.
+    pub fn add_tab(&mut self, index: usize) {
+        if self.tabs.add(index) {
+            self.save_tabs();
+        }
+    }
+
+    fn save_tabs(&mut self) {
+        let saved = self.settings.save_tabs(&self.tabs);
+        self.report(saved);
+    }
+
+    /// Un guardado que falló también va a stderr, como el aviso de arranque.
+    fn report(&self, saved: Saved) {
+        if let (Saved::Failed, Some(notice)) = (saved, self.settings.notice()) {
+            eprintln!("ubight-view: {notice}");
+        }
+    }
+
+    /// El texto del resumen, o `None` en `--demo`.
+    fn summary_text(&self) -> Option<String> {
+        self.summary
+            .map(|s| summary::text(self.settings.notice(), s.cached_at, s.now))
     }
 
     /// La lista de la pestaña elegida con el filtro del panel izquierdo, con
@@ -128,7 +180,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_mode_clicked(f),
         |t| {
-            t.appearance.toggle();
+            t.toggle_mode();
         },
     );
     on_index(
@@ -160,7 +212,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_tab_closed(f),
         |t, index| {
-            t.tabs.close(index);
+            t.close_tab(index);
         },
     );
     on(
@@ -176,7 +228,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_add_chosen(f),
         |t, index| {
-            t.tabs.add(index);
+            t.add_tab(index);
         },
     );
     on_index(
@@ -323,6 +375,12 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     window.set_dark(dark);
     if !tray.appearance.follows_system() {
         window.invoke_pin_scheme(dark);
+    }
+    // Sin --demo, el resumen con el aviso de la config, que cambia si un
+    // guardado falla (#34). En demo no sale (#29).
+    if let Some(text) = tray.summary_text() {
+        window.set_summary(text.into());
+        window.set_has_summary(true);
     }
 
     let needs_you = needs::count(&tray.snapshot, &tray.context);
@@ -531,5 +589,139 @@ fn detail_data(detail: Detail, notice: Option<&str>) -> DetailData {
         fields: ModelRc::new(VecModel::from(fields)),
         groupings: ModelRc::new(VecModel::from(groupings)),
         pending: ModelRc::new(VecModel::from(pending)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use app::config::Settings;
+    use app::{Timestamp, demo};
+
+    use super::*;
+    use crate::browser::XdgOpen;
+
+    /// Una carpeta vacía para el test `name`, en el `target/` del workspace.
+    /// Nunca la config real del usuario.
+    fn fresh(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/tmp/ui-tray")
+            .join(name);
+        if dir.exists() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Una bandeja como sin `--demo` (con resumen), o como con `--demo`.
+    fn tray(settings: Settings, demo_mode: bool) -> Tray {
+        let summary = (!demo_mode).then_some(Summary {
+            cached_at: None,
+            now: Timestamp::from_unix_seconds(0),
+        });
+        Tray::new(
+            Sidebar::new(demo::views()),
+            Tabs::default(),
+            Snapshot::default(),
+            demo::context(),
+            theme::Theme::parse(theme::SALVIA).unwrap(),
+            Browser::new(Box::new(XdgOpen::default()), true),
+            None,
+            false,
+            settings,
+            summary,
+        )
+    }
+
+    fn config(path: &Path) -> String {
+        fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn the_mode_button_saves_the_mode() {
+        let path = fresh("mode").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.toggle_mode();
+
+        assert!(tray.appearance.is_dark());
+        assert!(
+            config(&path).contains("mode = \"dark\""),
+            "{}",
+            config(&path)
+        );
+    }
+
+    #[test]
+    fn closing_and_adding_a_tab_saves_the_open_ones() {
+        let path = fresh("tabs").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.close_tab(0);
+        assert!(
+            config(&path)
+                .contains("tabs = [\"pull-requests\", \"groupings\", \"checks\", \"security\"]"),
+            "{}",
+            config(&path)
+        );
+
+        tray.add_tab(0);
+        assert!(config(&path).contains("tabs = [\"tickets\", \"pull-requests\""));
+    }
+
+    #[test]
+    fn a_tab_click_that_changes_nothing_does_not_write() {
+        let dir = fresh("tabs_nothing");
+        let path = dir.join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.close_tab(9);
+        tray.add_tab(0);
+
+        assert!(!path.exists());
+    }
+
+    /// Lo que arma `main` con `--demo`: `start::open` da `Settings` en
+    /// memoria (lo prueba `app`) y no hay resumen.
+    #[test]
+    fn demo_changes_stay_in_memory() {
+        let start = app::start::open(true, || panic!("--demo pidió las rutas"), demo::now());
+        let mut tray = tray(start.settings, true);
+
+        tray.toggle_mode();
+        tray.close_tab(0);
+
+        assert!(tray.appearance.is_dark());
+        assert_eq!(tray.tabs.open().len(), 4);
+        assert!(!tray.settings.saves());
+        assert_eq!(tray.settings.notice(), None);
+        assert_eq!(tray.summary_text(), None);
+    }
+
+    #[test]
+    fn a_failed_save_shows_its_notice_in_the_summary() {
+        let dir = fresh("failed");
+        // Un archivo donde va la carpeta: guardar falla aunque corra como
+        // root.
+        let blocker = dir.join("carpeta-tapada");
+        fs::write(&blocker, "").unwrap();
+        let mut tray = tray(Settings::file(blocker.join("config.toml")), false);
+
+        tray.toggle_mode();
+
+        assert!(tray.appearance.is_dark(), "el cambio sigue en memoria");
+        let text = tray.summary_text().unwrap();
+        assert!(
+            text.starts_with(
+                "No se pudo guardar la config. El cambio dura hasta que cierres la app. "
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("carpeta-tapada"), "sin la ruta: {text}");
     }
 }

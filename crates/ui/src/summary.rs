@@ -10,6 +10,16 @@ use app::Timestamp;
 pub const NO_SOURCE: &str =
     "Todavía no hay una fuente de datos. Abre la app con --demo para ver datos de prueba.";
 
+/// Con qué se arma el resumen sin `--demo`. El aviso lo pone la config al
+/// dibujar: cambia si un guardado falla (#34).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Summary {
+    /// Cuándo se guardó la caché que se muestra.
+    pub cached_at: Option<Timestamp>,
+    /// El reloj al abrir.
+    pub now: Timestamp,
+}
+
 /// El resumen sin `--demo`: el aviso de la config primero si lo hay (#32), y
 /// después la fecha de la caché que se muestra (#33) o `NO_SOURCE`.
 pub fn text(notice: Option<&str>, cached_at: Option<Timestamp>, now: Timestamp) -> String {
