@@ -2,7 +2,7 @@
 //! puras, sin IO. Reemplaza a las notificaciones de los servicios.
 
 use crate::check::CheckStatus;
-use crate::common::{Person, ServiceId, Timestamp};
+use crate::common::{ItemRef, Person, ServiceId};
 use crate::pull_request::{PullRequest, PullRequestState, ReviewDecision};
 use crate::security::{AlertStatus, SecurityAlert};
 use crate::ticket::{Ticket, TicketStatus};
@@ -88,17 +88,18 @@ pub fn ticket_needs(ticket: &Ticket, me: &Me) -> Option<Need> {
     (mine && ticket.state.status == TicketStatus::InProgress).then_some(Need::TicketInProgress)
 }
 
-/// `NewAlert` si la alerta está abierta y se creó en `since` o después.
+/// `NewAlert` si la alerta está abierta y no está en `seen`, las alertas que
+/// ya vi (#74). Sin nada visto, toda alerta abierta es nueva.
 ///
-/// `since` lo elige quien llama: hoy, el reloj menos una ventana (`app`).
-pub fn alert_needs(alert: &SecurityAlert, since: Timestamp) -> Option<Need> {
-    (alert.state.status == AlertStatus::Open && alert.created_at >= since).then_some(Need::NewAlert)
+/// `seen` lo arma quien llama con lo que guardó (`app`).
+pub fn alert_needs(alert: &SecurityAlert, seen: &[ItemRef]) -> Option<Need> {
+    (alert.state.status == AlertStatus::Open && !seen.contains(&alert.id)).then_some(Need::NewAlert)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ItemRef;
+    use crate::common::Timestamp;
     use crate::pull_request::{Author, Mergeable};
     use crate::security::{AlertKind, AlertState};
     use crate::ticket::TicketState;
@@ -397,27 +398,51 @@ mod tests {
         }
     }
 
-    const SINCE: Timestamp = Timestamp::from_unix_seconds(1_000);
+    fn seen(ids: &[&str]) -> Vec<ItemRef> {
+        ids.iter().map(|id| ItemRef::new(github(), *id)).collect()
+    }
 
     #[test]
-    fn open_alert_created_after_since_is_new() {
+    fn open_alert_not_seen_is_new() {
+        let others = seen(&["demo/repo/dependabot/2"]);
+
         assert_eq!(
-            alert_needs(&alert(AlertStatus::Open, 2_000), SINCE),
+            alert_needs(&alert(AlertStatus::Open, 2_000), &others),
             Some(Need::NewAlert)
         );
     }
 
     #[test]
-    fn open_alert_created_right_at_since_is_new() {
+    fn with_nothing_seen_every_open_alert_is_new() {
+        // El primer arranque: no importa cuándo se creó.
         assert_eq!(
-            alert_needs(&alert(AlertStatus::Open, 1_000), SINCE),
+            alert_needs(&alert(AlertStatus::Open, 0), &[]),
             Some(Need::NewAlert)
         );
     }
 
     #[test]
-    fn old_or_closed_alert_is_not_new() {
-        assert_eq!(alert_needs(&alert(AlertStatus::Open, 999), SINCE), None);
-        assert_eq!(alert_needs(&alert(AlertStatus::Closed, 2_000), SINCE), None);
+    fn seen_alert_is_not_new() {
+        let seen = seen(&["demo/repo/dependabot/2", "demo/repo/dependabot/1"]);
+
+        assert_eq!(alert_needs(&alert(AlertStatus::Open, 2_000), &seen), None);
+    }
+
+    #[test]
+    fn closed_alert_is_not_new() {
+        assert_eq!(alert_needs(&alert(AlertStatus::Closed, 2_000), &[]), None);
+    }
+
+    #[test]
+    fn the_same_id_seen_in_another_service_does_not_count() {
+        let elsewhere = [ItemRef::new(
+            ServiceId::new("jira"),
+            "demo/repo/dependabot/1",
+        )];
+
+        assert_eq!(
+            alert_needs(&alert(AlertStatus::Open, 2_000), &elsewhere),
+            Some(Need::NewAlert)
+        );
     }
 }
