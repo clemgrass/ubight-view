@@ -3,12 +3,14 @@
 // app::list y avisa con clicked. Todo es texto plano: lo que viene de un
 // servicio no se interpreta. Se elige con clic; con el teclado la elige
 // RowList, que es la parada de foco (#66). La elegida va en sel y, con el foco
-// en la lista, lleva el anillo (focused).
+// en la lista, lleva el anillo (focused). Una archivada va atenuada, con
+// Desarchivar (#35).
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 import { Chip, ChipItem, ChipTone } from "chip.slint";
 import { BlockBar, BlockKind } from "block-bar.slint";
+import { Button } from "button.slint";
 
 export { ChipItem, ChipTone, BlockKind }
 
@@ -21,6 +23,7 @@ export struct ListRow {
     percent: string,
     blocks: [BlockKind],
     selected: bool,
+    archived: bool,
 }
 
 export component ListRowView {
@@ -28,17 +31,27 @@ export component ListRowView {
     // Si dibuja el anillo del foco: es la elegida y la lista tiene el foco.
     in property <bool> focused;
     callback clicked();
+    // Desarchivar, en una fila archivada.
+    callback unarchive();
 
     accessible-role: list-item;
     accessible-label: root.item.title;
     accessible-item-selectable: true;
     accessible-item-selected: root.item.selected;
+    accessible-description: root.item.archived ? "Archivado" : "";
     accessible-action-default => { root.clicked(); }
 
     Rectangle {
         background: root.item.selected ? Theme.sel : touch.has-hover ? Theme.hover : transparent;
         border-width: root.focused ? Metrics.focus-ring : 0;
         border-color: Theme.accent;
+    }
+
+    // Debajo del contenido: así Desarchivar recibe su clic y el resto de la
+    // fila elige.
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 
     VerticalLayout {
@@ -57,7 +70,7 @@ export component ListRowView {
 
                 Text {
                     text: root.item.title;
-                    color: Theme.text;
+                    color: root.item.archived ? Theme.muted : Theme.text;
                     font-size: Metrics.font-14;
                     font-weight: Metrics.weight-semibold;
                     overflow: elide;
@@ -76,6 +89,16 @@ export component ListRowView {
                 font-size: Metrics.font-12;
                 vertical-alignment: top;
             }
+
+            if root.item.archived: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Desarchivar";
+                    label: "Desarchivar " + root.item.title;
+                    quiet: true;
+                    clicked => { root.unarchive(); }
+                }
+            }
         }
 
         if root.item.has-bar: BlockBar {
@@ -89,11 +112,6 @@ export component ListRowView {
                 item: chip;
             }
         }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 
     // Separador de filas.

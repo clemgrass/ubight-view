@@ -1,5 +1,5 @@
-//! Con qué abre la bandeja: el demo, o la config y la caché del usuario
-//! (#32, #33).
+//! Con qué abre la bandeja: el demo, o la config, la caché y el estado del
+//! usuario (#32, #33, #35).
 //!
 //! `--demo` no pide ni las rutas: no lee ni escribe la config, la caché ni
 //! el estado del usuario. Sin `--demo`, la caché se muestra antes de
@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use domain::{Timestamp, View};
 
+use crate::arrange::{self, Arrangement, StateFile};
 use crate::cache::{self, Discard, Loaded};
 use crate::config::{self, Settings};
 use crate::tabs::Tabs;
@@ -50,6 +51,11 @@ pub struct Start {
     pub discarded: Option<Discard>,
     /// Si los cambios del usuario se guardan en la config, y dónde (#34).
     pub settings: Settings,
+    /// El orden manual y lo archivado (#35), sin las marcas de lo que ya
+    /// volvió.
+    pub arrangement: Arrangement,
+    /// Dónde se guardan el orden y lo archivado.
+    pub state: StateFile,
 }
 
 /// Arma el arranque. Con `demo`, los datos sintéticos y `paths` no se
@@ -66,6 +72,8 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
             cached_at: None,
             discarded: None,
             settings: Settings::memory(None),
+            arrangement: Arrangement::default(),
+            state: StateFile::memory(),
         };
     }
     let paths = paths();
@@ -75,6 +83,16 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
         Some(Loaded::Discarded(why)) => (Snapshot::default(), None, Some(why)),
         Some(Loaded::Missing) | None => (Snapshot::default(), None, None),
     };
+    // Lo que volvió con actividad nueva se borra en memoria. El archivo se
+    // corrige en el próximo guardado: abrir nunca escribe.
+    let (mut arrangement, state) = match paths.state.as_deref() {
+        Some(dir) => (
+            arrange::load(dir),
+            StateFile::file(dir.join(store::STATE_FILE)),
+        ),
+        None => (Arrangement::default(), StateFile::memory()),
+    };
+    arrangement.expire(&snapshot);
     // Solo una config que se leyó bien (o que no existe) recibe cambios. Sin
     // ella, los cambios quedan en memoria y el aviso de arranque lo dice.
     let settings = match &start.config {
@@ -94,5 +112,7 @@ pub fn open(demo: bool, paths: impl FnOnce() -> Paths, now: Timestamp) -> Start 
         cached_at,
         discarded,
         settings,
+        arrangement,
+        state,
     }
 }

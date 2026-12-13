@@ -1,4 +1,4 @@
-# Guion de evidencia de la lista con flechas (#66, actualizado en #34). Solo teclado.
+# Guion de evidencia de la lista con flechas (#66, actualizado en #34 y #35). Solo teclado.
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/flechas.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -169,7 +169,8 @@ dark = true
 [[step]]
 capture = "09-oscuro-con-foco"
 
-# Tab sale de la lista de una vez: llega a "Abrir en …" del detalle.
+# Tab sale de la lista de una vez: llega a Subir, el primer botón del
+# detalle (#35).
 [[step]]
 key = "tab"
 

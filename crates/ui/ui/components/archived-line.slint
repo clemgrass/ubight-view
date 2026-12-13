@@ -1,0 +1,79 @@
+// La línea "N archivados" al final de la lista (#35): abre y cierra los
+// archivados. Sin lógica: dibuja el texto de app::list y avisa con clicked.
+// Va fuera del scroll de la lista, así siempre se ve. Toma el foco con Tab y
+// se activa con Enter o Espacio, como Button. Avisa con focus-changed si
+// tiene el foco: si la línea se va con él, main.slint lo pasa a la lista.
+
+import { Theme } from "../tokens/theme.slint";
+import { Metrics } from "../tokens/metrics.slint";
+import { Icon, Icons } from "icon.slint";
+
+export component ArchivedLine {
+    // "3 archivados" o "1 archivado".
+    in property <string> text;
+    // Si los archivados se ven.
+    in property <bool> open;
+    callback clicked();
+    callback focus-changed(focused: bool);
+
+    min-height: Metrics.row-min-height;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        // El anillo sale con el teclado y no con el mouse.
+        focus-on-click: false;
+        focus-gained => { root.focus-changed(true); }
+        focus-lost => { root.focus-changed(false); }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            background: touch.has-hover ? Theme.hover : transparent;
+            border-width: focus.has-focus ? Metrics.focus-ring : 0;
+            border-color: Theme.accent;
+        }
+
+        // Separa la línea de las filas de arriba.
+        Rectangle {
+            y: 0;
+            height: Metrics.hairline;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            padding-left: Metrics.space-14;
+            padding-right: Metrics.space-14;
+            spacing: Metrics.space-6;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    path: root.open ? Icons.chevron-down : Icons.chevron-right;
+                    color: Theme.muted;
+                    size: Metrics.icon-12;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                color: Theme.muted;
+                font-size: Metrics.font-12;
+                vertical-alignment: center;
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}

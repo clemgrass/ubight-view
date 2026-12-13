@@ -103,6 +103,9 @@ pub struct Tabs {
     adding: bool,
     /// La fila elegida de cada pestaña que la tiene.
     chosen: Vec<(Tab, ItemRef)>,
+    /// Si la línea "N archivados" está abierta (#35). Una sola para todas
+    /// las pestañas y listas; no se guarda.
+    show_archived: bool,
 }
 
 impl Default for Tabs {
@@ -113,6 +116,7 @@ impl Default for Tabs {
             active: Tab::Tickets,
             adding: false,
             chosen: Vec::new(),
+            show_archived: false,
         }
     }
 }
@@ -247,6 +251,16 @@ impl Tabs {
             .map(|(_, id)| id)
     }
 
+    /// Si la lista muestra lo archivado, al final (#35).
+    pub fn shows_archived(&self) -> bool {
+        self.show_archived
+    }
+
+    /// La línea "N archivados": la abre o la cierra.
+    pub fn toggle_show_archived(&mut self) {
+        self.show_archived = !self.show_archived;
+    }
+
     /// El `+`: abre o cierra la franja.
     pub fn toggle_adding(&mut self) {
         self.adding = !self.adding;
@@ -307,6 +321,22 @@ mod tests {
         );
         assert!(tabs.addable().is_empty());
         assert!(!tabs.is_adding());
+    }
+
+    // --- La línea de archivados (#35) ---
+
+    #[test]
+    fn the_archived_line_starts_closed_and_toggles_for_every_tab() {
+        let mut tabs = Tabs::default();
+        assert!(!tabs.shows_archived());
+
+        tabs.toggle_show_archived();
+        assert!(tabs.shows_archived());
+        tabs.select(1);
+        assert!(tabs.shows_archived(), "una sola para todas las pestañas");
+
+        tabs.toggle_show_archived();
+        assert!(!tabs.shows_archived());
     }
 
     // --- Desde la config (#32) ---

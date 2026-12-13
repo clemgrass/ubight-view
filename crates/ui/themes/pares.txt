@@ -51,6 +51,8 @@ accent_text hover 4.5
 # Cuánto sube, en la caja de la agrupación del detalle (#30).
 strong bg2 4.5
 btn_text btn 4.5
+# Desarchivar, un botón silencioso, en una fila archivada elegida (#35).
+text2 sel 4.5
 
 # Elementos (3)
 # Bloque cerrado, borde del bloque con PR y barra del chip.

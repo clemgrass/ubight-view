@@ -8,6 +8,8 @@ import { Metrics } from "../tokens/metrics.slint";
 
 export component Button {
     in property <string> text;
+    // Lo que lee un lector de pantalla. Por defecto, el texto (#35).
+    in property <string> label: root.text;
     in property <bool> quiet;
     // Cuando pasa a true, o si nace en true, toma el foco del teclado (#34).
     in property <bool> take-focus;
@@ -15,7 +17,7 @@ export component Button {
 
     min-height: Metrics.button-min-height;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
 
     init => {

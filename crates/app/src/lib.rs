@@ -1,6 +1,7 @@
 //! Estado de la bandeja, ciclo de refresco y mods. Sin GUI.
 
 pub mod appearance;
+pub mod arrange;
 pub mod browser;
 pub mod cache;
 pub mod config;

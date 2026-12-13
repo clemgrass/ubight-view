@@ -149,7 +149,7 @@ pub(crate) fn write_atomic(
 }
 
 /// La carpeta de `path` y su temporal, `.<nombre>.tmp`.
-fn parts(path: &Path) -> io::Result<(&Path, PathBuf)> {
+pub(crate) fn parts(path: &Path) -> io::Result<(&Path, PathBuf)> {
     let Some(name) = path.file_name() else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
@@ -167,7 +167,7 @@ fn parts(path: &Path) -> io::Result<(&Path, PathBuf)> {
 /// Cubre todo lo que sigue: dos instancias que guardan a la vez se turnan y
 /// ninguna toca el temporal de la otra. Se suelta al cerrar la carpeta que
 /// devuelve, también si algo falla.
-fn lock_dir(dir: &Path, lock: Lock) -> io::Result<File> {
+pub(crate) fn lock_dir(dir: &Path, lock: Lock) -> io::Result<File> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let folder = File::open(dir)?;
     match lock {
@@ -182,7 +182,7 @@ fn lock_dir(dir: &Path, lock: Lock) -> io::Result<File> {
 
 /// Con el lock de `folder` tomado: escribe `tmp`, lo renombra sobre `path`
 /// y baja la carpeta a disco. Si algo falla, borra el temporal.
-fn replace(
+pub(crate) fn replace(
     path: &Path,
     tmp: &Path,
     bytes: &[u8],

@@ -6,6 +6,7 @@ use domain::{
     Need, PullRequest, SecurityAlert, Ticket, alert_needs, pull_request_needs, ticket_needs,
 };
 
+use crate::arrange::Arrangement;
 use crate::list::{self, Chip, SEPARATOR, Tone, chip};
 use crate::tabs::Tab;
 use crate::{Context, Filter, Snapshot};
@@ -49,10 +50,10 @@ pub(crate) fn reasons(needs: &[Need]) -> String {
 
 /// El número de "Te necesita" en el panel izquierdo: la suma de las filas de
 /// las cinco pestañas con ese filtro, estén o no abiertas.
-pub fn count(snapshot: &Snapshot, context: &Context) -> usize {
+pub fn count(snapshot: &Snapshot, context: &Context, arrangement: &Arrangement) -> usize {
     Tab::ALL
         .iter()
-        .map(|&tab| list::count(tab, snapshot, context, &Filter::NeedsYou))
+        .map(|&tab| list::count(tab, snapshot, context, &Filter::NeedsYou, arrangement))
         .sum()
 }
 
@@ -64,7 +65,10 @@ mod tests {
 
     #[test]
     fn demo_needs_you_eight_times() {
-        assert_eq!(count(&demo::snapshot(), &demo::context()), 8);
+        assert_eq!(
+            count(&demo::snapshot(), &demo::context(), &Arrangement::default()),
+            8
+        );
     }
 
     #[test]
@@ -75,7 +79,7 @@ mod tests {
             .map(|&tab| List::of(tab, &s, &cx, &Filter::NeedsYou).rows.len())
             .sum();
 
-        assert_eq!(count(&s, &cx), rows);
+        assert_eq!(count(&s, &cx, &Arrangement::default()), rows);
     }
 
     #[test]
@@ -89,8 +93,20 @@ mod tests {
             .filter(|p| !producto.contains(&p.project))
             .count();
 
-        assert_eq!(count(&s, &cx), 8);
+        assert_eq!(count(&s, &cx, &Arrangement::default()), 8);
         assert_eq!(outside, 2);
+    }
+
+    #[test]
+    fn archived_pieces_do_not_count() {
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let mut arrangement = Arrangement::default();
+        let pr = list::pull_requests(&s, &Filter::NeedsYou)
+            .next()
+            .expect("el demo tiene PRs que te necesitan");
+        arrangement.archive(&pr.id, cx.now, pr.updated_at);
+
+        assert_eq!(count(&s, &cx, &arrangement), 7);
     }
 
     #[test]
@@ -98,8 +114,15 @@ mod tests {
         let mut s = demo::snapshot();
         s.me = domain::Me::default();
         // Sin "yo", solo quedan las alertas nuevas.
-        assert_eq!(count(&s, &demo::context()), 3);
-        assert_eq!(count(&Snapshot::default(), &demo::context()), 0);
+        assert_eq!(count(&s, &demo::context(), &Arrangement::default()), 3);
+        assert_eq!(
+            count(
+                &Snapshot::default(),
+                &demo::context(),
+                &Arrangement::default()
+            ),
+            0
+        );
     }
 
     #[test]

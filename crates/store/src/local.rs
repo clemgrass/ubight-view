@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cache::Cache;
 use crate::error::Error;
-use crate::file::{Lock, write_atomic};
+use crate::file::{Lock, lock_dir, parts, replace, write_atomic};
 use crate::state::State;
 
 /// El nombre de la caché dentro de la carpeta del estado.
@@ -90,6 +90,45 @@ pub fn save_state(path: &Path, state: &State) -> Result<(), Error> {
     save(path, STATE_VERSION, state).map_err(Error::WriteState)
 }
 
+/// Lee el estado de `path`, le aplica `change` y lo guarda si cambió: lo
+/// que usa la app cuando el usuario mueve o archiva algo (#35). Devuelve si
+/// escribió.
+///
+/// El lock de la carpeta cubre la lectura y la escritura, como `update` de
+/// la config: con el lock tomado lee de nuevo y aplica `change` otra vez, por
+/// si otra instancia escribió entre medio. Un estado que falta o que se
+/// descarta (otra versión, dañado) cuenta como vacío y se reemplaza: es
+/// desechable (0015). Sin cambio no crea ni la carpeta.
+pub fn update_state(path: &Path, change: impl Fn(&mut State)) -> Result<bool, Error> {
+    if changed(path, &change).is_none() {
+        return Ok(false);
+    }
+    write_state(path, &change).map_err(Error::WriteState)
+}
+
+/// El estado de `path` con `change` aplicado, o `None` si queda igual.
+fn changed(path: &Path, change: &impl Fn(&mut State)) -> Option<State> {
+    let before = match load(path, STATE_VERSION) {
+        Loaded::Found(state) => state,
+        Loaded::Missing | Loaded::Discarded(_) => State::default(),
+    };
+    let mut after = before.clone();
+    change(&mut after);
+    (after != before).then_some(after)
+}
+
+/// `update_state` con el lock tomado.
+fn write_state(path: &Path, change: &impl Fn(&mut State)) -> io::Result<bool> {
+    let (dir, tmp) = parts(path)?;
+    let folder = lock_dir(dir, Lock::Wait)?;
+    let Some(state) = changed(path, change) else {
+        return Ok(false);
+    };
+    let bytes = serialize(STATE_VERSION, &state)?;
+    replace(path, &tmp, &bytes, &folder, &mut || {})?;
+    Ok(true)
+}
+
 /// Lo que se escribe: la versión primero.
 #[derive(Serialize)]
 struct Envelope<'a, T> {
@@ -132,8 +171,12 @@ fn load<T: DeserializeOwned>(path: &Path, current: u32) -> Loaded<T> {
 }
 
 fn save<T: Serialize>(path: &Path, version: u32, data: &T) -> io::Result<()> {
-    // Serializar estos tipos no falla; si fallara, el mensaje no sale.
-    let bytes = serde_json::to_vec(&Envelope { version, data })
-        .map_err(|_| io::Error::other("no se pudo serializar"))?;
+    let bytes = serialize(version, data)?;
     write_atomic(path, &bytes, Lock::Wait, &mut || {})
+}
+
+fn serialize<T: Serialize>(version: u32, data: &T) -> io::Result<Vec<u8>> {
+    // Serializar estos tipos no falla; si fallara, el mensaje no sale.
+    serde_json::to_vec(&Envelope { version, data })
+        .map_err(|_| io::Error::other("no se pudo serializar"))
 }

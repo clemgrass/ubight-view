@@ -1,6 +1,6 @@
 // Ventana de ubight-view: los tres paneles de la bandeja (#28), las pestañas
-// del centro (#29), el detalle de la fila elegida (#30) y la lista con
-// flechas (#66).
+// del centro (#29), el detalle de la fila elegida (#30), la lista con
+// flechas (#66) y el orden manual y el archivado (#35).
 // Sin lógica (0017): los anchos, las filas, las pestañas, el detalle y el modo
 // los decide app y los llena Rust; la ventana avisa con callbacks.
 
@@ -12,14 +12,15 @@ import { RowAction, RowFocus, RowKind, SidebarItem } from "components/sidebar-ro
 import { Splitter } from "components/splitter.slint";
 import { TabItem, TabStrip } from "components/tab-strip.slint";
 import { BlockKind, ChipItem, ChipTone, ListRow } from "components/list-row.slint";
-import { ListMove, RowList } from "components/row-list.slint";
+import { ListMove, ListShift, RowList } from "components/row-list.slint";
+import { ArchivedLine } from "components/archived-line.slint";
 import { Notice } from "components/notice.slint";
 import { Button } from "components/button.slint";
 import { Icons } from "components/icon.slint";
 import { IconButton } from "components/icon-button.slint";
 import { DetailData, DetailField, DetailGrouping, DetailPane, PendingTicket } from "components/detail.slint";
 
-export { Theme, RowAction, RowFocus, RowKind, SidebarItem, TabItem, ListRow, ListMove, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
+export { Theme, RowAction, RowFocus, RowKind, SidebarItem, TabItem, ListRow, ListMove, ListShift, ChipItem, ChipTone, BlockKind, DetailData, DetailField, DetailGrouping, PendingTicket }
 
 export component MainWindow inherits Window {
     // El aviso de que no hay fuente de datos. Con --demo no sale.
@@ -47,6 +48,12 @@ export component MainWindow inherits Window {
     in property <[string]> notices;
     in property <string> empty-text;
     in property <bool> has-empty;
+    // La línea "N archivados" (#35): su texto, si se ve y si está abierta.
+    in property <string> archived-text;
+    in property <bool> has-archived;
+    in property <bool> archived-open;
+    // Si la línea tiene el foco: si se va con él, la lista lo toma.
+    property <bool> archived-line-focused;
     // El detalle de la fila elegida (app::detail) y si el panel se ve
     // (app::panes).
     in property <DetailData> detail;
@@ -85,6 +92,14 @@ export component MainWindow inherits Window {
     callback detail-toggled();
     // "Abrir en GitHub" del detalle (#65).
     callback open-clicked();
+    // Mover la fila elegida: Alt+↑ y Alt+↓ en la lista, o Subir y Bajar del
+    // detalle (#35).
+    callback shift-requested(direction: ListShift);
+    // Archivar o Desarchivar del detalle.
+    callback archive-clicked();
+    // La línea "N archivados" y el Desarchivar de una fila archivada.
+    callback archived-line-clicked();
+    callback list-unarchived(index: int);
 
     // Cuando la persona elige un modo, alinea los widgets de Slint
     // (AboutSlint) con él. Escribir Palette.color-scheme corta el enlace con
@@ -197,12 +212,38 @@ export component MainWindow inherits Window {
                 }
 
                 // Una sola parada de foco: Tab entra y el siguiente sale (#66).
-                RowList {
+                list := RowList {
                     vertical-stretch: 1;
                     rows: root.list-rows;
                     chosen-row: root.chosen-row;
                     row-clicked(index) => { root.list-row-clicked(index); }
                     moved(step) => { root.list-moved(step); }
+                    shifted(direction) => { root.shift-requested(direction); }
+                    // El botón se va con el archivado: Rust deja la fila
+                    // elegida, y la lista se desplaza hasta ella y toma el
+                    // foco.
+                    unarchived(index) => {
+                        root.list-unarchived(index);
+                        self.show-chosen();
+                        self.focus-list();
+                    }
+                    // Si la línea se va con el foco (un clic en una pestaña
+                    // o una vista sin archivados), la lista lo toma y no se
+                    // pierde.
+                    property <bool> archived-shown: root.has-archived;
+                    changed archived-shown => {
+                        if (!self.archived-shown && root.archived-line-focused) {
+                            root.archived-line-focused = false;
+                            self.focus-list();
+                        }
+                    }
+                }
+
+                if root.has-archived: ArchivedLine {
+                    text: root.archived-text;
+                    open: root.archived-open;
+                    clicked => { root.archived-line-clicked(); }
+                    focus-changed(focused) => { root.archived-line-focused = focused; }
                 }
             }
         }
@@ -223,6 +264,15 @@ export component MainWindow inherits Window {
             detail: root.detail;
             about-clicked => { root.show-about = true; }
             open-clicked => { root.open-clicked(); }
+            raise-clicked => {
+                root.shift-requested(ListShift.up);
+                list.show-chosen();
+            }
+            lower-clicked => {
+                root.shift-requested(ListShift.down);
+                list.show-chosen();
+            }
+            archive-clicked => { root.archive-clicked(); }
         }
 
         // El botón que oculta y muestra el detalle. Es uno solo y nunca se
