@@ -1,4 +1,4 @@
-# Guion de evidencia del detalle y la barra de la agrupación (#30, actualizado en #66 y #34).
+# Guion de evidencia del detalle y la barra de la agrupación (#30, actualizado en #66, #34 y #35).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/detalle.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -174,10 +174,20 @@ key = "down"
 [[step]]
 capture = "12-fila-con-flecha"
 
-# Dos Tab más: Tab sale de la lista de una vez y pasa por "Abrir en GitHub"
-# del pie del detalle (#65) hasta la × del detalle. Enter lo oculta y el foco
-# sigue en el mismo botón, ahora "Mostrar el detalle" junto al alcance.
-# Espacio lo vuelve a mostrar, con el foco en la ×.
+# Cinco Tab más: Tab sale de la lista de una vez y pasa por Subir, Bajar y
+# Archivar (#35), y por "Abrir en GitHub" del pie del detalle (#65), hasta la
+# × del detalle. Enter lo oculta y el foco sigue en el mismo botón, ahora
+# "Mostrar el detalle" junto al alcance. Espacio lo vuelve a mostrar, con el
+# foco en la ×.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
 [[step]]
 key = "tab"
 

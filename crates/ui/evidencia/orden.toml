@@ -1,0 +1,217 @@
+# Guion de evidencia del orden manual y el archivado (#35): mover con Alt+↑ y
+# Alt+↓ y con Subir y Bajar del detalle, archivar, la línea "1 archivado",
+# abrirla y desarchivar.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/orden.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-13-orden-archivado-design.md
+#
+# Solo teclado: no depende del tamaño de la ventana. Tab pasa por el menú y el
+# modo (2), el + de "MIS VISTAS" y los tres íconos de cada vista del demo
+# (10), las cinco pestañas con su × (10) y el + (1); el 24 llega a la lista,
+# una sola parada de foco (#66).
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicio"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+# Abajo dos veces: la segunda fila, "Barra de bloques en el detalle".
+[[step]]
+key = "down"
+
+[[step]]
+key = "down"
+
+[[step]]
+capture = "02-elegida-la-segunda"
+
+# Alt+↑: sube a la primera. Sigue elegida y con el anillo.
+[[step]]
+key = "alt+up"
+
+[[step]]
+capture = "03-alt-arriba-la-sube"
+
+# Alt+↑ en la primera no hace nada.
+[[step]]
+key = "alt+up"
+
+# Alt+↓ dos veces: queda tercera.
+[[step]]
+key = "alt+down"
+
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "04-alt-abajo-dos-veces"
+
+# Tab sale de la lista a Subir, el primer botón del detalle. Enter la sube a
+# la segunda; el foco se queda en Subir.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "05-subir-con-el-boton"
+
+# Bajar con Espacio: vuelve a la tercera.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "space"
+
+[[step]]
+capture = "06-bajar-con-el-boton"
+
+# Archivar: sale de la lista y abajo aparece "1 archivado". El detalle se
+# queda en ella, con Desarchivar y desde cuándo; el foco sigue en el botón.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "07-archivada"
+
+# Desarchivar desde el detalle: vuelve a su lugar, la tercera, y la línea se
+# va. Enter otra vez la archiva de nuevo.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "08-desarchivada-desde-el-detalle"
+
+[[step]]
+key = "enter"
+
+# Shift+Tab vuelve a la línea "1 archivado". Enter la abre: la archivada va
+# al final de la lista, atenuada y con Desarchivar.
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "09-foco-en-la-linea"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "10-linea-abierta"
+
+# Shift+Tab a la lista y Fin: la última fila es la archivada. La lista se
+# desplaza hasta ella.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "end"
+
+[[step]]
+capture = "11-elegida-la-archivada"
+
+# Desarchivar de la fila: con la fila a la vista, va justo antes de la parada
+# de la lista. Enter la devuelve a la tercera y la línea se va.
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "12-foco-en-desarchivar-de-la-fila"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "13-desarchivada-desde-la-fila"
+
+[[step]]
+dark = true
+
+[[step]]
+capture = "14-oscuro"
+
+[[step]]
+quit = true
