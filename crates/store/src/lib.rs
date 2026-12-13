@@ -25,7 +25,7 @@ pub use error::Error;
 pub use file::{CONFIG_FILE, config_path, load, save, update};
 pub use local::{
     CACHE_FILE, CACHE_VERSION, Discard, Loaded, STATE_FILE, STATE_VERSION, load_cache, load_state,
-    save_cache, save_state, state_dir,
+    save_cache, save_state, state_dir, update_state,
 };
-pub use state::State;
+pub use state::{Archived, Item, Order, State};
 pub use version::CURRENT;
