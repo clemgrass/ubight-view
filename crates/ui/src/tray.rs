@@ -180,6 +180,20 @@ impl Tray {
         }
     }
 
+    /// Alt+↑ y Alt+↓ en una vista, o Subir y Bajar del campo (#76).
+    /// `app::sidebar` decide; si se movió, se guardan las vistas.
+    pub fn shift_view(&mut self, row: usize, shift: Shift, holder: Option<sidebar::RowFocus>) {
+        if self.sidebar.shift_view(row, shift, holder) {
+            self.save_views();
+        }
+    }
+
+    /// Una tecla en el campo del nombre: `app::sidebar` guarda lo escrito
+    /// para no perderlo si la vista se mueve (#76).
+    pub fn type_name(&mut self, text: &str) {
+        self.sidebar.type_name(text);
+    }
+
     fn save_views(&mut self) {
         let saved = self.settings.save_views(self.sidebar.views());
         self.report(saved);
@@ -414,6 +428,23 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
             t.enter_name(&text);
         },
     );
+    // Mover una vista (#76).
+    {
+        let weak = window.as_weak();
+        let tray = Rc::clone(&shared);
+        window.on_row_shifted(move |row, direction, holder| {
+            if let Ok(row) = usize::try_from(row) {
+                tray.borrow_mut()
+                    .shift_view(row, shift(direction), row_focus(holder));
+            }
+            redraw(&weak, &tray);
+        });
+    }
+    // Lo escrito en el campo no cambia nada a la vista: no redibuja.
+    {
+        let tray = Rc::clone(&shared);
+        window.on_name_edited(move |text| tray.borrow_mut().type_name(&text));
+    }
     on_index(
         window,
         &shared,
@@ -476,10 +507,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_shift_requested(f),
         |t, direction: ListShift| {
-            t.shift_chosen(match direction {
-                ListShift::Up => Shift::Up,
-                ListShift::Down => Shift::Down,
-            });
+            t.shift_chosen(shift(direction));
         },
     );
     on(
@@ -559,6 +587,29 @@ fn list_move(step: ListMove) -> Move {
         ListMove::First => Move::First,
         ListMove::Last => Move::Last,
         ListMove::Current => Move::Current,
+    }
+}
+
+/// Alt+↑ o Alt+↓, Subir o Bajar, para `app` (#35, #76).
+fn shift(direction: ListShift) -> Shift {
+    match direction {
+        ListShift::Up => Shift::Up,
+        ListShift::Down => Shift::Down,
+    }
+}
+
+/// El control de una fila del panel que tenía el foco, para `app::sidebar`
+/// (#76).
+fn row_focus(focus: RowFocus) -> Option<sidebar::RowFocus> {
+    match focus {
+        RowFocus::None => None,
+        RowFocus::Main => Some(sidebar::RowFocus::Main),
+        RowFocus::Create => Some(sidebar::RowFocus::Create),
+        RowFocus::Rename => Some(sidebar::RowFocus::Rename),
+        RowFocus::Add => Some(sidebar::RowFocus::Add),
+        RowFocus::Delete => Some(sidebar::RowFocus::Delete),
+        RowFocus::Up => Some(sidebar::RowFocus::Up),
+        RowFocus::Down => Some(sidebar::RowFocus::Down),
     }
 }
 
@@ -751,6 +802,8 @@ fn item(row: sidebar::Row) -> SidebarItem {
         adding: row.adding,
         has_error: row.error.is_some(),
         error: row.error.map(|e| e.text()).unwrap_or_default().into(),
+        has_typed: row.typed.is_some(),
+        typed: row.typed.unwrap_or_default().into(),
         focus: match row.focus {
             None => RowFocus::None,
             Some(sidebar::RowFocus::Main) => RowFocus::Main,
@@ -758,6 +811,8 @@ fn item(row: sidebar::Row) -> SidebarItem {
             Some(sidebar::RowFocus::Rename) => RowFocus::Rename,
             Some(sidebar::RowFocus::Add) => RowFocus::Add,
             Some(sidebar::RowFocus::Delete) => RowFocus::Delete,
+            Some(sidebar::RowFocus::Up) => RowFocus::Up,
+            Some(sidebar::RowFocus::Down) => RowFocus::Down,
         },
     }
 }
@@ -1287,6 +1342,50 @@ mod tests {
     }
 
     #[test]
+    fn shifting_a_view_saves_the_views_in_their_new_order() {
+        let path = fresh("shift_views").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.shift_view(3, Shift::Down, Some(sidebar::RowFocus::Rename));
+        assert_eq!(saved_names(&path), ["Motor", "Producto", "Ideas"]);
+
+        tray.shift_view(4, Shift::Up, None);
+        assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas"]);
+    }
+
+    #[test]
+    fn shifting_from_the_field_saves_the_order_but_not_what_was_typed() {
+        let path = fresh("shift_field").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+        tray.row_action(3, RowAction::Rename);
+        tray.type_name("Producto nuevo");
+
+        tray.shift_view(3, Shift::Down, Some(sidebar::RowFocus::Main));
+
+        assert_eq!(saved_names(&path), ["Motor", "Producto", "Ideas"]);
+        assert_eq!(
+            tray.sidebar.rows(0)[4].typed.as_deref(),
+            Some("Producto nuevo")
+        );
+        tray.enter_name("Producto nuevo");
+        assert_eq!(saved_names(&path), ["Motor", "Producto nuevo", "Ideas"]);
+    }
+
+    #[test]
+    fn a_shift_at_the_edges_or_off_a_view_does_not_write() {
+        let path = fresh("shift_nothing").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.shift_view(3, Shift::Up, Some(sidebar::RowFocus::Rename));
+        tray.shift_view(5, Shift::Down, Some(sidebar::RowFocus::Rename));
+        tray.shift_view(2, Shift::Down, Some(sidebar::RowFocus::Create));
+        tray.shift_view(0, Shift::Down, None);
+
+        assert!(!path.exists());
+        assert_eq!(tray.sidebar.views(), demo::views());
+    }
+
+    #[test]
     fn the_mode_button_saves_the_mode() {
         let path = fresh("mode").join("config.toml");
         let mut tray = tray(Settings::file(path.clone()), false);
@@ -1340,6 +1439,7 @@ mod tests {
         tray.close_tab(0);
         tray.row_action(2, RowAction::Create);
         tray.enter_name("Consolas");
+        tray.shift_view(3, Shift::Down, None);
         tray.tabs.choose(1, &tray.list());
         tray.shift_chosen(Shift::Up);
         tray.toggle_archive_chosen();
@@ -1348,6 +1448,7 @@ mod tests {
         assert!(tray.appearance.is_dark());
         assert_eq!(tray.tabs.open().len(), 4);
         assert_eq!(tray.sidebar.views().len(), 4);
+        assert_eq!(tray.sidebar.views()[1].name, "Producto", "orden en memoria");
         assert!(!tray.settings.saves());
         assert!(!tray.state.saves());
         assert_eq!(tray.settings.notice(), None);

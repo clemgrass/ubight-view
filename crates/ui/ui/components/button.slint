@@ -13,6 +13,9 @@ export component Button {
     in property <bool> quiet;
     // Cuando pasa a true, o si nace en true, toma el foco del teclado (#34).
     in property <bool> take-focus;
+    // Para que el campo de una vista sepa si Subir o Bajar tenía el foco
+    // (#76).
+    out property <bool> has-focus: focus.has-focus;
     callback clicked();
 
     min-height: Metrics.button-min-height;

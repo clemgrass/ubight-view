@@ -47,6 +47,7 @@ Por qué `type_name` en cada tecla y no el texto junto con el movimiento: una vi
 
 - `ViewActions` envuelve sus tres íconos en un `FocusScope` sin parada de Tab que recibe Alt+↑ y Alt+↓ y avisa cuál de los tres tenía el foco.
 - `NameField` suma `typed`, Subir y Bajar (solo al renombrar) y un `FocusScope` que recibe Esc y Alt+flechas desde los botones. El campo avisa `edited` en cada tecla y Alt+flechas. Con `typed`, al nacer con el foco deja el cursor al final, sin seleccionar: escribir sigue lo escrito.
+- `Button` suma `has-focus`, como `IconButton`: el campo lo usa para saber si Subir o Bajar tenía el foco.
 - `RowFocus` pasa a `sidebar-edit.slint`, que lo usa `NameField`; `sidebar-row.slint` lo reexporta.
 - Callbacks nuevos hasta `MainWindow`: `row-shifted(index, ListShift, RowFocus)` y `name-edited(text)`. `name-edited` no redibuja: no cambia nada a la vista.
 - Nombres accesibles: "Subir Producto" y "Bajar Producto".

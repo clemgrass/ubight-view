@@ -6,6 +6,7 @@
 
 use domain::{ItemRef, View};
 
+use crate::arrange::Shift;
 use crate::views::{self, ViewError};
 use crate::{Filter, Snapshot};
 
@@ -42,6 +43,9 @@ pub enum RowFocus {
     Rename,
     Add,
     Delete,
+    /// Los botones Subir y Bajar del campo al renombrar (#76).
+    Up,
+    Down,
 }
 
 /// Una fila del panel, lista para dibujar.
@@ -59,6 +63,9 @@ pub struct Row {
     pub adding: bool,
     /// En el campo: el error del último Enter.
     pub error: Option<ViewError>,
+    /// En el campo: lo escrito, si ya se escribió algo. Al mover la vista,
+    /// el campo se dibuja de nuevo con esto (#76).
+    pub typed: Option<String>,
     /// El control de la fila que toma el foco del teclado.
     pub focus: Option<RowFocus>,
 }
@@ -93,10 +100,12 @@ enum Editing {
     Create {
         error: Option<ViewError>,
     },
-    /// El campo en el lugar de la vista `view`.
+    /// El campo en el lugar de la vista `view`, con lo escrito si ya se
+    /// escribió algo (#76).
     Rename {
         view: usize,
         error: Option<ViewError>,
+        typed: Option<String>,
     },
     /// La pregunta en el lugar de la vista `view`.
     Delete {
@@ -120,6 +129,9 @@ enum Focus {
     Rename(usize),
     Add(usize),
     Delete(usize),
+    /// Subir y Bajar del campo al renombrar (#76).
+    Up,
+    Down,
 }
 
 /// Lo que es cada fila, con los índices que hacen falta para dibujarla y
@@ -176,6 +188,7 @@ impl Sidebar {
                     selected: entry_target(entry) == Some(self.selection),
                     adding: false,
                     error: None,
+                    typed: None,
                     focus: self.focus_of(entry),
                 };
                 match entry {
@@ -202,11 +215,14 @@ impl Sidebar {
                     }
                     Entry::Naming => {
                         row.kind = RowKind::Naming;
-                        (row.label, row.error) = match self.editing {
-                            Editing::Rename { view, error } => {
-                                (self.views[view].name.clone(), error)
+                        (row.label, row.error) = match &self.editing {
+                            Editing::Rename {
+                                view, error, typed, ..
+                            } => {
+                                row.typed.clone_from(typed);
+                                (self.views[*view].name.clone(), *error)
                             }
-                            Editing::Create { error } => (String::new(), error),
+                            Editing::Create { error } => (String::new(), *error),
                             _ => (String::new(), None),
                         };
                     }
@@ -396,7 +412,11 @@ impl Sidebar {
         let Some(view) = self.view_at(row) else {
             return false;
         };
-        self.editing = Editing::Rename { view, error: None };
+        self.editing = Editing::Rename {
+            view,
+            error: None,
+            typed: None,
+        };
         self.focus = Some(Focus::Editing);
         true
     }
@@ -468,9 +488,11 @@ impl Sidebar {
                         self.views[view].name != before
                     }
                     Err(error) => {
+                        // Lo escrito es lo que queda en el campo.
                         self.editing = Editing::Rename {
                             view,
                             error: Some(error),
+                            typed: Some(text.to_owned()),
                         };
                         false
                     }
@@ -542,6 +564,71 @@ impl Sidebar {
         }
     }
 
+    /// Alt+↑ o Alt+↓ con el foco en la fila `row`, o Subir y Bajar del campo
+    /// (#76): mueve esa vista un lugar. `row` es una vista o el campo de
+    /// renombrar. `holder` es el control de la fila que tenía el foco: lo
+    /// vuelve a pedir en el lugar nuevo. Devuelve `true` si las vistas
+    /// cambiaron.
+    pub fn shift_view(&mut self, row: usize, shift: Shift, holder: Option<RowFocus>) -> bool {
+        let view = match (self.entries().get(row), &self.editing) {
+            (Some(Entry::View(v)), _) => *v,
+            (Some(Entry::Naming), Editing::Rename { view, .. }) => *view,
+            _ => return false,
+        };
+        let other = match shift {
+            Shift::Up => view.checked_sub(1),
+            Shift::Down => Some(view + 1).filter(|&v| v < self.views.len()),
+        };
+        let Some(other) = other else {
+            return false;
+        };
+        self.swap(view, other);
+        self.focus = holder.and_then(|holder| match holder {
+            RowFocus::Main => Some(Focus::Editing),
+            RowFocus::Rename => Some(Focus::Rename(other)),
+            RowFocus::Add => Some(Focus::Add(other)),
+            RowFocus::Delete => Some(Focus::Delete(other)),
+            RowFocus::Up => Some(Focus::Up),
+            RowFocus::Down => Some(Focus::Down),
+            RowFocus::Create => None,
+        });
+        true
+    }
+
+    /// Lo escrito en el campo, en cada tecla. Si la vista se mueve, el campo
+    /// se dibuja de nuevo en otra fila y lo necesita (#76).
+    pub fn type_name(&mut self, text: &str) {
+        if let Editing::Rename { typed, .. } = &mut self.editing {
+            *typed = Some(text.to_owned());
+        }
+    }
+
+    /// Intercambia las vistas `a` y `b` con sus carpetas. Lo elegido y lo
+    /// que se edita siguen a su vista.
+    fn swap(&mut self, a: usize, b: usize) {
+        self.views.swap(a, b);
+        self.open.swap(a, b);
+        let follow = |v: usize| match v {
+            v if v == a => b,
+            v if v == b => a,
+            v => v,
+        };
+        self.selection = match self.selection {
+            Selection::View(v) => Selection::View(follow(v)),
+            Selection::Project { view, project } => Selection::Project {
+                view: follow(view),
+                project,
+            },
+            other => other,
+        };
+        match &mut self.editing {
+            Editing::Rename { view, .. } | Editing::Delete { view } | Editing::Add { view, .. } => {
+                *view = follow(*view);
+            }
+            Editing::Nothing | Editing::Create { .. } => {}
+        }
+    }
+
     /// Olvida el pedido de foco. La UI lo llama después de dibujar: así
     /// plegar y desplegar el panel no lo repite.
     pub fn forget_focus(&mut self) {
@@ -563,6 +650,8 @@ impl Sidebar {
                 Some(RowFocus::Main)
             }
             (Focus::Create, Entry::Heading) => Some(RowFocus::Create),
+            (Focus::Up, Entry::Naming) => Some(RowFocus::Up),
+            (Focus::Down, Entry::Naming) => Some(RowFocus::Down),
             (Focus::Rename(v), Entry::View(w)) if v == w => Some(RowFocus::Rename),
             (Focus::Add(v), Entry::View(w)) if v == w => Some(RowFocus::Add),
             (Focus::Delete(v), Entry::View(w)) if v == w => Some(RowFocus::Delete),
@@ -1148,7 +1237,7 @@ mod tests {
             .iter()
             .map(|row| {
                 let text = match row.kind {
-                    RowKind::Naming => format!("[{}]", row.label),
+                    RowKind::Naming => format!("[{}]", row.typed.as_ref().unwrap_or(&row.label)),
                     RowKind::Confirm => format!("{} Borrar/Cancelar", row.label),
                     RowKind::Choice => format!("  + {}", row.label),
                     RowKind::Note => format!("  ({})", row.label),
@@ -1288,8 +1377,9 @@ mod tests {
         assert!(!sidebar.enter_name("vacía"));
         assert_eq!(
             panel(&sidebar)[3],
-            "[Juegos] !Ya hay una vista con ese nombre."
+            "[vacía] !Ya hay una vista con ese nombre."
         );
+        assert_eq!(sidebar.rows(0)[3].label, "Juegos");
 
         sidebar.cancel();
         assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
@@ -1563,5 +1653,300 @@ mod tests {
         sidebar.forget_focus();
 
         assert!(sidebar.rows(0).iter().all(|row| row.focus.is_none()));
+    }
+
+    // --- Reordenar las vistas (#76) ---
+
+    /// Juegos, Vacía y Consolas, con un proyecto en Consolas.
+    fn three() -> Sidebar {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.create_view("Consolas").unwrap();
+        sidebar.add_project(2, repo("demo/tres")).unwrap();
+        sidebar
+    }
+
+    #[test]
+    fn shifting_a_view_moves_it_down_and_up_one_place() {
+        let mut sidebar = three();
+
+        assert!(sidebar.shift_view(3, Shift::Down, None));
+        assert_eq!(names(&sidebar), ["Vacía", "Juegos", "Consolas"]);
+        assert!(sidebar.shift_view(4, Shift::Down, None));
+        assert_eq!(names(&sidebar), ["Vacía", "Consolas", "Juegos"]);
+
+        assert!(sidebar.shift_view(5, Shift::Up, None));
+        assert_eq!(names(&sidebar), ["Vacía", "Juegos", "Consolas"]);
+        // Los proyectos viajan con su vista.
+        assert_eq!(ids(&sidebar, 1), ["demo/uno", "demo/dos"]);
+        assert_eq!(ids(&sidebar, 2), ["demo/tres"]);
+    }
+
+    #[test]
+    fn shifting_past_the_edges_changes_nothing() {
+        let mut sidebar = three();
+        sidebar.click(3);
+        let before = sidebar.clone();
+
+        // Juegos (abierta, fila 3) es la primera; Consolas (fila 7), la última.
+        assert!(!sidebar.shift_view(3, Shift::Up, Some(RowFocus::Rename)));
+        assert!(!sidebar.shift_view(7, Shift::Down, Some(RowFocus::Rename)));
+
+        assert_eq!(sidebar, before);
+    }
+
+    #[test]
+    fn the_chosen_view_stays_chosen_after_moving() {
+        let mut sidebar = three();
+        sidebar.select(4);
+
+        assert!(sidebar.shift_view(4, Shift::Up, None));
+
+        assert_eq!(sidebar.selection(), Selection::View(0));
+        assert_eq!(sidebar.scope(), "Vacía · sin proyectos");
+        assert_eq!(sidebar.filter(), Filter::Projects(Vec::new()));
+        assert_eq!(
+            sketch(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas",
+                "*> Vacía (0)",
+                "> Juegos (2)",
+                "> Consolas (1)"
+            ]
+        );
+    }
+
+    #[test]
+    fn moving_another_view_past_the_chosen_one_keeps_it_chosen() {
+        let mut sidebar = three();
+        sidebar.select(4);
+
+        // Consolas sube y pasa a Vacía, la elegida.
+        assert!(sidebar.shift_view(5, Shift::Up, None));
+
+        assert_eq!(names(&sidebar), ["Juegos", "Consolas", "Vacía"]);
+        assert_eq!(sidebar.selection(), Selection::View(2));
+        assert_eq!(sidebar.scope(), "Vacía · sin proyectos");
+    }
+
+    #[test]
+    fn the_chosen_project_stays_chosen_after_moving_its_view() {
+        let mut sidebar = three();
+        sidebar.click(3);
+        sidebar.click(5);
+
+        assert!(sidebar.shift_view(3, Shift::Down, None));
+
+        assert_eq!(
+            sidebar.selection(),
+            Selection::Project {
+                view: 1,
+                project: 1
+            }
+        );
+        assert_eq!(sidebar.scope(), "demo/dos · Juegos");
+        assert_eq!(sidebar.filter(), Filter::Projects(vec![repo("demo/dos")]));
+    }
+
+    #[test]
+    fn open_folders_stay_open_in_their_view() {
+        let mut sidebar = three();
+        // Abre Juegos y Consolas: Juegos (3), sus proyectos (4 y 5), Vacía
+        // (6), Consolas (7) y demo/tres (8).
+        sidebar.click(3);
+        sidebar.click(7);
+
+        assert!(sidebar.shift_view(3, Shift::Down, None));
+        assert_eq!(
+            sketch(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas",
+                "> Vacía (0)",
+                "v Juegos (2)",
+                "  demo/uno",
+                "  demo/dos",
+                "*v Consolas (1)",
+                "  demo/tres"
+            ]
+        );
+
+        // Consolas sube y pasa a Juegos, abierta.
+        assert!(sidebar.shift_view(7, Shift::Up, None));
+        assert_eq!(
+            sketch(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas",
+                "> Vacía (0)",
+                "*v Consolas (1)",
+                "  demo/tres",
+                "v Juegos (2)",
+                "  demo/uno",
+                "  demo/dos"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_focus_goes_back_to_the_same_control_in_the_new_place() {
+        for holder in [RowFocus::Rename, RowFocus::Add, RowFocus::Delete] {
+            let mut sidebar = three();
+
+            assert!(sidebar.shift_view(3, Shift::Down, Some(holder)));
+
+            assert_eq!(panel(&sidebar)[3], "> Vacía", "{holder:?}");
+            assert_eq!(panel(&sidebar)[4], format!("> Juegos @{holder:?}"));
+        }
+    }
+
+    #[test]
+    fn without_a_holder_nobody_asks_for_the_focus() {
+        let mut sidebar = three();
+        sidebar.start_delete(3);
+        sidebar.cancel();
+
+        assert!(sidebar.shift_view(3, Shift::Down, None));
+
+        assert!(sidebar.rows(0).iter().all(|row| row.focus.is_none()));
+    }
+
+    #[test]
+    fn rows_that_are_not_views_do_not_shift() {
+        let snapshot = crate::demo::snapshot();
+        let mut sidebar = three();
+        sidebar.click(3);
+        let before = sidebar.clone();
+
+        // Todo, Te necesita, el título, un proyecto y una fila que no existe.
+        for row in [0, 1, 2, 4, 99] {
+            for shift in [Shift::Up, Shift::Down] {
+                assert!(!sidebar.shift_view(row, shift, None), "fila {row}");
+            }
+        }
+        assert_eq!(sidebar, before);
+
+        // La pregunta de borrar, la lista para agregar y el campo de crear.
+        // Vacía es la fila 6 y Consolas, la 7.
+        assert!(sidebar.start_delete(6));
+        assert!(!sidebar.shift_view(6, Shift::Up, Some(RowFocus::Main)));
+        assert!(sidebar.toggle_adding(7, &snapshot));
+        assert!(!sidebar.shift_view(8, Shift::Up, Some(RowFocus::Main)));
+        sidebar.start_create();
+        assert_eq!(sidebar.rows(0)[8].kind, RowKind::Naming);
+        assert!(!sidebar.shift_view(8, Shift::Up, Some(RowFocus::Main)));
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía", "Consolas"]);
+    }
+
+    #[test]
+    fn shifting_from_the_field_keeps_what_was_typed_and_not_the_name() {
+        let mut sidebar = three();
+        sidebar.start_rename(3);
+        sidebar.type_name("Cons");
+
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Main)));
+
+        // Lo que se guarda tiene el nombre de antes, en el lugar nuevo.
+        assert_eq!(names(&sidebar), ["Vacía", "Juegos", "Consolas"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Vacía", "[Cons] @Main", "> Consolas"])
+        );
+        assert_eq!(sidebar.rows(0)[4].label, "Juegos");
+
+        // Subir del campo: el foco vuelve a Subir.
+        assert!(sidebar.shift_view(4, Shift::Up, Some(RowFocus::Up)));
+        assert_eq!(panel(&sidebar)[3], "[Cons] @Up");
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Down)));
+        assert_eq!(panel(&sidebar)[4], "[Cons] @Down");
+
+        // Enter guarda el nombre en el lugar nuevo.
+        assert!(sidebar.enter_name("Consola vieja"));
+        assert_eq!(names(&sidebar), ["Vacía", "Consola vieja", "Consolas"]);
+        assert_eq!(panel(&sidebar)[4], "> Consola vieja @Rename");
+    }
+
+    #[test]
+    fn shifting_from_the_field_keeps_its_error() {
+        let mut sidebar = three();
+        sidebar.start_rename(3);
+        sidebar.type_name("vacía");
+        sidebar.enter_name("vacía");
+
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Main)));
+
+        assert_eq!(
+            panel(&sidebar)[4],
+            "[vacía] !Ya hay una vista con ese nombre. @Main"
+        );
+    }
+
+    #[test]
+    fn shifting_the_neighbour_of_the_field_keeps_what_was_typed() {
+        let mut sidebar = three();
+        sidebar.start_rename(4);
+        sidebar.type_name("Va");
+        sidebar.forget_focus();
+
+        // Alt+↓ en el lápiz de Juegos: pasa a Vacía, la del campo.
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Rename)));
+
+        assert_eq!(names(&sidebar), ["Vacía", "Juegos", "Consolas"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["[Va]", "> Juegos @Rename", "> Consolas"])
+        );
+        assert!(sidebar.enter_name("Vacía nueva"));
+        assert_eq!(names(&sidebar), ["Vacía nueva", "Juegos", "Consolas"]);
+    }
+
+    #[test]
+    fn the_add_list_and_the_question_move_with_their_view() {
+        let snapshot = crate::demo::snapshot();
+        let mut sidebar = three();
+        sidebar.toggle_adding(4, &snapshot);
+        sidebar.forget_focus();
+
+        // Alt+↑ en el + de Vacía, con su lista abierta.
+        assert!(sidebar.shift_view(4, Shift::Up, Some(RowFocus::Add)));
+        assert_eq!(panel(&sidebar)[3], "> Vacía [+] @Add");
+        assert_eq!(panel(&sidebar)[4], "  + DEMO");
+        assert!(sidebar.choose(4));
+        assert_eq!(ids(&sidebar, 0), ["DEMO"]);
+
+        // Vacía quedó abierta con DEMO (4): Juegos es la fila 5 y Consolas,
+        // la 6. Consolas pasa a ser la pregunta y Juegos baja y pasa a ella.
+        sidebar.start_delete(6);
+        assert!(sidebar.shift_view(5, Shift::Down, None));
+        assert_eq!(names(&sidebar), ["Vacía", "Consolas", "Juegos"]);
+        assert!(sidebar.confirm_delete());
+        assert_eq!(names(&sidebar), ["Vacía", "Juegos"]);
+    }
+
+    #[test]
+    fn what_was_typed_goes_away_when_the_field_closes() {
+        let mut sidebar = three();
+        sidebar.start_rename(3);
+        sidebar.type_name("Cons");
+        sidebar.cancel();
+
+        sidebar.start_rename(3);
+
+        assert_eq!(sidebar.rows(0)[3].typed, None);
+        assert_eq!(panel(&sidebar)[3], "[Juegos] @Main");
+    }
+
+    #[test]
+    fn typing_without_a_field_does_nothing() {
+        let mut sidebar = three();
+        let before = sidebar.clone();
+
+        sidebar.type_name("Otra");
+
+        assert_eq!(sidebar, before);
+        assert!(sidebar.rows(0).iter().all(|row| row.typed.is_none()));
     }
 }

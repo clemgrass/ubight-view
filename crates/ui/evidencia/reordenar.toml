@@ -1,0 +1,134 @@
+# Guion de evidencia de reordenar las vistas (#76): Alt+↓ y Alt+↑ con el foco
+# en una vista, Subir y Bajar del campo al renombrar, y el orden que queda.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/reordenar.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-13-reordenar-vistas-design.md
+#
+# Casi todo con teclado. Tab pasa por el menú y el modo (2) y el + de "MIS
+# VISTAS" (3), y llega al lápiz de Producto (4). Los clics (Bajar, el menú y
+# una carpeta del panel plegado) solo dependen del ancho del panel izquierdo
+# (250 al abrir) y de que las filas empiezan arriba: no del alto de la
+# ventana.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicio"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "02-foco-en-producto"
+
+# Alt+↓ dos veces: Producto baja hasta el final. El foco sigue en su lápiz.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "03-alt-abajo"
+
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "04-producto-al-final"
+
+# En el borde, Alt+↓ no hace nada.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "05-borde-sin-efecto"
+
+# Alt+↑: sube un lugar, entre Motor e Ideas.
+[[step]]
+key = "alt+up"
+
+[[step]]
+capture = "06-alt-arriba"
+
+# El lápiz abre el campo con Subir y Bajar debajo.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "07-campo-con-subir-y-bajar"
+
+[[step]]
+type = "Prod"
+
+# Clic en Bajar: Producto baja al final con el campo abierto, lo escrito y el
+# foco en el campo.
+[[step]]
+click = { x = 111, y = 262 }
+
+[[step]]
+capture = "08-clic-en-bajar"
+
+# Escribir sigue lo escrito: el cursor quedó al final.
+[[step]]
+type = "uctos"
+
+[[step]]
+capture = "09-sigue-escribiendo"
+
+# Esc: el nombre no cambia y el orden queda.
+[[step]]
+key = "escape"
+
+[[step]]
+capture = "10-esc-orden-final"
+
+# Oscuro, con teclado: el lápiz abre el campo, Tab a Subir y Enter. Producto
+# sube y el foco sigue en Subir.
+[[step]]
+dark = true
+
+[[step]]
+key = "enter"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "11-oscuro-foco-en-subir"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "12-oscuro-subir-con-teclado"
+
+[[step]]
+key = "escape"
+
+# Plegado: las carpetas en el orden nuevo. Plegado no hay nombres: un clic
+# en la segunda carpeta elige Producto y el encabezado del centro lo dice.
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+click = { x = 28, y = 136 }
+
+[[step]]
+capture = "13-oscuro-plegado-segunda-carpeta"
+
+[[step]]
+quit = true
