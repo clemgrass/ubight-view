@@ -171,6 +171,18 @@ export component SidebarRow {
     accessible-expanded: root.item.open;
     accessible-action-default => { root.clicked(); }
 
+    // Al pedir el foco, la fila entera se desplaza hasta verse (#78). Slint
+    // ya desplaza hasta el control que toma el foco, pero no hasta lo que
+    // queda debajo: Subir y Bajar del campo, o "Cancelar" bajo la pregunta.
+    property <int> focus-serial: root.item.focus-serial;
+    function reveal() {
+        if (root.item.focus != RowFocus.none) {
+            root.ensure-visible(ScrollBehavior.smooth);
+        }
+    }
+    init => { root.reveal(); }
+    changed focus-serial => { root.reveal(); }
+
     Rectangle {
         border-radius: Metrics.radius-6;
         background: root.item.selected ? Theme.sel : (touch.has-hover || root.show-actions) && root.selectable ? Theme.hover : transparent;
@@ -258,7 +270,10 @@ export component SidebarRow {
             cancelled => { root.action(RowAction.cancel); }
         }
 
+        // El aviso se desplaza hasta verse al aparecer: el foco se queda en
+        // el + de la vista, arriba (#78).
         if root.is-note: HorizontalLayout {
+            init => { self.ensure-visible(ScrollBehavior.smooth); }
             padding-left: Metrics.space-26;
             padding-right: Metrics.space-10;
             padding-top: Metrics.space-6;

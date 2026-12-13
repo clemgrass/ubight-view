@@ -37,6 +37,7 @@ Por eso no hay lógica nueva en `app`: el foco ya lo decide `app`, y Slint despl
 ## Diseño en `ui`
 
 - `Sidebar`: las filas van dentro de un `ScrollView`, debajo del encabezado. Abierto y plegado.
+  - `content-height` es el alto preferido de las filas, o el visible si es mayor. Por defecto Slint usa el alto mínimo, y el título "MIS VISTAS" (sin alto mínimo) quedaba aplastado bajo "Producto" cuando no cabía todo (hallazgo de la primera captura).
 - `SidebarRow`: cuando la fila pide el foco (`item.focus` no es `none`, al nacer o al cambiar `focus-serial`), llama a `ensure-visible` sobre la fila entera. Slint solo muestra el control con el foco, y debajo puede haber más: Subir y Bajar del campo, la pregunta de borrar arriba de "Cancelar".
 - `NameField`: el error, al aparecer, se desplaza hasta verse. Sale después de un Enter, con el foco en el campo, y queda debajo de él.
 - La fila del aviso "No hay proyectos…" se desplaza hasta verse al aparecer. El foco se queda en el `+` de la vista, arriba de ella.

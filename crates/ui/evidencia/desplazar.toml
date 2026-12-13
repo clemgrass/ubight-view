@@ -1,0 +1,207 @@
+# Guion de evidencia del scroll del panel izquierdo (#78): la rueda, Tab,
+# Alt+↓, el campo de renombrar, crear una vista al final, la lista para
+# agregar al final y el panel plegado.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/desplazar.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-13-scroll-panel-design.md
+#
+# views = 24 suma 24 vistas: con 27, el panel no cabe en una ventana de
+# menos de unos 1100 de alto. La ventana en mosaico no se achica desde la
+# app. Los clics (el + de "MIS VISTAS" y el menú) y la rueda solo dependen
+# del ancho del panel izquierdo (250 al abrir) y de que las filas empiezan
+# arriba: no del alto de la ventana.
+#
+# El scroll hasta el foco y el de la rueda son animados: wait = 8 (400 ms)
+# antes de cada captura deja que terminen. La rueda deja el puntero en
+# (120, 300): la fila que queda debajo muestra sus íconos.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicio"
+
+[[step]]
+views = 24
+
+[[step]]
+capture = "02-muchas-vistas"
+
+# La rueda: hasta abajo y de vuelta arriba.
+[[step]]
+wheel = { x = 120, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "03-rueda-abajo"
+
+[[step]]
+wheel = { x = 120, y = 300, dy = 3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "04-rueda-arriba"
+
+# Tab: el menú, el modo, el + de "MIS VISTAS" y el lápiz de Producto. La
+# rueda lo deja fuera, arriba, y el Tab siguiente (el + de Producto) vuelve
+# a mostrarlo.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+wheel = { x = 120, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "05-foco-fuera-de-la-vista"
+
+[[step]]
+key = "tab"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "06-tab-lo-muestra"
+
+# Alt+↓ con la fila fuera de la vista: Producto baja un lugar y el foco la
+# sigue hasta verse.
+[[step]]
+wheel = { x = 120, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+key = "alt+down"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "07-alt-abajo-la-muestra"
+
+# El lápiz de Producto con la fila fuera de la vista: el campo se ve entero,
+# con Subir y Bajar.
+[[step]]
+key = "backtab"
+
+[[step]]
+wheel = { x = 120, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+key = "enter"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "08-campo-de-renombrar"
+
+[[step]]
+key = "escape"
+
+# Crear una vista: el campo va al final, con el foco, y el panel baja hasta
+# él. Un Enter sin nombre deja el error debajo, a la vista.
+[[step]]
+wheel = { x = 120, y = 300, dy = 3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+click = { x = 184, y = 152 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "09-crear-al-final"
+
+[[step]]
+key = "enter"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "10-error-al-final"
+
+# Shift+Tab hasta el + de Vista 24, la última, y Enter: la lista para
+# agregar se abre debajo y el primer proyecto se ve con el foco.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "enter"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "11-lista-al-final"
+
+[[step]]
+key = "escape"
+
+# Plegado: las carpetas tampoco caben, y la rueda las desplaza.
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "12-plegado"
+
+[[step]]
+wheel = { x = 28, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "13-plegado-abajo"
+
+# Oscuro: la barra sigue el modo.
+[[step]]
+dark = true
+
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "14-oscuro-abierto"
+
+[[step]]
+quit = true
