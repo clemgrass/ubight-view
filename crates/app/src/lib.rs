@@ -18,7 +18,7 @@ pub mod start;
 pub mod tabs;
 pub mod views;
 
-pub use context::{Context, Filter, NEW_ALERT_DAYS};
+pub use context::{Context, Filter};
 pub use snapshot::{Capability, Reason, Snapshot, Unavailable};
 
 // Lo que `ui` usa de `domain`. `ui` depende solo de `app` (AGENTS.md,

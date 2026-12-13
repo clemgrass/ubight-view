@@ -197,6 +197,39 @@ impl Tray {
         }
     }
 
+    /// Clic en la fila `index` de la lista: la elige.
+    pub fn choose_row(&mut self, index: usize) {
+        let list = self.list();
+        if self.tabs.choose(index, &list) {
+            self.chosen_changed();
+        }
+    }
+
+    /// Una tecla sobre la lista (#66): elige otra fila.
+    pub fn step_row(&mut self, step: Move) {
+        let list = self.list();
+        if self.tabs.step(step, &list) {
+            self.chosen_changed();
+        }
+    }
+
+    /// Se eligió otra fila: `app::list` decide si es una alerta que queda
+    /// vista (#74). Si la marcó, se guarda.
+    fn chosen_changed(&mut self) {
+        let Some(id) = self.tabs.chosen().cloned() else {
+            return;
+        };
+        if list::choose(
+            self.tabs.active(),
+            &self.snapshot,
+            &mut self.arrangement,
+            &id,
+        ) {
+            let saved = self.state.save_seen(&id, &self.snapshot);
+            self.report_state(saved);
+        }
+    }
+
     /// Alt+↑ y Alt+↓, o Subir y Bajar del detalle: mueve la fila elegida
     /// (#35). `app::list` decide dónde queda; si se movió, se guarda.
     pub fn shift_chosen(&mut self, shift: Shift) {
@@ -245,7 +278,9 @@ impl Tray {
         let Some(row) = list.rows.get(index).filter(|row| row.archived) else {
             return;
         };
-        self.tabs.choose(index, &list);
+        if self.tabs.choose(index, &list) {
+            self.chosen_changed();
+        }
         if self.arrangement.unarchive(&row.id) {
             let saved = self
                 .state
@@ -303,12 +338,13 @@ impl Tray {
     /// El detalle de la fila elegida, si hay una y la lista la muestra.
     fn detail(&self) -> Option<Detail> {
         let id = self.tabs.chosen()?;
-        Detail::of(
+        Detail::arranged(
             self.tabs.active(),
             id,
             &self.snapshot,
             &self.context,
             &self.sidebar.filter(),
+            &self.arrangement,
         )
     }
 
@@ -415,8 +451,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_list_row_clicked(f),
         |t, index| {
-            let list = t.list();
-            t.tabs.choose(index, &list);
+            t.choose_row(index);
         },
     );
     on_arg(
@@ -424,8 +459,7 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
         &shared,
         |w, f| w.on_list_moved(f),
         |t, step: ListMove| {
-            let list = t.list();
-            t.tabs.step(list_move(step), &list);
+            t.step_row(list_move(step));
         },
     );
     on(
@@ -604,7 +638,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         window.set_has_summary(true);
     }
 
-    let needs_you = needs::count(&tray.snapshot, &tray.context, &tray.arrangement);
+    let needs_you = needs::count(&tray.snapshot, &tray.arrangement);
     let rows: Vec<SidebarItem> = tray.sidebar.rows(needs_you).into_iter().map(item).collect();
     sync(window.get_rows(), rows, |m| window.set_rows(m));
     window.set_scope(tray.sidebar.scope().into());
@@ -617,10 +651,10 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     window.set_center_width(widths.center);
     window.set_right_width(widths.right);
 
-    let (snapshot, context, filter) = (&tray.snapshot, &tray.context, tray.sidebar.filter());
+    let (snapshot, filter) = (&tray.snapshot, tray.sidebar.filter());
     let tab_items: Vec<TabItem> = tray
         .tabs
-        .items(|tab| list::count(tab, snapshot, context, &filter, &tray.arrangement))
+        .items(|tab| list::count(tab, snapshot, &filter, &tray.arrangement))
         .into_iter()
         .map(tab_item)
         .collect();
@@ -1017,6 +1051,114 @@ mod tests {
         let text = tray.summary_text().unwrap();
         assert!(text.starts_with(app::arrange::SAVE_FAILED), "{text}");
         assert!(!text.contains("carpeta-tapada"), "sin la ruta: {text}");
+    }
+
+    // --- Alertas vistas (#74) ---
+
+    /// La bandeja con "Te necesita" y la pestaña Seguridad elegidas.
+    fn needs_you_security(tray: &mut Tray) {
+        // Filas del panel: 0 Todo, 1 Te necesita.
+        tray.sidebar.click(1);
+        tray.tabs.select(4);
+        assert_eq!(tray.tabs.active(), app::tabs::Tab::Security);
+    }
+
+    /// El número de "Te necesita" y el de la pestaña Seguridad.
+    fn counts(tray: &Tray) -> (usize, usize) {
+        let filter = tray.sidebar.filter();
+        (
+            needs::count(&tray.snapshot, &tray.arrangement),
+            list::count(
+                app::tabs::Tab::Security,
+                &tray.snapshot,
+                &filter,
+                &tray.arrangement,
+            ),
+        )
+    }
+
+    #[test]
+    fn choosing_an_alert_saves_it_as_seen_and_leaves_the_config_alone() {
+        let dir = fresh("seen");
+        let (config, state) = (dir.join("config.toml"), dir.join("state.json"));
+        let mut tray = tray_with(
+            Settings::file(config.clone()),
+            StateFile::file(state.clone()),
+            false,
+        );
+        tray.toggle_mode();
+        let before = fs::read(&config).unwrap();
+        needs_you_security(&mut tray);
+        assert_eq!(counts(&tray), (9, 4));
+
+        tray.choose_row(0);
+
+        let seen = tray.tabs.chosen().cloned().unwrap();
+        assert_eq!(app::arrange::load(&dir).seen(), [seen]);
+        assert_eq!(counts(&tray), (8, 3));
+        assert_eq!(tray.list().rows.len(), 4, "sigue bajo el cursor");
+        assert_eq!(tray.list().chosen_index(), Some(0));
+        assert!(tray.detail().is_some());
+        assert_eq!(
+            fs::read(&config).unwrap(),
+            before,
+            "0015: la config no cambia"
+        );
+
+        // Elegir otra: la vista se va de "Te necesita".
+        tray.choose_row(1);
+        assert_eq!(tray.list().rows.len(), 3);
+        assert_eq!(counts(&tray), (7, 2));
+        assert_eq!(app::arrange::load(&dir).seen().len(), 2);
+    }
+
+    #[test]
+    fn the_arrows_mark_each_alert_they_pass() {
+        let mut tray = tray(Settings::memory(None), false);
+        needs_you_security(&mut tray);
+
+        // Sin elegida, ↓ elige la primera; después cada ↓ pasa a la siguiente.
+        tray.step_row(Move::Next);
+        tray.step_row(Move::Next);
+        tray.step_row(Move::Next);
+
+        assert_eq!(tray.arrangement.seen().len(), 3);
+        assert_eq!(counts(&tray), (6, 1));
+        assert_eq!(tray.list().chosen_index(), Some(0), "la retenida, arriba");
+        // En el borde, ↓ no cambia nada ni marca otra.
+        tray.step_row(Move::Next);
+        tray.step_row(Move::Next);
+        assert_eq!(tray.arrangement.seen().len(), 4);
+        assert_eq!(counts(&tray), (5, 0));
+        assert_eq!(tray.list().rows.len(), 1, "solo la retenida");
+    }
+
+    #[test]
+    fn choosing_rows_of_other_tabs_does_not_write() {
+        let dir = fresh("seen_nothing");
+        let path = dir.join("state.json");
+        let mut tray = tray_with(Settings::memory(None), StateFile::file(path.clone()), false);
+
+        // Tickets: no es una alerta.
+        tray.choose_row(0);
+        tray.step_row(Move::Next);
+        tray.choose_row(99);
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn demo_keeps_the_seen_alerts_in_memory() {
+        let start = app::start::open(true, || panic!("--demo pidió las rutas"), demo::now());
+        let mut tray = tray_with(start.settings, start.state, true);
+        needs_you_security(&mut tray);
+
+        tray.choose_row(0);
+
+        assert_eq!(tray.arrangement.seen().len(), 1);
+        assert_eq!(counts(&tray), (8, 3));
+        assert!(!tray.state.saves());
+        assert_eq!(tray.state.notice(), None);
     }
 
     fn config(path: &Path) -> String {

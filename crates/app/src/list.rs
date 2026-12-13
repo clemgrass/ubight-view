@@ -74,16 +74,29 @@ pub struct List {
 }
 
 impl List {
-    /// La lista de `tab` con `filter`. El reloj de `cx` fija el año de las
-    /// fechas.
+    /// La lista de `tab` con `filter`, sin estado: nada movido, archivado ni
+    /// visto. El reloj de `cx` fija el año de las fechas.
     pub fn of(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: &Filter) -> Self {
+        Self::build(tab, snapshot, cx, filter, &Arrangement::default())
+    }
+
+    /// Las filas de `tab` con `filter`, en el orden por defecto. Con "Te
+    /// necesita", las alertas que entran salen de lo visto en `arrangement`
+    /// (#74).
+    fn build(
+        tab: Tab,
+        snapshot: &Snapshot,
+        cx: &Context,
+        filter: &Filter,
+        arrangement: &Arrangement,
+    ) -> Self {
         let now = cx.now;
         let rows = match tab {
             Tab::Tickets => ticket_rows(snapshot, filter),
             Tab::PullRequests => pull_request_rows(snapshot, cx, filter),
             Tab::Groupings => grouping_rows(snapshot, now, filter),
             Tab::Checks => check_rows(snapshot, now, filter),
-            Tab::Security => alert_rows(snapshot, cx, filter),
+            Tab::Security => alert_rows(snapshot, now, filter, arrangement),
         };
         // Una pestaña que "Te necesita" no usa no avisa nada. Un proyecto
         // fuera del alcance tampoco.
@@ -146,7 +159,8 @@ impl List {
 impl List {
     /// La lista de `tab` con `filter`, en el orden de `arrangement` y sin lo
     /// archivado (#35). Lo archivado se cuenta en `archived` y, con
-    /// `show_archived`, va al final de `rows`, marcado.
+    /// `show_archived`, va al final de `rows`, marcado. Con "Te necesita",
+    /// las alertas vistas no entran, salvo la retenida (#74).
     pub fn arranged(
         tab: Tab,
         snapshot: &Snapshot,
@@ -155,8 +169,8 @@ impl List {
         arrangement: &Arrangement,
         show_archived: bool,
     ) -> Self {
-        let mut list = Self::of(tab, snapshot, cx, filter);
-        let order = arrangement.order(tab, &default_ids(tab, snapshot, cx));
+        let mut list = Self::build(tab, snapshot, cx, filter, arrangement);
+        let order = arrangement.order(tab, &default_ids(tab, snapshot));
         let rank: HashMap<&ItemRef, usize> =
             order.iter().enumerate().map(|(i, id)| (id, i)).collect();
         // Estable: lo que no tiene lugar (no pasa) queda al final, en su
@@ -198,7 +212,7 @@ fn hidden(tab: Tab, s: &Snapshot, arrangement: &Arrangement, id: &ItemRef) -> bo
 
 /// Los ids de `tab` en "Todo", en el orden por defecto: la lista completa
 /// sobre la que se arma el orden manual (#35).
-fn default_ids(tab: Tab, s: &Snapshot, cx: &Context) -> Vec<ItemRef> {
+fn default_ids(tab: Tab, s: &Snapshot) -> Vec<ItemRef> {
     let all = Filter::All;
     match tab {
         Tab::Tickets => sorted_tickets(s, &all)
@@ -217,7 +231,7 @@ fn default_ids(tab: Tab, s: &Snapshot, cx: &Context) -> Vec<ItemRef> {
             .iter()
             .map(|(c, _)| c.id.clone())
             .collect(),
-        Tab::Security => sorted_alerts(s, cx, &all)
+        Tab::Security => sorted_alerts(s, &all, &Arrangement::default())
             .iter()
             .map(|a| a.id.clone())
             .collect(),
@@ -251,8 +265,17 @@ pub fn shift(
     shift: Shift,
 ) -> bool {
     let visible = active_ids(tab, snapshot, cx, filter, arrangement);
-    let default = default_ids(tab, snapshot, cx);
+    let default = default_ids(tab, snapshot);
     arrangement.shift(tab, &default, &visible, id, shift)
+}
+
+/// Elegir la fila `id` de `tab`, con clic o con las flechas (#74). En
+/// Seguridad, abrir el detalle de una alerta la marca como vista y la
+/// retiene en la lista; cualquier otra fila suelta la retenida. `true` si
+/// marcó una alerta: hay que guardarla.
+pub fn choose(tab: Tab, snapshot: &Snapshot, arrangement: &mut Arrangement, id: &ItemRef) -> bool {
+    let alert = tab == Tab::Security && snapshot.alerts.iter().any(|a| &a.id == id);
+    arrangement.choose(id, alert)
 }
 
 /// El botón Archivar o Desarchivar del detalle: archiva `id` con `now`, el
@@ -313,14 +336,9 @@ pub fn archive_button(
 }
 
 /// Cuántas filas tiene `tab` con `filter`, sin armar los textos. Lo
-/// archivado no cuenta (#35).
-pub fn count(
-    tab: Tab,
-    snapshot: &Snapshot,
-    cx: &Context,
-    filter: &Filter,
-    arrangement: &Arrangement,
-) -> usize {
+/// archivado no cuenta (#35). Con "Te necesita", la alerta retenida tampoco:
+/// ya está vista (#74).
+pub fn count(tab: Tab, snapshot: &Snapshot, filter: &Filter, arrangement: &Arrangement) -> usize {
     let shown = |id: &ItemRef, activity: Timestamp| !arrangement.hides(id, activity);
     match tab {
         Tab::Tickets => tickets(snapshot, filter)
@@ -334,7 +352,9 @@ pub fn count(
         Tab::Checks => checks(snapshot, filter)
             .filter(|c| shown(&c.id, c.updated_at))
             .count(),
-        Tab::Security => alerts(snapshot, cx, filter).count(),
+        Tab::Security => alerts(snapshot, arrangement, filter)
+            .filter(|a| !filter.needs_you() || !arrangement.holds(&a.id))
+            .count(),
     }
 }
 
@@ -390,16 +410,20 @@ pub(crate) fn checks<'a>(s: &'a Snapshot, filter: &'a Filter) -> impl Iterator<I
         .filter(move |c| applies(Tab::Checks, filter) && filter.includes(Some(&c.project)))
 }
 
-/// Las alertas abiertas; con "Te necesita", solo las nuevas.
+/// Las alertas abiertas; con "Te necesita", solo las que no están vistas en
+/// `arrangement`, más la retenida: la que se acaba de ver no se va de la
+/// lista bajo el cursor (#74).
 pub(crate) fn alerts<'a>(
     s: &'a Snapshot,
-    cx: &'a Context,
+    arrangement: &'a Arrangement,
     filter: &'a Filter,
 ) -> impl Iterator<Item = &'a SecurityAlert> {
     s.alerts.iter().filter(move |a| {
         filter.includes(Some(&a.project))
             && a.state.status == AlertStatus::Open
-            && (!filter.needs_you() || !needs::of_alert(cx, a).is_empty())
+            && (!filter.needs_you()
+                || arrangement.holds(&a.id)
+                || !needs::of_alert(arrangement, a).is_empty())
     })
 }
 
@@ -646,8 +670,8 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
 /// nueva; después por título.
 fn sorted_alerts<'a>(
     s: &'a Snapshot,
-    cx: &'a Context,
     filter: &'a Filter,
+    arrangement: &'a Arrangement,
 ) -> Vec<&'a SecurityAlert> {
     let rank = |a: &SecurityAlert| match a.kind {
         AlertKind::Secret {
@@ -655,7 +679,7 @@ fn sorted_alerts<'a>(
         } => Some(Severity::Critical),
         _ => a.severity,
     };
-    let mut alerts: Vec<&SecurityAlert> = alerts(s, cx, filter).collect();
+    let mut alerts: Vec<&SecurityAlert> = alerts(s, arrangement, filter).collect();
     alerts.sort_by(|a, b| {
         rank(b)
             .cmp(&rank(a))
@@ -665,13 +689,18 @@ fn sorted_alerts<'a>(
     alerts
 }
 
-fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
-    let now = cx.now;
-    sorted_alerts(s, cx, filter)
+/// La retenida no lleva el chip de alerta nueva: ya está vista (#74).
+fn alert_rows(
+    s: &Snapshot,
+    now: Timestamp,
+    filter: &Filter,
+    arrangement: &Arrangement,
+) -> Vec<Row> {
+    sorted_alerts(s, filter, arrangement)
         .into_iter()
         .map(|a| {
             let kind = alert_kind_name(a.kind);
-            let mut chips = reason_chips(filter, || needs::of_alert(cx, a));
+            let mut chips = reason_chips(filter, || needs::of_alert(arrangement, a));
             chips.push(chip(service_name(&a.id.service), Tone::Neutral));
             chips.extend(alert_chips(a));
             let mut subtitle: Vec<String> =
@@ -1289,27 +1318,13 @@ mod tests {
         let s = demo::snapshot();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| {
-                count(
-                    tab,
-                    &s,
-                    &demo::context(),
-                    &Filter::All,
-                    &Arrangement::default(),
-                )
-            })
+            .map(|&tab| count(tab, &s, &Filter::All, &Arrangement::default()))
             .collect();
 
         assert_eq!(counts, vec![13, 6, 7, 5, 4]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(
-                    tab,
-                    &s,
-                    &demo::context(),
-                    &Filter::All,
-                    &Arrangement::default()
-                ),
+                count(tab, &s, &Filter::All, &Arrangement::default()),
                 list(tab).rows.len(),
                 "{tab:?}"
             );
@@ -1318,7 +1333,6 @@ mod tests {
             count(
                 Tab::Tickets,
                 &Snapshot::default(),
-                &demo::context(),
                 &Filter::All,
                 &Arrangement::default()
             ),
@@ -1461,8 +1475,12 @@ mod tests {
         assert!(!titles(&prs).contains(&"Actualizar parser-demo a 2.1.0"));
     }
 
+    // --- Alertas nuevas y vistas (#74) ---
+
     #[test]
-    fn needs_you_alerts_are_the_new_open_ones() {
+    fn needs_you_alerts_are_the_open_ones_not_seen() {
+        // Sin nada visto, como el primer arranque: todas las abiertas, sin
+        // importar cuándo se crearon.
         let alerts = needs_you(Tab::Security);
 
         assert_eq!(
@@ -1471,6 +1489,7 @@ mod tests {
                 "Token de prueba de demo",
                 "demo/ruta-sin-validar · CodeQL",
                 "parser-demo · GHSA-d3m0-0001-0001",
+                "util-demo · GHSA-d3m0-0003-0003",
             ]
         );
         assert_eq!(
@@ -1484,44 +1503,104 @@ mod tests {
         );
     }
 
-    #[test]
-    fn alert_right_at_the_cut_is_new_and_one_second_before_is_not() {
-        let cx = demo::context();
-        let mut s = demo::snapshot();
-        s.alerts.truncate(1);
-        s.alerts[0].created_at = cx.since();
-        assert_eq!(
-            count(
-                Tab::Security,
-                &s,
-                &cx,
-                &Filter::NeedsYou,
-                &Arrangement::default()
-            ),
-            1
-        );
+    /// El id de la alerta del demo con `title`.
+    fn alert_id(s: &Snapshot, title: &str) -> ItemRef {
+        s.alerts
+            .iter()
+            .find(|a| a.title == title)
+            .expect("la alerta existe")
+            .id
+            .clone()
+    }
 
-        s.alerts[0].created_at = Timestamp::from_unix_seconds(cx.since().unix_seconds() - 1);
+    /// La lista de Seguridad con `filter` y `arrangement`, con `chosen`
+    /// elegida.
+    fn security(
+        s: &Snapshot,
+        filter: &Filter,
+        arrangement: &Arrangement,
+        chosen: &ItemRef,
+    ) -> List {
+        List::arranged(
+            Tab::Security,
+            s,
+            &demo::context(),
+            filter,
+            arrangement,
+            false,
+        )
+        .with_chosen(Some(chosen))
+    }
+
+    #[test]
+    fn the_alert_you_open_stays_chosen_without_its_chip_and_the_counts_drop() {
+        let s = demo::snapshot();
+        let token = alert_id(&s, "Token de prueba de demo");
+        let mut arrangement = Arrangement::default();
+        assert_eq!(needs::count(&s, &arrangement), 9);
+
+        assert!(choose(Tab::Security, &s, &mut arrangement, &token));
+
+        let list = security(&s, &Filter::NeedsYou, &arrangement, &token);
+        assert_eq!(list.rows.len(), 4, "no se va bajo el cursor");
+        assert_eq!(list.chosen_index(), Some(0));
+        assert_eq!(chips(&list.rows[0]), vec!["GitHub", "-Activo"]);
+        assert_eq!(count(Tab::Security, &s, &Filter::NeedsYou, &arrangement), 3);
+        assert_eq!(needs::count(&s, &arrangement), 8);
+        // En "Todo" la retenida cuenta como cualquier abierta.
+        assert_eq!(count(Tab::Security, &s, &Filter::All, &arrangement), 4);
+    }
+
+    #[test]
+    fn choosing_another_alert_leaves_the_seen_one_out_of_needs_you() {
+        let s = demo::snapshot();
+        let token = alert_id(&s, "Token de prueba de demo");
+        let codeql = alert_id(&s, "demo/ruta-sin-validar · CodeQL");
+        let mut arrangement = Arrangement::default();
+        choose(Tab::Security, &s, &mut arrangement, &token);
+
+        // ↓ en "Te necesita": la siguiente, y la vista se va.
+        assert!(choose(Tab::Security, &s, &mut arrangement, &codeql));
+
+        let list = security(&s, &Filter::NeedsYou, &arrangement, &codeql);
         assert_eq!(
-            count(
-                Tab::Security,
-                &s,
-                &cx,
-                &Filter::NeedsYou,
-                &Arrangement::default()
-            ),
-            0
+            titles(&list),
+            vec![
+                "demo/ruta-sin-validar · CodeQL",
+                "parser-demo · GHSA-d3m0-0001-0001",
+                "util-demo · GHSA-d3m0-0003-0003",
+            ]
         );
+        assert_eq!(needs::count(&s, &arrangement), 7);
+        // En "Todo" sigue, sin motivo: ahí ninguna fila lleva chip de motivo.
+        let all = security(&s, &Filter::All, &arrangement, &codeql);
+        assert_eq!(all.rows.len(), 4);
         assert_eq!(
-            count(
-                Tab::Security,
-                &s,
-                &cx,
-                &Filter::All,
-                &Arrangement::default()
-            ),
-            1
+            chips(row(&all, "Token de prueba de demo")),
+            vec!["GitHub", "-Activo"]
         );
+    }
+
+    #[test]
+    fn choosing_outside_security_marks_nothing() {
+        let s = demo::snapshot();
+        let token = alert_id(&s, "Token de prueba de demo");
+        let mut arrangement = Arrangement::default();
+
+        assert!(!choose(
+            Tab::Tickets,
+            &s,
+            &mut arrangement,
+            &s.tickets[0].id
+        ));
+        // Un id de alerta que llega con otra pestaña tampoco.
+        assert!(!choose(Tab::Tickets, &s, &mut arrangement, &token));
+        // Ni uno que no está en los datos.
+        let gone = ItemRef::new(ServiceId::new("github"), "fuera/dependabot/9");
+        assert!(!choose(Tab::Security, &s, &mut arrangement, &gone));
+
+        assert!(arrangement.seen().is_empty());
+        assert_eq!(needs::count(&s, &arrangement), 9);
     }
 
     #[test]
@@ -1580,16 +1659,15 @@ mod tests {
     #[test]
     fn needs_you_count_matches_its_rows() {
         let s = demo::snapshot();
-        let cx = demo::context();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &s, &cx, &Filter::NeedsYou, &Arrangement::default()))
+            .map(|&tab| count(tab, &s, &Filter::NeedsYou, &Arrangement::default()))
             .collect();
 
-        assert_eq!(counts, vec![1, 4, 0, 0, 3]);
+        assert_eq!(counts, vec![1, 4, 0, 0, 4]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(tab, &s, &cx, &Filter::NeedsYou, &Arrangement::default()),
+                count(tab, &s, &Filter::NeedsYou, &Arrangement::default()),
                 needs_you(tab).rows.len(),
                 "{tab:?}"
             );
@@ -1635,15 +1713,7 @@ mod tests {
     fn counts(filter: &Filter) -> Vec<usize> {
         Tab::ALL
             .iter()
-            .map(|&tab| {
-                count(
-                    tab,
-                    &demo::snapshot(),
-                    &demo::context(),
-                    filter,
-                    &Arrangement::default(),
-                )
-            })
+            .map(|&tab| count(tab, &demo::snapshot(), filter, &Arrangement::default()))
             .collect()
     }
 
@@ -1766,13 +1836,7 @@ mod tests {
         for filter in &scopes {
             for tab in Tab::ALL {
                 assert_eq!(
-                    count(
-                        tab,
-                        &demo::snapshot(),
-                        &demo::context(),
-                        filter,
-                        &Arrangement::default()
-                    ),
+                    count(tab, &demo::snapshot(), filter, &Arrangement::default()),
                     scoped(tab, filter).rows.len(),
                     "{filter:?} {tab:?}"
                 );
@@ -1956,16 +2020,7 @@ mod tests {
         assert!(!titles(&tickets).contains(&"Caché en disco"));
         assert_eq!(tickets.rows.len(), 12);
         assert_eq!(tickets.archived, 1);
-        assert_eq!(
-            count(
-                Tab::Tickets,
-                &s,
-                &demo::context(),
-                &Filter::All,
-                &arrangement
-            ),
-            12
-        );
+        assert_eq!(count(Tab::Tickets, &s, &Filter::All, &arrangement), 12);
         // La vista Motor también lo esconde; Producto no lo tenía.
         assert_eq!(
             arranged(Tab::Tickets, &view("Motor"), &arrangement, false).archived,

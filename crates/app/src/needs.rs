@@ -9,7 +9,7 @@ use domain::{
 use crate::arrange::Arrangement;
 use crate::list::{self, Chip, SEPARATOR, Tone, chip};
 use crate::tabs::Tab;
-use crate::{Context, Filter, Snapshot};
+use crate::{Filter, Snapshot};
 
 pub(crate) fn of_ticket(s: &Snapshot, t: &Ticket) -> Vec<Need> {
     ticket_needs(t, &s.me).into_iter().collect()
@@ -19,8 +19,10 @@ pub(crate) fn of_pull_request(s: &Snapshot, p: &PullRequest) -> Vec<Need> {
     pull_request_needs(p, &s.me)
 }
 
-pub(crate) fn of_alert(cx: &Context, a: &SecurityAlert) -> Vec<Need> {
-    alert_needs(a, cx.since()).into_iter().collect()
+/// `NewAlert` si la alerta está abierta y no está entre las vistas de
+/// `arrangement` (#74).
+pub(crate) fn of_alert(arrangement: &Arrangement, a: &SecurityAlert) -> Vec<Need> {
+    alert_needs(a, arrangement.seen()).into_iter().collect()
 }
 
 /// El motivo, corto y en español.
@@ -49,11 +51,12 @@ pub(crate) fn reasons(needs: &[Need]) -> String {
 }
 
 /// El número de "Te necesita" en el panel izquierdo: la suma de las filas de
-/// las cinco pestañas con ese filtro, estén o no abiertas.
-pub fn count(snapshot: &Snapshot, context: &Context, arrangement: &Arrangement) -> usize {
+/// las cinco pestañas con ese filtro, estén o no abiertas. Sin lo archivado
+/// ni lo visto.
+pub fn count(snapshot: &Snapshot, arrangement: &Arrangement) -> usize {
     Tab::ALL
         .iter()
-        .map(|&tab| list::count(tab, snapshot, context, &Filter::NeedsYou, arrangement))
+        .map(|&tab| list::count(tab, snapshot, &Filter::NeedsYou, arrangement))
         .sum()
 }
 
@@ -64,11 +67,10 @@ mod tests {
     use crate::list::List;
 
     #[test]
-    fn demo_needs_you_eight_times() {
-        assert_eq!(
-            count(&demo::snapshot(), &demo::context(), &Arrangement::default()),
-            8
-        );
+    fn demo_needs_you_nine_times() {
+        // Cinco piezas mías y las cuatro alertas abiertas: en el demo no hay
+        // nada visto (#74).
+        assert_eq!(count(&demo::snapshot(), &Arrangement::default()), 9);
     }
 
     #[test]
@@ -79,21 +81,21 @@ mod tests {
             .map(|&tab| List::of(tab, &s, &cx, &Filter::NeedsYou).rows.len())
             .sum();
 
-        assert_eq!(count(&s, &cx, &Arrangement::default()), rows);
+        assert_eq!(count(&s, &Arrangement::default()), rows);
     }
 
     #[test]
     fn count_is_global_and_does_not_follow_a_view() {
         // "Te necesita" es una fila aparte del panel (#63): con "Producto"
-        // elegido sigue diciendo 8, y cuenta los PRs de demo/motor, que no
+        // elegido sigue diciendo 9, y cuenta los PRs de demo/motor, que no
         // están en la vista.
-        let (s, cx) = (demo::snapshot(), demo::context());
+        let s = demo::snapshot();
         let producto = &demo::views()[0].projects;
         let outside = list::pull_requests(&s, &Filter::NeedsYou)
             .filter(|p| !producto.contains(&p.project))
             .count();
 
-        assert_eq!(count(&s, &cx, &Arrangement::default()), 8);
+        assert_eq!(count(&s, &Arrangement::default()), 9);
         assert_eq!(outside, 2);
     }
 
@@ -106,7 +108,7 @@ mod tests {
             .expect("el demo tiene PRs que te necesitan");
         arrangement.archive(&pr.id, cx.now, pr.updated_at);
 
-        assert_eq!(count(&s, &cx, &arrangement), 7);
+        assert_eq!(count(&s, &arrangement), 8);
     }
 
     #[test]
@@ -114,15 +116,19 @@ mod tests {
         let mut s = demo::snapshot();
         s.me = domain::Me::default();
         // Sin "yo", solo quedan las alertas nuevas.
-        assert_eq!(count(&s, &demo::context(), &Arrangement::default()), 3);
-        assert_eq!(
-            count(
-                &Snapshot::default(),
-                &demo::context(),
-                &Arrangement::default()
-            ),
-            0
-        );
+        assert_eq!(count(&s, &Arrangement::default()), 4);
+        assert_eq!(count(&Snapshot::default(), &Arrangement::default()), 0);
+    }
+
+    #[test]
+    fn seen_alerts_do_not_count() {
+        let s = demo::snapshot();
+        let mut arrangement = Arrangement::default();
+        // Vista y suelta: eligió otra fila después.
+        arrangement.choose(&s.alerts[0].id, true);
+        arrangement.choose(&s.tickets[0].id, false);
+
+        assert_eq!(count(&s, &arrangement), 8);
     }
 
     #[test]
