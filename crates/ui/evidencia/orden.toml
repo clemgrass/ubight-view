@@ -168,8 +168,15 @@ capture = "08-desarchivada-desde-el-detalle"
 [[step]]
 key = "enter"
 
-# Shift+Tab vuelve a la línea "1 archivado". Enter la abre: la archivada va
-# al final de la lista, atenuada y con Desarchivar.
+# Tres Shift+Tab (Bajar, Subir y la línea) vuelven a la línea "1 archivado".
+# Enter la abre: la archivada va al final de la lista, atenuada y con
+# Desarchivar.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
 [[step]]
 key = "backtab"
 
@@ -216,11 +223,58 @@ key = "down"
 [[step]]
 capture = "14-abajo-sigue-en-la-lista"
 
+# Lo que tiene el foco no se destruye. Con el foco en Bajar, un clic en
+# Archivar (el clic no mueve el foco): Subir y Bajar se quedan, sin hacer
+# nada en una fila archivada, y Tab sigue a Desarchivar.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "16-foco-en-bajar"
+
+[[step]]
+click = { x = 708, y = 72 }
+
+[[step]]
+capture = "17-archivada-con-el-mouse"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "18-tab-sigue-a-desarchivar"
+
+# Con el foco en la línea "1 archivado", un clic en PRs, que no tiene
+# archivados: la línea se va y el foco pasa a la lista. ↓ elige el primer PR.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "19-foco-en-la-linea"
+
+[[step]]
+click = { x = 363, y = 63 }
+
+[[step]]
+key = "down"
+
+[[step]]
+capture = "20-sin-linea-el-foco-en-la-lista"
+
 [[step]]
 dark = true
 
 [[step]]
-capture = "15-oscuro"
+capture = "21-oscuro"
 
 [[step]]
 quit = true

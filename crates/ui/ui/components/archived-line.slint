@@ -1,7 +1,8 @@
 // La línea "N archivados" al final de la lista (#35): abre y cierra los
 // archivados. Sin lógica: dibuja el texto de app::list y avisa con clicked.
 // Va fuera del scroll de la lista, así siempre se ve. Toma el foco con Tab y
-// se activa con Enter o Espacio, como Button.
+// se activa con Enter o Espacio, como Button. Avisa con focus-changed si
+// tiene el foco: si la línea se va con él, main.slint lo pasa a la lista.
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
@@ -13,6 +14,7 @@ export component ArchivedLine {
     // Si los archivados se ven.
     in property <bool> open;
     callback clicked();
+    callback focus-changed(focused: bool);
 
     min-height: Metrics.row-min-height;
     accessible-role: button;
@@ -24,6 +26,8 @@ export component ArchivedLine {
     focus := FocusScope {
         // El anillo sale con el teclado y no con el mouse.
         focus-on-click: false;
+        focus-gained => { root.focus-changed(true); }
+        focus-lost => { root.focus-changed(false); }
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {
                 root.clicked();

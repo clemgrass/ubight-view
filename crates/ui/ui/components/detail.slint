@@ -41,7 +41,6 @@ export struct PendingTicket {
 // con open-clicked y Rust la busca en app (#65). El aviso es el de
 // app::browser. Los botones de arriba salen de app::list::actions (#35).
 export struct DetailData {
-    movable: bool,
     archivable: bool,
     archived: bool,
     archive-note: string,
@@ -214,21 +213,22 @@ export component DetailPane inherits Rectangle {
         }
 
         // Las acciones de la fila: fuera del scroll, para tenerlas a mano.
-        // El botón de archivar no se destruye al archivar: cambia su texto y
-        // el foco se queda en él.
-        if root.has-detail && (root.detail.movable || root.detail.archivable): VerticalLayout {
+        // Nada se destruye al archivar, así el foco no se pierde: Subir y
+        // Bajar están siempre (en una archivada no hacen nada) y el botón de
+        // archivar cambia su texto.
+        if root.has-detail: VerticalLayout {
             padding-right: Metrics.space-14;
             spacing: Metrics.space-6;
 
             FlexboxLayout {
                 spacing: Metrics.space-6;
-                if root.detail.movable: Button {
+                Button {
                     text: "Subir";
                     label: "Subir en la lista";
                     quiet: true;
                     clicked => { root.raise-clicked(); }
                 }
-                if root.detail.movable: Button {
+                Button {
                     text: "Bajar";
                     label: "Bajar en la lista";
                     quiet: true;

@@ -52,6 +52,8 @@ export component MainWindow inherits Window {
     in property <string> archived-text;
     in property <bool> has-archived;
     in property <bool> archived-open;
+    // Si la línea tiene el foco: si se va con él, la lista lo toma.
+    property <bool> archived-line-focused;
     // El detalle de la fila elegida (app::detail) y si el panel se ve
     // (app::panes).
     in property <DetailData> detail;
@@ -225,12 +227,23 @@ export component MainWindow inherits Window {
                         self.show-chosen();
                         self.focus-list();
                     }
+                    // Si la línea se va con el foco (un clic en una pestaña
+                    // o una vista sin archivados), la lista lo toma y no se
+                    // pierde.
+                    property <bool> archived-shown: root.has-archived;
+                    changed archived-shown => {
+                        if (!self.archived-shown && root.archived-line-focused) {
+                            root.archived-line-focused = false;
+                            self.focus-list();
+                        }
+                    }
                 }
 
                 if root.has-archived: ArchivedLine {
                     text: root.archived-text;
                     open: root.archived-open;
                     clicked => { root.archived-line-clicked(); }
+                    focus-changed(focused) => { root.archived-line-focused = focused; }
                 }
             }
         }

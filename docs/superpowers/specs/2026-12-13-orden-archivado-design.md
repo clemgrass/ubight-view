@@ -47,7 +47,12 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 ### Mover
 
 - Subir lleva la fila justo antes de la fila visible de arriba, en la lista completa. Bajar, justo después de la de abajo. Con eso, mover en una lista mueve en todas.
-- En la primera fila, Subir no hace nada; en la última, Bajar tampoco (decisión de la IA). Los botones se ven igual: esconderlos o apagarlos movería el foco del teclado.
+- En la primera fila, Subir no hace nada; en la última, Bajar tampoco (decisión de la IA). En una fila archivada, ninguno de los dos. Los botones están siempre con el detalle: esconderlos o apagarlos movería el foco del teclado.
+- Lo que puede tener el foco no se destruye mientras lo tiene (decisión de la IA, lo más simple en cada caso):
+  - Subir y Bajar quedan instanciados. Archivar con un clic, con el foco en Bajar, no lo pierde.
+  - El botón de archivar no se destruye al archivar: cambia su texto.
+  - La línea "N archivados" sí se va cuando no hay archivados (un clic en una pestaña o una vista sin archivados, o en el último Desarchivar). Si tenía el foco, la lista lo toma antes de que se pierda.
+  - Fuera de alcance: el detalle entero se va al elegir una pestaña sin fila elegida, como antes de #35 con "Abrir en …".
 - Solo se mueve una fila activa. Una archivada no se mueve: no tiene lugar en la lista hasta que vuelve.
 - Alt+↑ y Alt+↓ van en la misma parada de foco de la lista (#66). ↑, ↓, Inicio y Fin siguen igual. Después de mover, la lista se desplaza hasta la fila, como con las flechas.
 
@@ -117,7 +122,7 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
   - `List::arranged(tab, snapshot, cx, filter, arrangement, show_archived)`. `List::of` sigue igual, sin orden manual ni archivado, para los tests de siempre.
   - `Row::archived` y `List::archived` (cuántos).
   - `count` y `needs::count` reciben el `Arrangement`: no cuentan lo archivado.
-  - `shift`, `toggle_archived` y `actions(…)`: lo que pide la UI, con la lista completa calculada aquí.
+  - `shift`, `toggle_archive` y `archive_button(…)`: lo que pide la UI, con la lista completa calculada aquí.
 - `app::tabs::Tabs`: `show_archived` y `toggle_archived`.
 - `app::start::open`: sin `--demo`, lee el estado de `paths().state` y borra en memoria las marcas que volvieron.
 
@@ -125,7 +130,7 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 
 - `RowList`: Alt+↑ y Alt+↓ avisan `shifted(ListShift)`. La lista se desplaza hasta la elegida después.
 - `ListRowView`: `archived` dibuja el título y el subtítulo en `muted` y suma un `Button` silencioso "Desarchivar" con nombre accesible "Desarchivar <título>". La fila anuncia "Archivado" como descripción.
-- `ArchivedLine` (nuevo): la línea "N archivados", con chevron, rol `button`, `accessible-expandable` y `accessible-expanded`.
+- `ArchivedLine` (nuevo): la línea "N archivados", con chevron, rol `button`, `accessible-expandable` y `accessible-expanded`. Avisa si tiene el foco; `main.slint` se lo pasa a la lista (`RowList.focus-list()`) si la línea se va con él.
 - `DetailPane`: una fila de botones bajo el encabezado: Subir, Bajar y Archivar o Desarchivar, con su nombre accesible. Debajo, la nota del archivado.
 - `Button` suma `label`, el nombre accesible, que por defecto es el texto.
 - Colores nuevos juntos: el texto de un botón silencioso sobre una fila elegida (`text2` sobre `sel`). Se suma a `pares.txt`.

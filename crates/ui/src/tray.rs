@@ -10,7 +10,7 @@ use app::arrange::{Arrangement, Shift, StateFile};
 use app::browser::Browser;
 use app::config::{Saved, Settings};
 use app::detail::{self, Detail};
-use app::list::{self, Actions, Archive, Chip, List, Tone};
+use app::list::{self, Archive, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Move, Tabs};
@@ -274,17 +274,16 @@ impl Tray {
         .with_chosen(self.tabs.chosen())
     }
 
-    /// Los botones del detalle de la fila elegida.
-    fn actions(&self) -> Option<Actions> {
+    /// El botón de archivar del detalle de la fila elegida.
+    fn archive_button(&self) -> Option<Archive> {
         let id = self.tabs.chosen()?;
-        Some(list::actions(
+        list::archive_button(
             self.tabs.active(),
             id,
             &self.snapshot,
             &self.context,
-            &self.sidebar.filter(),
             &self.arrangement,
-        ))
+        )
     }
 
     /// El detalle de la fila elegida, si hay una y la lista la muestra.
@@ -643,11 +642,11 @@ pub fn render(window: &MainWindow, tray: &Tray) {
 
     let detail = tray.detail();
     let notice = tray.browser.notice(tray.tabs.chosen());
-    let actions = tray.actions();
+    let archive = tray.archive_button();
     window.set_has_detail(detail.is_some());
     window.set_detail(
         detail
-            .map(|d| detail_data(d, notice, actions))
+            .map(|d| detail_data(d, notice, archive))
             .unwrap_or_default(),
     );
 }
@@ -776,11 +775,10 @@ fn list_row(row: list::Row) -> ListRow {
     }
 }
 
-/// El detalle para Slint, con el aviso del botón de abrir y los botones de
-/// la fila (#35). La URL no va: el botón avisa y `Tray::open` la busca en
+/// El detalle para Slint, con el aviso del botón de abrir y el botón de
+/// archivar (#35). La URL no va: el botón avisa y `Tray::open` la busca en
 /// `app`.
-fn detail_data(detail: Detail, notice: Option<&str>, actions: Option<Actions>) -> DetailData {
-    let (movable, archive) = actions.map_or((false, None), |a| (a.movable, a.archive));
+fn detail_data(detail: Detail, notice: Option<&str>, archive: Option<Archive>) -> DetailData {
     let (archivable, archived, archive_note) = match archive {
         None => (false, false, String::new()),
         Some(Archive::Visible) => (true, false, String::new()),
@@ -816,7 +814,6 @@ fn detail_data(detail: Detail, notice: Option<&str>, actions: Option<Actions>) -
         })
         .collect();
     DetailData {
-        movable,
         archivable,
         archived,
         archive_note: archive_note.into(),

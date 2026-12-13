@@ -278,16 +278,8 @@ pub fn toggle_archive(
     }
 }
 
-/// Qué botones lleva el detalle de una fila (#35).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Actions {
-    /// Subir y Bajar: solo en una fila activa.
-    pub movable: bool,
-    /// Archivar o Desarchivar. `None` si la pestaña no archiva.
-    pub archive: Option<Archive>,
-}
-
-/// El estado del botón de archivar.
+/// El estado del botón de archivar del detalle (#35). Subir y Bajar no
+/// dependen de la fila: están siempre, y en una archivada no hacen nada.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Archive {
     /// Se ve en la lista: el botón dice Archivar.
@@ -296,17 +288,16 @@ pub enum Archive {
     Hidden { note: String },
 }
 
-/// Los botones del detalle de `id` en la lista de `tab` con `filter`.
-pub fn actions(
+/// El botón de archivar del detalle de `id` en `tab`. `None` si la pestaña
+/// no archiva o `id` no está en los datos.
+pub fn archive_button(
     tab: Tab,
     id: &ItemRef,
     snapshot: &Snapshot,
     cx: &Context,
-    filter: &Filter,
     arrangement: &Arrangement,
-) -> Actions {
-    let movable = active_ids(tab, snapshot, cx, filter, arrangement).contains(id);
-    let archive = arrange::archives(tab)
+) -> Option<Archive> {
+    arrange::archives(tab)
         .then(|| arrange::activity(snapshot, id))
         .flatten()
         .map(|activity| match arrangement.archived_at(id) {
@@ -317,8 +308,7 @@ pub fn actions(
                 ),
             },
             _ => Archive::Visible,
-        });
-    Actions { movable, archive }
+        })
 }
 
 /// Cuántas filas tiene `tab` con `filter`, sin armar los textos. Lo
@@ -2083,7 +2073,7 @@ mod tests {
                 "{tab:?}"
             );
             assert_eq!(
-                actions(tab, &id, &s, &cx, &Filter::All, &arrangement).archive,
+                archive_button(tab, &id, &s, &cx, &arrangement),
                 None,
                 "{tab:?}"
             );
@@ -2208,45 +2198,34 @@ mod tests {
     }
 
     #[test]
-    fn actions_say_which_buttons_the_detail_has() {
+    fn the_archive_button_says_archive_or_unarchive() {
         let mut arrangement = Arrangement::default();
         let (s, cx) = (demo::snapshot(), demo::context());
         let csv = row(&list(Tab::Tickets), "Exportar a CSV").id.clone();
 
         assert_eq!(
-            actions(Tab::Tickets, &csv, &s, &cx, &Filter::All, &arrangement),
-            Actions {
-                movable: true,
-                archive: Some(Archive::Visible),
-            }
+            archive_button(Tab::Tickets, &csv, &s, &cx, &arrangement),
+            Some(Archive::Visible)
         );
 
         archive_ticket(&mut arrangement, "Exportar a CSV");
         assert_eq!(
-            actions(Tab::Tickets, &csv, &s, &cx, &Filter::All, &arrangement),
-            Actions {
-                movable: false,
-                archive: Some(Archive::Hidden {
-                    note: "Archivado el 8 dic. Vuelve si tiene actividad nueva.".to_owned()
-                }),
-            }
+            archive_button(Tab::Tickets, &csv, &s, &cx, &arrangement),
+            Some(Archive::Hidden {
+                note: "Archivado el 8 dic. Vuelve si tiene actividad nueva.".to_owned()
+            })
         );
 
-        // Una agrupación se mueve pero no se archiva.
+        // Una agrupación no se archiva, y un id que no está tampoco.
         let grouping = list(Tab::Groupings).rows[0].id.clone();
         assert_eq!(
-            actions(
-                Tab::Groupings,
-                &grouping,
-                &s,
-                &cx,
-                &Filter::All,
-                &arrangement
-            ),
-            Actions {
-                movable: true,
-                archive: None,
-            }
+            archive_button(Tab::Groupings, &grouping, &s, &cx, &arrangement),
+            None
+        );
+        let gone = ItemRef::new(ServiceId::new("github"), "fuera#1");
+        assert_eq!(
+            archive_button(Tab::Tickets, &gone, &s, &cx, &arrangement),
+            None
         );
     }
 }
