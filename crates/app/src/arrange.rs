@@ -7,8 +7,12 @@
 //! - Archivado: una marca por pieza. La pieza se esconde mientras su
 //!   actividad sea igual o anterior a la marca, y vuelve sola con actividad
 //!   posterior (Octobox).
+//! - Alertas vistas (#74): elegir una alerta la marca como vista y deja de
+//!   ser nueva en "Te necesita". La que se acaba de ver queda retenida en la
+//!   lista hasta elegir otra fila.
 //!
-//! Spec: `docs/superpowers/specs/2026-12-13-orden-archivado-design.md`.
+//! Specs: `docs/superpowers/specs/2026-12-13-orden-archivado-design.md` y
+//! `docs/superpowers/specs/2026-12-13-alerta-vista-design.md`.
 
 use std::path::{Path, PathBuf};
 
@@ -50,13 +54,18 @@ pub(crate) fn activity(s: &Snapshot, id: &ItemRef) -> Option<Timestamp> {
         .or_else(|| s.checks.iter().find(|c| &c.id == id).map(|c| c.updated_at))
 }
 
-/// El orden manual de cada pestaña y lo archivado.
+/// El orden manual de cada pestaña, lo archivado y las alertas vistas.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Arrangement {
     /// La lista completa de cada pestaña que se movió, de arriba a abajo.
     orders: Vec<(Tab, Vec<ItemRef>)>,
     /// Cada pieza archivada y su marca.
     archived: Vec<(ItemRef, Timestamp)>,
+    /// Las alertas vistas, en el orden en que se vieron (#74).
+    seen: Vec<ItemRef>,
+    /// La alerta que se vio al elegirla: sigue en la lista de "Te necesita"
+    /// hasta elegir otra fila. Es de la sesión: no se guarda.
+    held: Option<ItemRef>,
 }
 
 impl Arrangement {
@@ -201,9 +210,34 @@ impl Arrangement {
         self.archived.len() != before
     }
 
-    /// Quita del orden y de lo archivado los ids que no están en `snapshot`.
-    /// Se llama al guardar, nunca al abrir: sin caché los datos están vacíos
-    /// y lo borraría todo. `true` si quitó alguno.
+    /// Las alertas vistas: lo que recibe la regla de `domain`.
+    pub fn seen(&self) -> &[ItemRef] {
+        &self.seen
+    }
+
+    /// Si `id` es la alerta retenida: se vio al elegirla y sigue elegida.
+    pub fn holds(&self, id: &ItemRef) -> bool {
+        self.held.as_ref() == Some(id)
+    }
+
+    /// Elegir la fila `id` (#74). Una fila distinta suelta la alerta
+    /// retenida. Si `id` es una alerta (`alert`) que no estaba vista, queda
+    /// vista y retenida. `true` si la marcó: hay que guardarla.
+    pub fn choose(&mut self, id: &ItemRef, alert: bool) -> bool {
+        if !self.holds(id) {
+            self.held = None;
+        }
+        if !alert || self.seen.contains(id) {
+            return false;
+        }
+        self.seen.push(id.clone());
+        self.held = Some(id.clone());
+        true
+    }
+
+    /// Quita del orden, de lo archivado y de lo visto los ids que no están
+    /// en `snapshot`. Se llama al guardar, nunca al abrir: sin caché los
+    /// datos están vacíos y lo borraría todo. `true` si quitó alguno.
     pub fn prune(&mut self, snapshot: &Snapshot) -> bool {
         let before = self.clone();
         for (tab, ids) in &mut self.orders {
@@ -213,6 +247,8 @@ impl Arrangement {
         self.orders.retain(|(_, ids)| !ids.is_empty());
         self.archived
             .retain(|(id, _)| activity(snapshot, id).is_some());
+        let alerts = present(Tab::Security, snapshot);
+        self.seen.retain(|id| alerts.contains(&id));
         *self != before
     }
 
@@ -252,10 +288,23 @@ impl Arrangement {
                 archived.push((id, Timestamp::from_unix_seconds(mark.at)));
             }
         }
-        Self { orders, archived }
+        let mut seen: Vec<ItemRef> = Vec::with_capacity(state.seen_alerts.len());
+        for item in state.seen_alerts {
+            let id = item_ref(item);
+            if !seen.contains(&id) {
+                seen.push(id);
+            }
+        }
+        Self {
+            orders,
+            archived,
+            seen,
+            held: None,
+        }
     }
 
-    /// Escribe el orden y lo archivado en `state`. Lo demás del estado queda.
+    /// Escribe el orden, lo archivado y lo visto en `state`. Lo demás del
+    /// estado queda. La alerta retenida no se escribe.
     pub fn write(&self, state: &mut store::State) {
         let items = |tab: Tab| -> Vec<store::Item> {
             self.saved(tab)
@@ -279,6 +328,7 @@ impl Arrangement {
                 at: at.unix_seconds(),
             })
             .collect();
+        state.seen_alerts = self.seen.iter().map(store_item).collect();
     }
 }
 
@@ -307,8 +357,8 @@ fn store_item(id: &ItemRef) -> store::Item {
 /// Dónde se guarda el `Arrangement`: `state.json`, o solo en memoria en
 /// `--demo` y sin HOME. Como `Settings` con la config (#34): cada guardado
 /// relee el archivo bajo el lock y aplica solo el cambio puntual (el orden
-/// de una pestaña o la marca de una pieza). Así dos instancias abiertas no
-/// deshacen lo que hizo la otra.
+/// de una pestaña, la marca de una pieza o una alerta vista). Así dos
+/// instancias abiertas no deshacen lo que hizo la otra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateFile {
     path: Option<PathBuf>,
@@ -326,6 +376,8 @@ struct Pending {
     orders: Vec<(Tab, Vec<ItemRef>)>,
     /// La marca de cada pieza que se archivó (`Some`) o desarchivó (`None`).
     marks: Vec<(ItemRef, Option<Timestamp>)>,
+    /// Las alertas que se vieron. Lo visto solo se suma.
+    seen: Vec<ItemRef>,
 }
 
 impl Pending {
@@ -337,6 +389,12 @@ impl Pending {
     fn mark(&mut self, id: &ItemRef, at: Option<Timestamp>) {
         self.marks.retain(|(m, _)| m != id);
         self.marks.push((id.clone(), at));
+    }
+
+    fn see(&mut self, id: &ItemRef) {
+        if !self.seen.contains(id) {
+            self.seen.push(id.clone());
+        }
     }
 
     /// Aplica los cambios sobre `current`, lo que dice el archivo.
@@ -353,12 +411,17 @@ impl Pending {
                 current.archived.push((id.clone(), *at));
             }
         }
+        for id in &self.seen {
+            if !current.seen.contains(id) {
+                current.seen.push(id.clone());
+            }
+        }
     }
 }
 
 /// El aviso de un guardado del estado que falló. Corto y sin la ruta.
-pub const SAVE_FAILED: &str =
-    "No se pudo guardar el orden y el archivado. El cambio dura hasta que cierres la app.";
+pub const SAVE_FAILED: &str = "No se pudo guardar el orden, el archivado y las alertas vistas. \
+     El cambio dura hasta que cierres la app.";
 
 impl StateFile {
     /// Guarda en `path`, el `state.json` de la carpeta del estado.
@@ -411,6 +474,12 @@ impl StateFile {
         snapshot: &Snapshot,
     ) -> Saved {
         self.pending.mark(id, arrangement.archived_at(id));
+        self.save(snapshot)
+    }
+
+    /// Guarda que se vio la alerta `id` (#74).
+    pub fn save_seen(&mut self, id: &ItemRef, snapshot: &Snapshot) -> Saved {
+        self.pending.see(id);
         self.save(snapshot)
     }
 
@@ -483,7 +552,7 @@ mod tests {
     fn saved(saved: &[&str]) -> Arrangement {
         Arrangement {
             orders: vec![(Tab::Tickets, ids(saved))],
-            archived: Vec::new(),
+            ..Arrangement::default()
         }
     }
 
@@ -812,6 +881,8 @@ mod tests {
                 (Tab::Security, ids(&["a/dependabot/1"])),
             ],
             archived: vec![(jira, at(1_000)), (id("a#2"), at(2_000))],
+            seen: ids(&["a/dependabot/1", "a/code-scanning/2"]),
+            held: None,
         }
     }
 
@@ -857,6 +928,7 @@ mod tests {
                     at: 5,
                 },
             ],
+            seen_alerts: vec![item("x"), item("y"), item("x")],
         };
 
         let arrangement = Arrangement::from_state(state);
@@ -867,6 +939,81 @@ mod tests {
         );
         assert_eq!(arrangement.orders[0].1.len(), 2);
         assert_eq!(arrangement.archived, vec![(id("a"), at(1))]);
+        assert_eq!(names(arrangement.seen()), ["x", "y"]);
+    }
+
+    #[test]
+    fn the_held_alert_is_not_written() {
+        let mut arrangement = Arrangement::default();
+        arrangement.choose(&id("a/dependabot/1"), true);
+        let mut state = store::State::default();
+
+        arrangement.write(&mut state);
+        let back = Arrangement::from_state(state);
+
+        assert_eq!(back.seen(), arrangement.seen());
+        assert!(!back.holds(&id("a/dependabot/1")), "es de la sesión");
+    }
+
+    // --- Alertas vistas (#74) ---
+
+    #[test]
+    fn choosing_an_alert_marks_it_seen_once_and_holds_it() {
+        let mut arrangement = Arrangement::default();
+        let alert = id("a/dependabot/1");
+
+        assert!(arrangement.choose(&alert, true));
+        assert_eq!(arrangement.seen(), std::slice::from_ref(&alert));
+        assert!(arrangement.holds(&alert));
+
+        // Elegirla de nuevo (Enter, o un clic sobre ella) no cambia nada.
+        assert!(!arrangement.choose(&alert, true));
+        assert_eq!(arrangement.seen(), std::slice::from_ref(&alert));
+        assert!(arrangement.holds(&alert), "sigue retenida");
+    }
+
+    #[test]
+    fn choosing_another_row_releases_the_held_alert() {
+        let mut arrangement = Arrangement::default();
+        let (first, second) = (id("a/dependabot/1"), id("a/dependabot/2"));
+        arrangement.choose(&first, true);
+
+        assert!(arrangement.choose(&second, true));
+        assert!(!arrangement.holds(&first));
+        assert!(arrangement.holds(&second));
+
+        // Una fila de otra pestaña también la suelta, sin marcar nada.
+        assert!(!arrangement.choose(&id("a#1"), false));
+        assert!(!arrangement.holds(&second));
+        assert_eq!(arrangement.seen(), [first.clone(), second]);
+
+        // Una ya vista no se retiene: no vuelve a "Te necesita".
+        assert!(!arrangement.choose(&first, true));
+        assert!(!arrangement.holds(&first));
+    }
+
+    #[test]
+    fn choosing_a_row_that_is_not_an_alert_marks_nothing() {
+        let mut arrangement = Arrangement::default();
+
+        assert!(!arrangement.choose(&id("a#1"), false));
+
+        assert!(arrangement.seen().is_empty());
+        assert!(!arrangement.holds(&id("a#1")));
+    }
+
+    #[test]
+    fn prune_removes_seen_alerts_that_are_not_in_the_data() {
+        let s = demo::snapshot();
+        let alert = s.alerts[0].id.clone();
+        let mut arrangement = Arrangement::default();
+        arrangement.choose(&alert, true);
+        arrangement.choose(&id("fuera/dependabot/9"), true);
+
+        assert!(arrangement.prune(&s));
+
+        assert_eq!(arrangement.seen(), [alert]);
+        assert!(!arrangement.prune(&s), "la segunda vez no hay nada");
     }
 
     // --- Guardar ---
@@ -987,6 +1134,67 @@ mod tests {
             after.order(Tab::PullRequests, &prs),
             b.order(Tab::PullRequests, &prs)
         );
+    }
+
+    #[test]
+    fn saving_a_seen_alert_writes_it_once_and_load_reads_it() {
+        let dir = fresh("seen");
+        let s = demo::snapshot();
+        let alert = s.alerts[0].id.clone();
+        let mut arrangement = Arrangement::default();
+        let mut file = StateFile::file(dir.join(store::STATE_FILE));
+
+        arrangement.choose(&alert, true);
+        assert_eq!(file.save_seen(&alert, &s), Saved::Written);
+        assert_eq!(file.save_seen(&alert, &s), Saved::Unchanged);
+
+        assert_eq!(load(&dir).seen(), [alert]);
+    }
+
+    #[test]
+    fn a_seen_alert_in_memory_writes_nothing() {
+        let dir = fresh("seen_memory");
+        let s = demo::snapshot();
+        let mut file = StateFile::memory();
+
+        assert_eq!(file.save_seen(&s.alerts[0].id, &s), Saved::InMemory);
+
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn two_instances_keep_the_alerts_each_one_saw() {
+        let dir = fresh("seen_two_instances");
+        let path = dir.join(store::STATE_FILE);
+        let s = demo::snapshot();
+        let (first, second) = (s.alerts[0].id.clone(), s.alerts[2].id.clone());
+        let (mut file_a, mut file_b) = (StateFile::file(path.clone()), StateFile::file(path));
+
+        assert_eq!(file_a.save_seen(&first, &s), Saved::Written);
+        assert_eq!(file_b.save_seen(&second, &s), Saved::Written);
+
+        assert_eq!(load(&dir).seen(), [first, second]);
+    }
+
+    #[test]
+    fn saving_prunes_seen_alerts_that_are_gone() {
+        let dir = fresh("seen_prune");
+        let path = dir.join(store::STATE_FILE);
+        let s = demo::snapshot();
+        let gone = id("fuera/dependabot/9");
+        let mut file = StateFile::file(path.clone());
+        // Otra instancia, con otros datos, la guardó antes.
+        let mut state = store::State::default();
+        Arrangement {
+            seen: vec![gone],
+            ..Arrangement::default()
+        }
+        .write(&mut state);
+        store::save_state(&path, &state).unwrap();
+
+        assert_eq!(file.save_seen(&s.alerts[0].id, &s), Saved::Written);
+
+        assert_eq!(load(&dir).seen(), [s.alerts[0].id.clone()]);
     }
 
     #[test]

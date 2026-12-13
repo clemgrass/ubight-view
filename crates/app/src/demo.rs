@@ -15,8 +15,9 @@
 //! - `ana-demo` es "yo" (`demo-ana` en Jira) y cae en cada regla de "Te
 //!   necesita": revisión pedida (también en un PR de bot), PR suyo con CI
 //!   fallido o cambios pedidos, ticket en curso y alerta nueva. Otras piezas
-//!   suyas no caen: un borrador con CI ok, tickets pendientes y una alerta
-//!   abierta vieja.
+//!   suyas no caen: un borrador con CI ok y tickets pendientes.
+//! - `--demo` no lee el estado: no hay alertas vistas, así que las cuatro
+//!   abiertas son nuevas, como en un primer arranque (#74).
 //! - Dos bots: `renovate-demo[bot]` de tipo `Bot` y `deps-demo`, cuenta
 //!   normal que solo reconoce la lista de `context()`.
 //! - La seguridad de `demo/motor` no está disponible, sin permiso (0012).
@@ -635,7 +636,7 @@ fn alerts() -> Vec<SecurityAlert> {
             secret(SecretValidity::Active),
             "Token de prueba de demo",
         ),
-        // Abierta pero vieja: no entra en "Te necesita".
+        // Abierta y vieja: igual es nueva hasta que la abres (#74).
         SecurityAlert {
             severity: Some(Severity::Low),
             created_at: at(-20 * DAY),

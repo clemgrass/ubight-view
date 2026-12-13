@@ -48,6 +48,7 @@ fn full() -> State {
             item: item("github", "demo/bandeja#40"),
             at: 1_796_731_200,
         }],
+        seen_alerts: vec![item("github", "demo/bandeja/dependabot/1")],
     }
 }
 
@@ -107,6 +108,24 @@ fn the_order_uses_kebab_case_and_skips_empty_tabs() {
     );
 }
 
+#[test]
+fn seen_alerts_use_kebab_case_and_go_alone() {
+    let dir = fresh("seen_alerts");
+    let path = dir.join(STATE_FILE);
+    let state = State {
+        seen_alerts: vec![item("github", "demo/bandeja/dependabot/1")],
+        ..State::default()
+    };
+
+    save_state(&path, &state).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"version\":1,\"data\":{\"seen-alerts\":[{\"service\":\"github\",\"id\":\"demo/bandeja/dependabot/1\"}]}}"
+    );
+    assert_eq!(load_state(&path), Loaded::Found(state));
+}
+
 fn collect_keys(value: &serde_json::Value, out: &mut BTreeSet<String>) {
     match value {
         serde_json::Value::Object(map) => {
@@ -142,6 +161,7 @@ fn a_full_state_writes_exactly_the_known_keys() {
         "order",
         "pull-requests",
         "security",
+        "seen-alerts",
         "service",
         "tickets",
         "version",

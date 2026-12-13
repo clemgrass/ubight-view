@@ -692,7 +692,6 @@ fn pieces_of_counts_only_the_project() {
 /// Los motivos de cada pieza abierta del demo, por título. Las que no tienen
 /// motivo van con la lista vacía.
 fn needs_by_title(s: &Snapshot) -> Vec<(String, Vec<Need>)> {
-    let since = context().since();
     let mut out = Vec::new();
     for t in s.tickets.iter().filter(|t| !t.state.status.is_closed()) {
         out.push((
@@ -712,7 +711,8 @@ fn needs_by_title(s: &Snapshot) -> Vec<(String, Vec<Need>)> {
         .iter()
         .filter(|a| a.state.status == AlertStatus::Open)
     {
-        out.push((a.title.clone(), alert_needs(a, since).into_iter().collect()));
+        // En el demo no hay nada visto (#74).
+        out.push((a.title.clone(), alert_needs(a, &[]).into_iter().collect()));
     }
     out
 }
@@ -756,12 +756,9 @@ fn demo_has_open_pieces_that_do_not_need_me() {
         .map(|(title, _)| title)
         .collect();
 
-    // Mío, borrador con CI ok; mío y pendiente; una alerta abierta vieja.
-    for title in [
-        "Modo oscuro",
-        "Caché en disco",
-        "util-demo · GHSA-d3m0-0003-0003",
-    ] {
+    // Mío, borrador con CI ok; mío y pendiente. Toda alerta abierta es
+    // nueva: en el demo no hay nada visto (#74).
+    for title in ["Modo oscuro", "Caché en disco"] {
         assert!(without.iter().any(|t| t == title), "{title}");
     }
 }

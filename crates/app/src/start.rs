@@ -52,9 +52,9 @@ pub struct Start {
     /// Si los cambios del usuario se guardan en la config, y dónde (#34).
     pub settings: Settings,
     /// El orden manual y lo archivado (#35), sin las marcas de lo que ya
-    /// volvió.
+    /// volvió, y las alertas vistas (#74).
     pub arrangement: Arrangement,
-    /// Dónde se guardan el orden y lo archivado.
+    /// Dónde se guardan el orden, lo archivado y lo visto.
     pub state: StateFile,
 }
 

@@ -10,6 +10,7 @@ use domain::{
     ServiceId, Ticket, Timestamp, WebUrl, block, blocks, rise,
 };
 
+use crate::arrange::Arrangement;
 use crate::list::{
     Bar, Chip, SEPARATOR, Tone, alert_chips, alert_kind_name, alerts, check_chip, checks, chip,
     groupings, kind_name, names, pull_request_state_chips, pull_requests, service_name,
@@ -86,12 +87,28 @@ impl Detail {
     ///
     /// Si la pieza te necesita, el primer campo dice por qué, con cualquier
     /// filtro.
+    ///
+    /// Es sin estado: ninguna alerta está vista.
     pub fn of(
         tab: Tab,
         id: &ItemRef,
         snapshot: &Snapshot,
         cx: &Context,
         filter: &Filter,
+    ) -> Option<Self> {
+        Self::arranged(tab, id, snapshot, cx, filter, &Arrangement::default())
+    }
+
+    /// Como `of`, con las alertas vistas y la retenida de `arrangement`
+    /// (#74). Con el filtro "Te necesita", la retenida sigue con detalle,
+    /// pero sin el campo "Te necesita": ya está vista.
+    pub fn arranged(
+        tab: Tab,
+        id: &ItemRef,
+        snapshot: &Snapshot,
+        cx: &Context,
+        filter: &Filter,
+        arrangement: &Arrangement,
     ) -> Option<Self> {
         let s = snapshot;
         let now = cx.now;
@@ -116,9 +133,16 @@ impl Detail {
             Tab::Checks => checks(s, filter)
                 .find(|c| &c.id == id)
                 .map(|c| (check(c, now), Vec::new(), Some(c.url.as_str())))?,
-            Tab::Security => alerts(s, cx, filter)
+            // `id` es la elegida: la retenida tiene detalle.
+            Tab::Security => alerts(s, arrangement, filter, Some(id))
                 .find(|a| &a.id == id)
-                .map(|a| (alert(a, now), needs::of_alert(cx, a), Some(a.url.as_str())))?,
+                .map(|a| {
+                    (
+                        alert(a, now),
+                        needs::of_alert(arrangement, a),
+                        Some(a.url.as_str()),
+                    )
+                })?,
         };
         if !needs.is_empty() {
             detail
@@ -1032,7 +1056,49 @@ mod tests {
         assert_eq!(find(Tab::PullRequests, "demo/bandeja#41"), None);
         assert_eq!(find(Tab::Groupings, "demo/bandeja/milestone/1"), None);
         assert_eq!(find(Tab::Checks, "demo/motor/run/7101"), None);
-        assert_eq!(find(Tab::Security, "demo/bandeja/dependabot/3"), None);
+        // Cerrada: no está en ninguna lista.
+        assert_eq!(find(Tab::Security, "demo/bandeja/dependabot/2"), None);
+    }
+
+    // --- Alertas vistas (#74) ---
+
+    #[test]
+    fn the_held_alert_keeps_its_detail_without_the_needs_field() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let token = github("demo/bandeja/secret-scanning/1");
+        let mut arrangement = Arrangement::default();
+        arrangement.choose(&token, true);
+
+        let held = Detail::arranged(
+            Tab::Security,
+            &token,
+            &s,
+            &cx,
+            &Filter::NeedsYou,
+            &arrangement,
+        )
+        .expect("la retenida sigue en la lista");
+
+        assert_eq!(held.title, "Token de prueba de demo");
+        assert!(!fields(&held).iter().any(|f| f.starts_with("Te necesita")));
+    }
+
+    #[test]
+    fn a_seen_alert_has_no_detail_in_needs_you_but_has_one_in_all() {
+        let s = demo::snapshot();
+        let cx = demo::context();
+        let token = github("demo/bandeja/secret-scanning/1");
+        let mut arrangement = Arrangement::default();
+        arrangement.choose(&token, true);
+        // Otra fila: la suelta.
+        arrangement.choose(&github("demo/bandeja#41"), false);
+        let find = |filter: &Filter| {
+            Detail::arranged(Tab::Security, &token, &s, &cx, filter, &arrangement)
+        };
+
+        assert_eq!(find(&Filter::NeedsYou), None);
+        assert!(find(&Filter::All).is_some());
     }
 
     // --- Alcance (#63) ---

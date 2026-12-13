@@ -157,6 +157,48 @@ fn without_demo_it_reads_the_state_and_forgets_in_memory_what_came_back() {
     assert_eq!(fs::read(&state_file).unwrap(), bytes, "abrir no escribe");
 }
 
+/// Las alertas vistas vuelven al abrir, sin retenida y sin escribir (#74).
+#[test]
+fn without_demo_it_reads_the_seen_alerts_without_writing() {
+    let dir = fresh("with_seen");
+    let paths = paths(&dir);
+    let state_dir = paths.state.clone().unwrap();
+    let s = demo::snapshot();
+    save(&state_dir, &s, demo::now()).unwrap();
+    let alert = s.alerts[0].id.clone();
+    let state_file = state_dir.join("state.json");
+    StateFile::file(state_file.clone()).save_seen(&alert, &s);
+    let bytes = fs::read(&state_file).unwrap();
+
+    let start = open(false, || paths, now());
+
+    assert_eq!(start.arrangement.seen(), std::slice::from_ref(&alert));
+    assert!(
+        !start.arrangement.holds(&alert),
+        "la retenida es de la sesión"
+    );
+    assert_eq!(app::needs::count(&start.snapshot, &start.arrangement), 8);
+    assert_eq!(fs::read(&state_file).unwrap(), bytes, "abrir no escribe");
+}
+
+/// Sin estado, nada visto: todas las alertas abiertas son nuevas (#74).
+#[test]
+fn without_a_state_every_open_alert_is_new() {
+    let dir = fresh("first_start");
+    let paths = paths(&dir);
+    save(
+        paths.state.as_ref().unwrap(),
+        &demo::snapshot(),
+        demo::now(),
+    )
+    .unwrap();
+
+    let start = open(false, || paths, now());
+
+    assert!(start.arrangement.seen().is_empty());
+    assert_eq!(app::needs::count(&start.snapshot, &start.arrangement), 9);
+}
+
 #[test]
 fn a_broken_state_opens_with_nothing_arranged_and_stays_intact() {
     let dir = fresh("broken_state");

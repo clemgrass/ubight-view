@@ -1,0 +1,141 @@
+# Guion de evidencia de la alerta vista al abrir su detalle (#74).
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/alerta-vista.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-13-alerta-vista-design.md
+#
+# Las coordenadas son píxeles lógicos con la ventana en mosaico de Hyprland,
+# 800x874, como te-necesita.toml: "Te necesita" en y 113, la pestaña
+# Seguridad en (270, 135). Con "Te necesita" y Seguridad, la lista empieza
+# bajo el aviso de demo/motor: la primera alerta en y 245 y la segunda en y
+# 320. Con otro tamaño, un clic que no cae en nada detiene el guion; la
+# captura 01 muestra dónde quedó cada cosa.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+# "Te necesita" y Seguridad. En el demo no hay nada visto: las cuatro
+# alertas abiertas son nuevas. "Te necesita" dice 9 y Seguridad 4.
+[[step]]
+click = { x = 100, y = 113 }
+
+[[step]]
+click = { x = 270, y = 135 }
+
+[[step]]
+capture = "01-cuatro-alertas-nuevas"
+
+# Elegir la primera abre su detalle y la marca como vista. Las cuentas bajan
+# a 8 y 3. La fila no se va bajo el cursor: sigue elegida, sin el chip
+# "Alerta nueva", y su detalle ya no dice "Te necesita".
+[[step]]
+click = { x = 300, y = 245 }
+
+[[step]]
+capture = "02-alerta-vista-retenida"
+
+# Elegir otra: la vista sale de "Te necesita". Quedan tres filas; la
+# elegida es la nueva retenida. Las cuentas bajan a 7 y 2.
+[[step]]
+click = { x = 300, y = 320 }
+
+[[step]]
+capture = "03-la-vista-ya-no-esta"
+
+# Con ↓ también se abre el detalle y se marca: la siguiente queda retenida
+# y la anterior se va. Las cuentas bajan a 6 y 1. Un clic no le da el foco a
+# la lista (#66): se llega con Tab, como en flechas.toml. Pasa por el menú y
+# el modo (2), el + de "MIS VISTAS" y los íconos de las vistas (10), las
+# cinco pestañas con su × (10) y el + (1); el 24 llega a la lista.
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "down"
+
+[[step]]
+capture = "04-flecha-abajo-marca"
+
+# En "Todo" las cuatro siguen: vista no es lo mismo que archivada.
+[[step]]
+click = { x = 100, y = 75 }
+
+[[step]]
+capture = "05-todo-las-cuatro"
+
+[[step]]
+quit = true

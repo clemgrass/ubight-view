@@ -1,4 +1,4 @@
-# Guion de evidencia de "Te necesita" y los bots (#31).
+# Guion de evidencia de "Te necesita" y los bots (#31, actualizado en #74).
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/te-necesita.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -65,7 +65,8 @@ click = { x = 390, y = 99 }
 [[step]]
 capture = "07-ci-vacia"
 
-# Seguridad: las alertas nuevas, con el aviso de demo/motor.
+# Seguridad: las alertas nuevas, con el aviso de demo/motor. El demo no
+# tiene nada visto: son las cuatro abiertas (#74).
 [[step]]
 click = { x = 270, y = 135 }
 
