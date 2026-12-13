@@ -6,10 +6,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use app::appearance::Appearance;
+use app::arrange::{Arrangement, Shift, StateFile};
 use app::browser::Browser;
 use app::config::{Saved, Settings};
 use app::detail::{self, Detail};
-use app::list::{self, Chip, List, Tone};
+use app::list::{self, Actions, Archive, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Move, Tabs};
@@ -18,7 +19,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
     BlockKind, ChipItem, ChipTone, DetailData, DetailField, DetailGrouping, ListMove, ListRow,
-    MainWindow, PendingTicket, RowAction, RowFocus, RowKind, SidebarItem, TabItem, Theme,
+    ListShift, MainWindow, PendingTicket, RowAction, RowFocus, RowKind, SidebarItem, TabItem,
+    Theme,
 };
 use crate::summary::{self, Summary};
 use crate::theme;
@@ -38,6 +40,10 @@ pub struct Tray {
     browser: Browser,
     /// Si el modo y las pestañas se guardan en la config, y su aviso (#34).
     settings: Settings,
+    /// El orden manual y lo archivado (#35).
+    arrangement: Arrangement,
+    /// Dónde se guardan el orden y lo archivado, y su aviso.
+    state: StateFile,
     /// El resumen arriba de las pestañas. `None` en `--demo` (#29).
     summary: Option<Summary>,
     /// Ancho de la ventana en píxeles lógicos.
@@ -51,8 +57,9 @@ impl Tray {
     /// Arranca con el panel izquierdo, las pestañas, los datos, el contexto,
     /// los anchos de referencia, el lanzador del navegador y el modo pedido:
     /// `Some` lo fija (`--dark` o la config); `None` sigue al sistema. Fijarlo
-    /// así no guarda nada. `settings` guarda lo que el usuario cambia y
-    /// `summary` es `None` en `--demo`.
+    /// así no guarda nada. `settings` guarda lo que el usuario cambia en la
+    /// config; `state`, el orden y lo archivado (`arrangement`). `summary`
+    /// es `None` en `--demo`.
     #[allow(
         clippy::too_many_arguments,
         reason = "un argumento por pieza del estado; main los arma uno a uno"
@@ -67,6 +74,8 @@ impl Tray {
         dark: Option<bool>,
         system_dark: bool,
         settings: Settings,
+        arrangement: Arrangement,
+        state: StateFile,
         summary: Option<Summary>,
     ) -> Self {
         let mut appearance = Appearance::follow(system_dark);
@@ -83,6 +92,8 @@ impl Tray {
             palette,
             browser,
             settings,
+            arrangement,
+            state,
             summary,
             width: 0.0,
         }
@@ -180,22 +191,98 @@ impl Tray {
         }
     }
 
-    /// El texto del resumen, o `None` en `--demo`.
-    fn summary_text(&self) -> Option<String> {
-        self.summary
-            .map(|s| summary::text(self.settings.notice(), s.cached_at, s.now))
-    }
-
-    /// La lista de la pestaña elegida con el filtro del panel izquierdo, con
-    /// su fila elegida marcada.
-    fn list(&self) -> List {
-        List::of(
+    /// Alt+↑ y Alt+↓, o Subir y Bajar del detalle: mueve la fila elegida
+    /// (#35). `app::list` decide dónde queda; si se movió, se guarda.
+    pub fn shift_chosen(&mut self, shift: Shift) {
+        let Some(id) = self.tabs.chosen().cloned() else {
+            return;
+        };
+        if list::shift(
             self.tabs.active(),
             &self.snapshot,
             &self.context,
             &self.sidebar.filter(),
+            &mut self.arrangement,
+            &id,
+            shift,
+        ) {
+            self.save_state();
+        }
+    }
+
+    /// Archivar o Desarchivar del detalle, sobre la fila elegida.
+    pub fn toggle_archive_chosen(&mut self) {
+        let Some(id) = self.tabs.chosen().cloned() else {
+            return;
+        };
+        if list::toggle_archive(
+            self.tabs.active(),
+            &self.snapshot,
+            &self.context,
+            &mut self.arrangement,
+            &id,
+        ) {
+            self.save_state();
+        }
+    }
+
+    /// Desarchivar en la fila `index` de la lista. Una fila activa no
+    /// cambia.
+    pub fn unarchive_row(&mut self, index: usize) {
+        let list = self.list();
+        let Some(row) = list.rows.get(index).filter(|row| row.archived) else {
+            return;
+        };
+        if self.arrangement.unarchive(&row.id) {
+            self.save_state();
+        }
+    }
+
+    fn save_state(&mut self) {
+        let saved = self.state.save(&mut self.arrangement, &self.snapshot);
+        if let (Saved::Failed, Some(notice)) = (saved, self.state.notice()) {
+            eprintln!("ubight-view: {notice}");
+        }
+    }
+
+    /// El texto del resumen, o `None` en `--demo`. Lleva los avisos de la
+    /// config y del estado.
+    fn summary_text(&self) -> Option<String> {
+        let notices: Vec<&str> = [self.settings.notice(), self.state.notice()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let notice = (!notices.is_empty()).then(|| notices.join(" "));
+        self.summary
+            .map(|s| summary::text(notice.as_deref(), s.cached_at, s.now))
+    }
+
+    /// La lista de la pestaña elegida con el filtro del panel izquierdo, en
+    /// el orden manual y sin lo archivado salvo con la línea abierta, con su
+    /// fila elegida marcada.
+    fn list(&self) -> List {
+        List::arranged(
+            self.tabs.active(),
+            &self.snapshot,
+            &self.context,
+            &self.sidebar.filter(),
+            &self.arrangement,
+            self.tabs.shows_archived(),
         )
         .with_chosen(self.tabs.chosen())
+    }
+
+    /// Los botones del detalle de la fila elegida.
+    fn actions(&self) -> Option<Actions> {
+        let id = self.tabs.chosen()?;
+        Some(list::actions(
+            self.tabs.active(),
+            id,
+            &self.snapshot,
+            &self.context,
+            &self.sidebar.filter(),
+            &self.arrangement,
+        ))
     }
 
     /// El detalle de la fila elegida, si hay una y la lista la muestra.
@@ -334,6 +421,42 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
             t.open();
         },
     );
+    // El orden manual y el archivado (#35).
+    on_arg(
+        window,
+        &shared,
+        |w, f| w.on_shift_requested(f),
+        |t, direction: ListShift| {
+            t.shift_chosen(match direction {
+                ListShift::Up => Shift::Up,
+                ListShift::Down => Shift::Down,
+            });
+        },
+    );
+    on(
+        window,
+        &shared,
+        |w, f| w.on_archive_clicked(f),
+        |t| {
+            t.toggle_archive_chosen();
+        },
+    );
+    on(
+        window,
+        &shared,
+        |w, f| w.on_archived_line_clicked(f),
+        |t| {
+            t.tabs.toggle_show_archived();
+        },
+    );
+    on_index(
+        window,
+        &shared,
+        |w, f| w.on_list_unarchived(f),
+        |t, index| {
+            t.unarchive_row(index);
+        },
+    );
     on(
         window,
         &shared,
@@ -466,7 +589,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         window.set_has_summary(true);
     }
 
-    let needs_you = needs::count(&tray.snapshot, &tray.context, &Default::default());
+    let needs_you = needs::count(&tray.snapshot, &tray.context, &tray.arrangement);
     let rows: Vec<SidebarItem> = tray.sidebar.rows(needs_you).into_iter().map(item).collect();
     sync(window.get_rows(), rows, |m| window.set_rows(m));
     window.set_scope(tray.sidebar.scope().into());
@@ -482,7 +605,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     let (snapshot, context, filter) = (&tray.snapshot, &tray.context, tray.sidebar.filter());
     let tab_items: Vec<TabItem> = tray
         .tabs
-        .items(|tab| list::count(tab, snapshot, context, &filter, &Default::default()))
+        .items(|tab| list::count(tab, snapshot, context, &filter, &tray.arrangement))
         .into_iter()
         .map(tab_item)
         .collect();
@@ -499,6 +622,10 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     let list = tray.list();
     // Con -1, la lista no desplaza nada y su anillo rodea la lista entera.
     window.set_chosen_row(list.chosen_index().map_or(-1, count));
+    let archived_text = list.archived_text();
+    window.set_has_archived(archived_text.is_some());
+    window.set_archived_text(archived_text.unwrap_or_default().into());
+    window.set_archived_open(tray.tabs.shows_archived());
     let List {
         rows,
         notices,
@@ -514,8 +641,13 @@ pub fn render(window: &MainWindow, tray: &Tray) {
 
     let detail = tray.detail();
     let notice = tray.browser.notice(tray.tabs.chosen());
+    let actions = tray.actions();
     window.set_has_detail(detail.is_some());
-    window.set_detail(detail.map(|d| detail_data(d, notice)).unwrap_or_default());
+    window.set_detail(
+        detail
+            .map(|d| detail_data(d, notice, actions))
+            .unwrap_or_default(),
+    );
 }
 
 /// Pone `items` en un modelo de la ventana. Si el modelo ya tiene ese largo,
@@ -638,12 +770,20 @@ fn list_row(row: list::Row) -> ListRow {
         percent,
         blocks,
         selected: row.selected,
+        archived: row.archived,
     }
 }
 
-/// El detalle para Slint, con el aviso del botón de abrir. La URL no va:
-/// el botón avisa y `Tray::open` la busca en `app`.
-fn detail_data(detail: Detail, notice: Option<&str>) -> DetailData {
+/// El detalle para Slint, con el aviso del botón de abrir y los botones de
+/// la fila (#35). La URL no va: el botón avisa y `Tray::open` la busca en
+/// `app`.
+fn detail_data(detail: Detail, notice: Option<&str>, actions: Option<Actions>) -> DetailData {
+    let (movable, archive) = actions.map_or((false, None), |a| (a.movable, a.archive));
+    let (archivable, archived, archive_note) = match archive {
+        None => (false, false, String::new()),
+        Some(Archive::Visible) => (true, false, String::new()),
+        Some(Archive::Hidden { note }) => (true, true, note),
+    };
     let fields: Vec<DetailField> = detail
         .fields
         .into_iter()
@@ -674,6 +814,10 @@ fn detail_data(detail: Detail, notice: Option<&str>) -> DetailData {
         })
         .collect();
     DetailData {
+        movable,
+        archivable,
+        archived,
+        archive_note: archive_note.into(),
         has_link: detail.link.is_some(),
         link_label: detail.link.map(|l| l.label).unwrap_or_default().into(),
         has_notice: notice.is_some(),
@@ -697,6 +841,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
+    use app::arrange::{Arrangement, Shift, StateFile};
     use app::config::Settings;
     use app::{Timestamp, demo};
 
@@ -721,6 +866,11 @@ mod tests {
 
     /// Una bandeja como sin `--demo` (con resumen), o como con `--demo`.
     fn tray(settings: Settings, demo_mode: bool) -> Tray {
+        tray_with(settings, StateFile::memory(), demo_mode)
+    }
+
+    /// `tray` con dónde se guardan el orden y lo archivado (#35).
+    fn tray_with(settings: Settings, state: StateFile, demo_mode: bool) -> Tray {
         let summary = (!demo_mode).then_some(Summary {
             cached_at: None,
             now: Timestamp::from_unix_seconds(0),
@@ -735,8 +885,84 @@ mod tests {
             None,
             false,
             settings,
+            Arrangement::default(),
+            state,
             summary,
         )
+    }
+
+    /// Los títulos de la lista que se ve.
+    fn titles(tray: &Tray) -> Vec<String> {
+        tray.list().rows.into_iter().map(|r| r.title).collect()
+    }
+
+    // --- Orden y archivado (#35) ---
+
+    #[test]
+    fn shifting_and_archiving_write_the_state() {
+        let dir = fresh("arrange");
+        let path = dir.join("state.json");
+        let mut tray = tray_with(Settings::memory(None), StateFile::file(path.clone()), false);
+        let second = titles(&tray)[1].clone();
+
+        tray.tabs.choose(1, &tray.list());
+        tray.shift_chosen(Shift::Up);
+        assert_eq!(titles(&tray)[0], second);
+        assert_eq!(app::arrange::load(&dir), tray.arrangement);
+        assert!(path.exists());
+
+        tray.toggle_archive_chosen();
+        assert!(!titles(&tray).contains(&second));
+        assert_eq!(tray.list().archived, 1);
+        assert_eq!(app::arrange::load(&dir), tray.arrangement);
+
+        // La línea abierta suma el archivado al final; su Desarchivar lo
+        // devuelve.
+        tray.tabs.toggle_show_archived();
+        let last = tray.list().rows.len() - 1;
+        assert!(tray.list().rows[last].archived);
+        tray.unarchive_row(last);
+        assert_eq!(titles(&tray)[0], second);
+        assert_eq!(tray.list().archived, 0);
+        assert_eq!(app::arrange::load(&dir), tray.arrangement);
+    }
+
+    #[test]
+    fn a_shift_that_changes_nothing_does_not_write() {
+        let dir = fresh("arrange_nothing");
+        let path = dir.join("state.json");
+        let mut tray = tray_with(Settings::memory(None), StateFile::file(path.clone()), false);
+
+        // Sin elegida, y la primera hacia arriba.
+        tray.shift_chosen(Shift::Up);
+        tray.toggle_archive_chosen();
+        tray.tabs.choose(0, &tray.list());
+        tray.shift_chosen(Shift::Up);
+        // Una fila activa no se desarchiva.
+        tray.unarchive_row(0);
+        tray.unarchive_row(99);
+
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_failed_state_save_shows_its_notice_in_the_summary() {
+        let dir = fresh("arrange_failed");
+        let blocker = dir.join("carpeta-tapada");
+        fs::write(&blocker, "").unwrap();
+        let mut tray = tray_with(
+            Settings::memory(None),
+            StateFile::file(blocker.join("state.json")),
+            false,
+        );
+
+        tray.tabs.choose(0, &tray.list());
+        tray.toggle_archive_chosen();
+
+        assert_eq!(tray.list().archived, 1, "el cambio sigue en memoria");
+        let text = tray.summary_text().unwrap();
+        assert!(text.starts_with(app::arrange::SAVE_FAILED), "{text}");
+        assert!(!text.contains("carpeta-tapada"), "sin la ruta: {text}");
     }
 
     fn config(path: &Path) -> String {
@@ -888,17 +1114,21 @@ mod tests {
     #[test]
     fn demo_changes_stay_in_memory() {
         let start = app::start::open(true, || panic!("--demo pidió las rutas"), demo::now());
-        let mut tray = tray(start.settings, true);
-
+        let mut tray = tray_with(start.settings, start.state, true);
         tray.toggle_mode();
         tray.close_tab(0);
         tray.row_action(2, RowAction::Create);
         tray.enter_name("Consolas");
+        tray.tabs.choose(1, &tray.list());
+        tray.shift_chosen(Shift::Up);
+        tray.toggle_archive_chosen();
 
+        assert_eq!(tray.list().archived, 1);
         assert!(tray.appearance.is_dark());
         assert_eq!(tray.tabs.open().len(), 4);
         assert_eq!(tray.sidebar.views().len(), 4);
         assert!(!tray.settings.saves());
+        assert!(!tray.state.saves());
         assert_eq!(tray.settings.notice(), None);
         assert_eq!(tray.summary_text(), None);
     }

@@ -82,6 +82,9 @@ fn run() -> Result<()> {
         window.get_system_dark(),
         // En demo guarda solo en memoria: nunca toca la config del usuario.
         start.settings,
+        // El orden y lo archivado (#35). En demo, también solo en memoria.
+        start.arrangement,
+        start.state,
         summary,
     );
     let tray = tray::connect(&window, tray);
