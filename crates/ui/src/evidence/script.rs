@@ -23,7 +23,8 @@ pub enum Step {
     /// izquierdo, en píxeles lógicos.
     Drag { from: Point, to: Point },
     /// `key = "tab" | "backtab" | "enter" | "space" | "escape" | "backspace"
-    /// | "up" | "down" | "home" | "end"`: aprieta y suelta una tecla.
+    /// | "up" | "down" | "alt+up" | "alt+down" | "home" | "end"`: aprieta y
+    /// suelta una tecla, o Alt con una flecha.
     Key(Key),
     /// `type = "texto"`: escribe el texto letra por letra, donde esté el
     /// foco.
@@ -53,6 +54,10 @@ pub enum Key {
     Space,
     Up,
     Down,
+    /// Alt+↑: sube la fila elegida (#35).
+    AltUp,
+    /// Alt+↓: baja la fila elegida (#35).
+    AltDown,
     Home,
     End,
 }
@@ -148,10 +153,12 @@ fn step(value: &Value) -> Result<Step> {
             Some("space") => Ok(Step::Key(Key::Space)),
             Some("up") => Ok(Step::Key(Key::Up)),
             Some("down") => Ok(Step::Key(Key::Down)),
+            Some("alt+up") => Ok(Step::Key(Key::AltUp)),
+            Some("alt+down") => Ok(Step::Key(Key::AltDown)),
             Some("home") => Ok(Step::Key(Key::Home)),
             Some("end") => Ok(Step::Key(Key::End)),
             _ => bail!(
-                "key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"home\" o \"end\""
+                "key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"alt+up\", \"alt+down\", \"home\" o \"end\""
             ),
         },
         "type" => match value.as_str() {
@@ -424,6 +431,15 @@ mod tests {
     }
 
     #[test]
+    fn reads_alt_arrows() {
+        let source = "[[step]]\nkey = \"alt+up\"\n[[step]]\nkey = \"alt+down\"\n";
+        assert_eq!(
+            steps_of(source),
+            vec![Step::Key(Key::AltUp), Step::Key(Key::AltDown)]
+        );
+    }
+
+    #[test]
     fn rejects_empty_text_or_control_characters() {
         for value in ["\"\"", "\"a\\nb\"", "\"a\\tb\"", "\"\\u001b\""] {
             let source = format!("[[step]]\ntype = {value}\n");
@@ -490,6 +506,9 @@ mod tests {
             "\"Up\"",
             "\"pageup\"",
             "\"left\"",
+            "\"Alt+Up\"",
+            "\"alt+left\"",
+            "\"alt + up\"",
             "\"\"",
             "1",
             "true",
@@ -497,7 +516,7 @@ mod tests {
             let source = format!("[[step]]\nkey = {value}\n");
             assert_eq!(
                 error_of(&source),
-                "paso 1: key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"home\" o \"end\"",
+                "paso 1: key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"alt+up\", \"alt+down\", \"home\" o \"end\"",
                 "valor {value}"
             );
         }

@@ -474,6 +474,18 @@ mod tests {
     }
 
     #[test]
+    fn alt_arrows_reach_the_window_in_order() {
+        let (mut stage, mut sink) = (FakeStage::new(), FakeSink::default());
+        let source =
+            "[[step]]\nkey = \"alt+up\"\n[[step]]\nkey = \"down\"\n[[step]]\nkey = \"alt+down\"\n";
+        let mut runner = Runner::new(&script(source));
+        let ticks =
+            run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
+        assert_eq!(ticks, 3, "un paso por tick");
+        assert_eq!(stage.log, vec!["key AltUp", "key Down", "key AltDown"]);
+    }
+
+    #[test]
     fn type_error_names_the_step() {
         let mut stage = FakeStage::new();
         stage.key_fails = true;

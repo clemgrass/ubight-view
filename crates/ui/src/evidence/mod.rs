@@ -96,12 +96,20 @@ impl Stage for WindowStage {
     }
 
     fn key(&mut self, key: Key) -> Result<()> {
+        // Alt con una flecha: como un teclado, Alt se aprieta antes y se
+        // suelta después. Slint lleva la cuenta de los modificadores con
+        // esos eventos.
+        let (alt, key) = match key {
+            Key::AltUp => (true, Key::Up),
+            Key::AltDown => (true, Key::Down),
+            other => (false, other),
+        };
         let text: SharedString = match key {
             Key::Tab => slint::platform::Key::Tab.into(),
             Key::Enter => slint::platform::Key::Return.into(),
             Key::Space => " ".into(),
-            Key::Up => slint::platform::Key::UpArrow.into(),
-            Key::Down => slint::platform::Key::DownArrow.into(),
+            Key::Up | Key::AltUp => slint::platform::Key::UpArrow.into(),
+            Key::Down | Key::AltDown => slint::platform::Key::DownArrow.into(),
             Key::Home => slint::platform::Key::Home.into(),
             Key::End => slint::platform::Key::End.into(),
             Key::Backtab => slint::platform::Key::Backtab.into(),
@@ -110,8 +118,17 @@ impl Stage for WindowStage {
         };
         let window = self.window()?;
         let window = window.window();
+        let alt_key: SharedString = slint::platform::Key::Alt.into();
+        if alt {
+            window.dispatch_event_with_result(WindowEvent::KeyPressed {
+                text: alt_key.clone(),
+            })?;
+        }
         window.dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() })?;
         window.dispatch_event_with_result(WindowEvent::KeyReleased { text })?;
+        if alt {
+            window.dispatch_event_with_result(WindowEvent::KeyReleased { text: alt_key })?;
+        }
         Ok(())
     }
 
