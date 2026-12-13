@@ -77,18 +77,19 @@ impl List {
     /// La lista de `tab` con `filter`, sin estado: nada movido, archivado ni
     /// visto. El reloj de `cx` fija el año de las fechas.
     pub fn of(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: &Filter) -> Self {
-        Self::build(tab, snapshot, cx, filter, &Arrangement::default())
+        Self::build(tab, snapshot, cx, filter, &Arrangement::default(), None)
     }
 
     /// Las filas de `tab` con `filter`, en el orden por defecto. Con "Te
     /// necesita", las alertas que entran salen de lo visto en `arrangement`
-    /// (#74).
+    /// y de `chosen`, la elegida (#74).
     fn build(
         tab: Tab,
         snapshot: &Snapshot,
         cx: &Context,
         filter: &Filter,
         arrangement: &Arrangement,
+        chosen: Option<&ItemRef>,
     ) -> Self {
         let now = cx.now;
         let rows = match tab {
@@ -96,7 +97,7 @@ impl List {
             Tab::PullRequests => pull_request_rows(snapshot, cx, filter),
             Tab::Groupings => grouping_rows(snapshot, now, filter),
             Tab::Checks => check_rows(snapshot, now, filter),
-            Tab::Security => alert_rows(snapshot, now, filter, arrangement),
+            Tab::Security => alert_rows(snapshot, now, filter, arrangement, chosen),
         };
         // Una pestaña que "Te necesita" no usa no avisa nada. Un proyecto
         // fuera del alcance tampoco.
@@ -159,8 +160,9 @@ impl List {
 impl List {
     /// La lista de `tab` con `filter`, en el orden de `arrangement` y sin lo
     /// archivado (#35). Lo archivado se cuenta en `archived` y, con
-    /// `show_archived`, va al final de `rows`, marcado. Con "Te necesita",
-    /// las alertas vistas no entran, salvo la retenida (#74).
+    /// `show_archived`, va al final de `rows`, marcado. La fila de `chosen`
+    /// queda marcada, como con `with_chosen`. Con "Te necesita", las alertas
+    /// vistas no entran, salvo la retenida mientras sea `chosen` (#74).
     pub fn arranged(
         tab: Tab,
         snapshot: &Snapshot,
@@ -168,8 +170,9 @@ impl List {
         filter: &Filter,
         arrangement: &Arrangement,
         show_archived: bool,
+        chosen: Option<&ItemRef>,
     ) -> Self {
-        let mut list = Self::build(tab, snapshot, cx, filter, arrangement);
+        let mut list = Self::build(tab, snapshot, cx, filter, arrangement, chosen);
         let order = arrangement.order(tab, &default_ids(tab, snapshot));
         let rank: HashMap<&ItemRef, usize> =
             order.iter().enumerate().map(|(i, id)| (id, i)).collect();
@@ -190,7 +193,7 @@ impl List {
             list.rows.extend(archived);
         }
         // `of` ya no da el texto de vacío si había filas, archivadas o no.
-        list
+        list.with_chosen(chosen)
     }
 
     /// "3 archivados" o "1 archivado": el texto de la línea. `None` sin
@@ -231,22 +234,24 @@ fn default_ids(tab: Tab, s: &Snapshot) -> Vec<ItemRef> {
             .iter()
             .map(|(c, _)| c.id.clone())
             .collect(),
-        Tab::Security => sorted_alerts(s, &all, &Arrangement::default())
+        Tab::Security => sorted_alerts(s, &all, &Arrangement::default(), None)
             .iter()
             .map(|a| a.id.clone())
             .collect(),
     }
 }
 
-/// Los ids de las filas activas de la lista de `tab` con `filter`.
+/// Los ids de las filas activas de la lista de `tab` con `filter`, con
+/// `chosen` elegida.
 fn active_ids(
     tab: Tab,
     s: &Snapshot,
     cx: &Context,
     filter: &Filter,
     arrangement: &Arrangement,
+    chosen: &ItemRef,
 ) -> Vec<ItemRef> {
-    List::arranged(tab, s, cx, filter, arrangement, false)
+    List::arranged(tab, s, cx, filter, arrangement, false, Some(chosen))
         .rows
         .into_iter()
         .map(|row| row.id)
@@ -264,7 +269,7 @@ pub fn shift(
     id: &ItemRef,
     shift: Shift,
 ) -> bool {
-    let visible = active_ids(tab, snapshot, cx, filter, arrangement);
+    let visible = active_ids(tab, snapshot, cx, filter, arrangement, id);
     let default = default_ids(tab, snapshot);
     arrangement.shift(tab, &default, &visible, id, shift)
 }
@@ -337,7 +342,7 @@ pub fn archive_button(
 
 /// Cuántas filas tiene `tab` con `filter`, sin armar los textos. Lo
 /// archivado no cuenta (#35). Con "Te necesita", la alerta retenida tampoco:
-/// ya está vista (#74).
+/// ya está vista (#74). Por eso se cuenta sin elegida.
 pub fn count(tab: Tab, snapshot: &Snapshot, filter: &Filter, arrangement: &Arrangement) -> usize {
     let shown = |id: &ItemRef, activity: Timestamp| !arrangement.hides(id, activity);
     match tab {
@@ -352,9 +357,7 @@ pub fn count(tab: Tab, snapshot: &Snapshot, filter: &Filter, arrangement: &Arran
         Tab::Checks => checks(snapshot, filter)
             .filter(|c| shown(&c.id, c.updated_at))
             .count(),
-        Tab::Security => alerts(snapshot, arrangement, filter)
-            .filter(|a| !filter.needs_you() || !arrangement.holds(&a.id))
-            .count(),
+        Tab::Security => alerts(snapshot, arrangement, filter, None).count(),
     }
 }
 
@@ -412,17 +415,20 @@ pub(crate) fn checks<'a>(s: &'a Snapshot, filter: &'a Filter) -> impl Iterator<I
 
 /// Las alertas abiertas; con "Te necesita", solo las que no están vistas en
 /// `arrangement`, más la retenida: la que se acaba de ver no se va de la
-/// lista bajo el cursor (#74).
+/// lista bajo el cursor (#74). La retenida entra solo si además es `chosen`,
+/// la elegida de Seguridad: así no queda pegada si la pestaña olvida su
+/// elegida por otro camino, como al cerrarla.
 pub(crate) fn alerts<'a>(
     s: &'a Snapshot,
     arrangement: &'a Arrangement,
     filter: &'a Filter,
+    chosen: Option<&'a ItemRef>,
 ) -> impl Iterator<Item = &'a SecurityAlert> {
     s.alerts.iter().filter(move |a| {
         filter.includes(Some(&a.project))
             && a.state.status == AlertStatus::Open
             && (!filter.needs_you()
-                || arrangement.holds(&a.id)
+                || (chosen == Some(&a.id) && arrangement.holds(&a.id))
                 || !needs::of_alert(arrangement, a).is_empty())
     })
 }
@@ -672,6 +678,7 @@ fn sorted_alerts<'a>(
     s: &'a Snapshot,
     filter: &'a Filter,
     arrangement: &'a Arrangement,
+    chosen: Option<&'a ItemRef>,
 ) -> Vec<&'a SecurityAlert> {
     let rank = |a: &SecurityAlert| match a.kind {
         AlertKind::Secret {
@@ -679,7 +686,7 @@ fn sorted_alerts<'a>(
         } => Some(Severity::Critical),
         _ => a.severity,
     };
-    let mut alerts: Vec<&SecurityAlert> = alerts(s, arrangement, filter).collect();
+    let mut alerts: Vec<&SecurityAlert> = alerts(s, arrangement, filter, chosen).collect();
     alerts.sort_by(|a, b| {
         rank(b)
             .cmp(&rank(a))
@@ -695,8 +702,9 @@ fn alert_rows(
     now: Timestamp,
     filter: &Filter,
     arrangement: &Arrangement,
+    chosen: Option<&ItemRef>,
 ) -> Vec<Row> {
-    sorted_alerts(s, filter, arrangement)
+    sorted_alerts(s, filter, arrangement, chosen)
         .into_iter()
         .map(|a| {
             let kind = alert_kind_name(a.kind);
@@ -1519,7 +1527,7 @@ mod tests {
         s: &Snapshot,
         filter: &Filter,
         arrangement: &Arrangement,
-        chosen: &ItemRef,
+        chosen: Option<&ItemRef>,
     ) -> List {
         List::arranged(
             Tab::Security,
@@ -1528,8 +1536,8 @@ mod tests {
             filter,
             arrangement,
             false,
+            chosen,
         )
-        .with_chosen(Some(chosen))
     }
 
     #[test]
@@ -1541,7 +1549,7 @@ mod tests {
 
         assert!(choose(Tab::Security, &s, &mut arrangement, &token));
 
-        let list = security(&s, &Filter::NeedsYou, &arrangement, &token);
+        let list = security(&s, &Filter::NeedsYou, &arrangement, Some(&token));
         assert_eq!(list.rows.len(), 4, "no se va bajo el cursor");
         assert_eq!(list.chosen_index(), Some(0));
         assert_eq!(chips(&list.rows[0]), vec!["GitHub", "-Activo"]);
@@ -1562,7 +1570,7 @@ mod tests {
         // ↓ en "Te necesita": la siguiente, y la vista se va.
         assert!(choose(Tab::Security, &s, &mut arrangement, &codeql));
 
-        let list = security(&s, &Filter::NeedsYou, &arrangement, &codeql);
+        let list = security(&s, &Filter::NeedsYou, &arrangement, Some(&codeql));
         assert_eq!(
             titles(&list),
             vec![
@@ -1573,12 +1581,31 @@ mod tests {
         );
         assert_eq!(needs::count(&s, &arrangement), 7);
         // En "Todo" sigue, sin motivo: ahí ninguna fila lleva chip de motivo.
-        let all = security(&s, &Filter::All, &arrangement, &codeql);
+        let all = security(&s, &Filter::All, &arrangement, Some(&codeql));
         assert_eq!(all.rows.len(), 4);
         assert_eq!(
             chips(row(&all, "Token de prueba de demo")),
             vec!["GitHub", "-Activo"]
         );
+    }
+
+    #[test]
+    fn the_held_alert_leaves_needs_you_once_it_is_not_the_chosen_one() {
+        // Cerrar Seguridad olvida su elegida sin pasar por choose: la
+        // retenida no puede quedar pegada (revisión de #74).
+        let s = demo::snapshot();
+        let token = alert_id(&s, "Token de prueba de demo");
+        let mut arrangement = Arrangement::default();
+        choose(Tab::Security, &s, &mut arrangement, &token);
+
+        let list = security(&s, &Filter::NeedsYou, &arrangement, None);
+
+        assert!(!titles(&list).contains(&"Token de prueba de demo"));
+        assert_eq!(
+            list.rows.len(),
+            count(Tab::Security, &s, &Filter::NeedsYou, &arrangement)
+        );
+        assert!(list.chosen_index().is_none());
     }
 
     #[test]
@@ -1980,6 +2007,7 @@ mod tests {
             filter,
             arrangement,
             show,
+            None,
         )
     }
 
@@ -2059,13 +2087,37 @@ mod tests {
 
         // Actividad anterior al archivado: sigue escondido.
         s.tickets[i].updated_at = Timestamp::from_unix_seconds(cx.now.unix_seconds() - 60);
-        let before = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+        let before = List::arranged(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &arrangement,
+            false,
+            None,
+        );
         // Justo en la marca: sigue escondido.
         s.tickets[i].updated_at = cx.now;
-        let same = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+        let same = List::arranged(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &arrangement,
+            false,
+            None,
+        );
         // Un segundo después: vuelve.
         s.tickets[i].updated_at = Timestamp::from_unix_seconds(cx.now.unix_seconds() + 1);
-        let after = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+        let after = List::arranged(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &arrangement,
+            false,
+            None,
+        );
 
         assert!(!titles(&before).contains(&"Caché en disco"));
         assert!(!titles(&same).contains(&"Caché en disco"));

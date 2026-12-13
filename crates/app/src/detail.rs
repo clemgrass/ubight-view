@@ -133,7 +133,8 @@ impl Detail {
             Tab::Checks => checks(s, filter)
                 .find(|c| &c.id == id)
                 .map(|c| (check(c, now), Vec::new(), Some(c.url.as_str())))?,
-            Tab::Security => alerts(s, arrangement, filter)
+            // `id` es la elegida: la retenida tiene detalle.
+            Tab::Security => alerts(s, arrangement, filter, Some(id))
                 .find(|a| &a.id == id)
                 .map(|a| {
                     (

@@ -52,6 +52,7 @@ Lo visto cambia solo con el uso, así que va al estado (`$XDG_STATE_HOME`, 0006 
 - Recorrer "Te necesita" con ↓ funciona: la siguiente se elige sobre la lista con la retenida, y después la anterior se va.
 - Solo se retiene la que se vio con esa elección. Una alerta que ya estaba vista, elegida en "Todo", no aparece en "Te necesita".
 - La retenida es de la sesión: no se guarda.
+- La retenida entra en la lista solo mientras además sea la elegida de Seguridad. Así no queda pegada si la pestaña olvida su elegida por otro camino, como al cerrar Seguridad y volver a agregarla (hallazgo de la revisión).
 - Contra: mientras está retenida, la lista tiene una fila más que la cuenta de su pestaña.
 
 ## Estado en `store`
@@ -70,6 +71,7 @@ Reusa `app::arrange` de #35, sin duplicarlo:
 - `StateFile::save_seen(id, snapshot)`: un cambio puntual pendiente más, releído bajo el lock con `store::update_state`, que escribe solo si cambia.
 - La poda al guardar también quita de lo visto las alertas que no están en el snapshot cargado. Así el conjunto no crece sin límite.
   - Con un refresco parcial (#39), eso podría borrar lo visto de un proyecto que no llegó. Ya está anotado en #39 como criterio: un refresco parcial no poda lo que no se refrescó.
+  - Si el adaptador de GitHub pide solo las alertas abiertas, una alerta que se cierra sale del snapshot y se poda. Si se reabre, vuelve a ser nueva. Lo tiene que decidir #39.
 - `--demo` y sin HOME: en memoria. Abrir nunca escribe.
 - El aviso de un guardado que falla nombra lo visto: "No se pudo guardar el orden, el archivado y las alertas vistas. El cambio dura hasta que cierres la app." (decisión de la IA).
 - Guardar el estado no toca la config (0015).
@@ -79,8 +81,9 @@ Reusa `app::arrange` de #35, sin duplicarlo:
 - `arrange::Arrangement`: `seen()`, `holds(id)`, `choose(id, alert)` (marca y retiene, o suelta la retenida), `prune` también sobre lo visto, y la conversión desde y hacia `store::State`.
 - `needs::of_alert(arrangement, alert)`.
 - `list`:
-  - `alerts(s, arrangement, filter)`: con "Te necesita" entran las nuevas y la retenida.
-  - `count` de Seguridad con "Te necesita": solo las nuevas, sin la retenida.
+  - `alerts(s, arrangement, filter, chosen)`: con "Te necesita" entran las nuevas y la retenida, si es `chosen`.
+  - `List::arranged(…, chosen)` recibe la elegida y la marca.
+  - `count` de Seguridad con "Te necesita": solo las nuevas, sin la retenida (cuenta sin elegida).
   - `List::of` sigue sin estado: nada visto.
   - `choose(tab, snapshot, arrangement, id)`: lo que pide la UI al elegir una fila.
 - `detail::Detail::arranged(…)`: como `Detail::of`, pero con lo visto y la retenida. `Detail::of` sigue sin estado.
@@ -96,8 +99,8 @@ Reusa `app::arrange` de #35, sin duplicarlo:
 - `domain`: abierta y no vista es nueva; vista no; cerrada no; sin nada visto, nueva; el mismo id en otro servicio no cuenta como visto.
 - `store`: `seen_alerts` de ida y vuelta; vacío no se escribe; la lista fija de claves.
 - `app::arrange`: `choose` marca una vez y retiene; elegir otra suelta; una que no es alerta no marca; la poda saca lo visto que no está; conversión de ida y vuelta; dos instancias no se pisan lo visto; en memoria no escribe.
-- `app::list` y `needs`: con "Te necesita" la retenida sigue en las filas, sin chip, y las cuentas bajan; al elegir otra se va; en "Todo" una vista sigue.
+- `app::list` y `needs`: con "Te necesita" la retenida sigue en las filas, sin chip, y las cuentas bajan; al elegir otra se va; la retenida que ya no es la elegida se va; en "Todo" una vista sigue.
 - `app::detail`: el detalle de la retenida sale, sin "Te necesita".
 - `app::start`: sin demo lee lo visto y no escribe al abrir.
-- `ui::tray`: elegir una alerta escribe `state.json` y no cambia la config, byte a byte; las flechas marcan; en demo no se escribe.
+- `ui::tray`: elegir una alerta escribe `state.json` y no cambia la config, byte a byte; las flechas marcan; en demo no se escribe; cerrar Seguridad y volver a agregarla no deja pegada la retenida.
 - Guion `alerta-vista.toml`: "Te necesita" con su cuenta, elegir una alerta, la cuenta que baja y, al elegir otra, la vista ya no está.

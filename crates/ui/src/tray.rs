@@ -319,8 +319,8 @@ impl Tray {
             &self.sidebar.filter(),
             &self.arrangement,
             self.tabs.shows_archived(),
+            self.tabs.chosen(),
         )
-        .with_chosen(self.tabs.chosen())
     }
 
     /// El botón de archivar del detalle de la fila elegida.
@@ -1110,6 +1110,31 @@ mod tests {
         assert_eq!(tray.list().rows.len(), 3);
         assert_eq!(counts(&tray), (7, 2));
         assert_eq!(app::arrange::load(&dir).seen().len(), 2);
+    }
+
+    #[test]
+    fn closing_security_drops_the_held_alert_from_needs_you() {
+        let mut tray = tray(Settings::memory(None), false);
+        needs_you_security(&mut tray);
+        tray.choose_row(0);
+        let held = tray.tabs.chosen().cloned().unwrap();
+
+        // La × de Seguridad y de vuelta con el +: ya no hay elegida.
+        tray.close_tab(4);
+        tray.add_tab(0);
+        assert_eq!(tray.tabs.active(), app::tabs::Tab::Security);
+        assert_eq!(tray.tabs.chosen(), None);
+
+        let list = tray.list();
+        assert!(
+            list.rows.iter().all(|row| row.id != held),
+            "no queda pegada"
+        );
+        assert_eq!(
+            list.rows.len(),
+            counts(&tray).1,
+            "la cuenta es lo que se ve"
+        );
     }
 
     #[test]
