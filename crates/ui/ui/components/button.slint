@@ -11,8 +11,13 @@ export component Button {
     // Lo que lee un lector de pantalla. Por defecto, el texto (#35).
     in property <string> label: root.text;
     in property <bool> quiet;
-    // Cuando pasa a true, o si nace en true, toma el foco del teclado (#34).
+    // Si nace en true, o si focus-serial cambia con take-focus en true, toma
+    // el foco del teclado (#34). El número cambia en cada pedido (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
+    // Para que el campo de una vista sepa si Subir o Bajar tenía el foco
+    // (#76).
+    out property <bool> has-focus: focus.has-focus;
     callback clicked();
 
     min-height: Metrics.button-min-height;
@@ -25,7 +30,7 @@ export component Button {
             focus.focus();
         }
     }
-    changed take-focus => {
+    changed focus-serial => {
         if (root.take-focus) {
             focus.focus();
         }

@@ -2,19 +2,20 @@
 // vistas" con su +, una vista como carpeta o uno de sus proyectos, y lo que se
 // edita (#34): el campo del nombre, la pregunta antes de borrar, un proyecto
 // para agregar o el aviso de que no hay. Sin lógica: dibuja lo que llega de
-// app::sidebar y avisa con clicked, action y name-entered.
+// app::sidebar y avisa con clicked, action, name-entered, name-edited y
+// shifted (mover la vista, #76).
 
 import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 import { Icon, Icons } from "icon.slint";
 import { IconButton } from "icon-button.slint";
-import { DeleteConfirm, NameField, ProjectChoice } from "sidebar-edit.slint";
+import { DeleteConfirm, NameField, ProjectChoice, RowFocus } from "sidebar-edit.slint";
+import { ListShift } from "row-list.slint";
+
+export { RowFocus }
 
 // Lo mismo que app::sidebar::RowKind.
 export enum RowKind { all, needs-you, heading, view, project, naming, confirm, choice, note }
-
-// Lo mismo que app::sidebar::RowFocus, con none para "nada".
-export enum RowFocus { none, main, create, rename, add, delete }
 
 // Lo que pide un botón de la fila. Rust lo traduce a un método de
 // app::sidebar::Sidebar.
@@ -32,51 +33,84 @@ export struct SidebarItem {
     adding: bool,
     error: string,
     has-error: bool,
+    // En el campo: lo escrito antes de que la vista se moviera (#76).
+    typed: string,
+    has-typed: bool,
+    // En el campo: renombra (true) o crea (false).
+    renaming: bool,
     focus: RowFocus,
+    // El número del pedido de foco: cambia en cada pedido, aunque pida el
+    // mismo control. Los botones toman el foco cuando cambia (#76).
+    focus-serial: int,
 }
 
 // Los íconos de una vista: renombrar, agregar un proyecto y borrar. Se ven
 // con el puntero en la fila, con el foco en uno de ellos o con la lista para
-// agregar abierta. Siempre son paradas de Tab.
+// agregar abierta. Siempre son paradas de Tab. Con el foco en uno de ellos,
+// Alt+↑ y Alt+↓ mueven la vista (#76).
 component ViewActions {
     in property <string> label;
     in property <bool> adding;
     in property <RowFocus> request;
+    in property <int> focus-serial;
     in property <bool> row-hover;
     out property <bool> shown: root.row-hover || root.adding || rename.has-focus || add.has-focus || delete.has-focus;
+    // Cuál de los tres tiene el foco.
+    property <RowFocus> holder: rename.has-focus ? RowFocus.rename : add.has-focus ? RowFocus.add : delete.has-focus ? RowFocus.delete : RowFocus.none;
     callback action(action: RowAction);
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
 
     width: 3 * Metrics.tab-close-size + 2 * Metrics.space-2;
     height: Metrics.tab-close-size;
     opacity: root.shown ? 1 : 0;
 
-    HorizontalLayout {
-        spacing: Metrics.space-2;
+    // Recibe las teclas que los íconos no usan. No es una parada de Tab.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.modifiers.alt && event.text == Key.UpArrow) {
+                root.shifted(ListShift.up, root.holder, false);
+                return accept;
+            }
+            if (event.modifiers.alt && event.text == Key.DownArrow) {
+                root.shifted(ListShift.down, root.holder, false);
+                return accept;
+            }
+            return reject;
+        }
 
-        rename := IconButton {
-            width: Metrics.tab-close-size;
-            height: Metrics.tab-close-size;
-            icon: Icons.pencil;
-            label: "Renombrar " + root.label;
-            take-focus: root.request == RowFocus.rename;
-            clicked => { root.action(RowAction.rename); }
-        }
-        add := IconButton {
-            width: Metrics.tab-close-size;
-            height: Metrics.tab-close-size;
-            icon: Icons.plus;
-            selected: root.adding;
-            label: root.adding ? "Cerrar la lista de proyectos de " + root.label : "Agregar un proyecto a " + root.label;
-            take-focus: root.request == RowFocus.add;
-            clicked => { root.action(RowAction.add); }
-        }
-        delete := IconButton {
-            width: Metrics.tab-close-size;
-            height: Metrics.tab-close-size;
-            icon: Icons.trash;
-            label: "Borrar " + root.label;
-            take-focus: root.request == RowFocus.delete;
-            clicked => { root.action(RowAction.delete); }
+        HorizontalLayout {
+            spacing: Metrics.space-2;
+
+            rename := IconButton {
+                width: Metrics.tab-close-size;
+                height: Metrics.tab-close-size;
+                icon: Icons.pencil;
+                label: "Renombrar " + root.label;
+                take-focus: root.request == RowFocus.rename;
+                focus-serial: root.focus-serial;
+                clicked => { root.action(RowAction.rename); }
+            }
+            add := IconButton {
+                width: Metrics.tab-close-size;
+                height: Metrics.tab-close-size;
+                icon: Icons.plus;
+                selected: root.adding;
+                label: root.adding ? "Cerrar la lista de proyectos de " + root.label : "Agregar un proyecto a " + root.label;
+                take-focus: root.request == RowFocus.add;
+                focus-serial: root.focus-serial;
+                clicked => { root.action(RowAction.add); }
+            }
+            delete := IconButton {
+                width: Metrics.tab-close-size;
+                height: Metrics.tab-close-size;
+                icon: Icons.trash;
+                label: "Borrar " + root.label;
+                take-focus: root.request == RowFocus.delete;
+                focus-serial: root.focus-serial;
+                clicked => { root.action(RowAction.delete); }
+            }
         }
     }
 }
@@ -107,6 +141,10 @@ export component SidebarRow {
     callback clicked();
     callback action(action: RowAction);
     callback name-entered(text: string);
+    // Alt+↑ o Alt+↓ en una vista, o Subir y Bajar del campo (#76).
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
+    // Cada tecla en el campo del nombre.
+    callback name-edited(text: string);
 
     property <bool> is-heading: root.item.kind == RowKind.heading;
     property <bool> is-view: root.item.kind == RowKind.view;
@@ -191,16 +229,23 @@ export component SidebarRow {
 
         if root.is-naming: NameField {
             initial: root.item.label;
+            typed: root.item.typed;
+            has-typed: root.item.has-typed;
+            renaming: root.item.renaming;
             error: root.item.error;
             has-error: root.item.has-error;
-            take-focus: root.item.focus == RowFocus.main;
+            request: root.item.focus;
+            focus-serial: root.item.focus-serial;
             entered(text) => { root.name-entered(text); }
             cancelled => { root.action(RowAction.cancel); }
+            edited(text) => { root.name-edited(text); }
+            shifted(direction, holder, pressed) => { root.shifted(direction, holder, pressed); }
         }
 
         if root.is-confirm: DeleteConfirm {
             question: root.item.label;
             take-focus: root.item.focus == RowFocus.main;
+            focus-serial: root.item.focus-serial;
             confirmed => { root.action(RowAction.confirm); }
             cancelled => { root.action(RowAction.cancel); }
         }
@@ -208,6 +253,7 @@ export component SidebarRow {
         if root.is-choice: ProjectChoice {
             label: root.item.label;
             take-focus: root.item.focus == RowFocus.main;
+            focus-serial: root.item.focus-serial;
             chosen => { root.action(RowAction.choose); }
             cancelled => { root.action(RowAction.cancel); }
         }
@@ -241,6 +287,7 @@ export component SidebarRow {
             icon: Icons.plus;
             label: "Crear una vista";
             take-focus: root.item.focus == RowFocus.create;
+            focus-serial: root.item.focus-serial;
             clicked => { root.action(RowAction.create); }
         }
 
@@ -250,8 +297,10 @@ export component SidebarRow {
             label: root.item.label;
             adding: root.item.adding;
             request: root.item.focus;
+            focus-serial: root.item.focus-serial;
             row-hover: touch.has-hover;
             action(action) => { root.action(action); }
+            shifted(direction, holder, pressed) => { root.shifted(direction, holder, pressed); }
             init => { root.actions-shown = self.shown; }
             changed shown => { root.actions-shown = self.shown; }
         }

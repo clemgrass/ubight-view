@@ -7,23 +7,53 @@ import { Theme } from "../tokens/theme.slint";
 import { Metrics } from "../tokens/metrics.slint";
 import { Button } from "button.slint";
 import { Icon, Icons } from "icon.slint";
+import { ListShift } from "row-list.slint";
 
-// El campo del nombre, con el error debajo si lo hay.
+// Lo mismo que app::sidebar::RowFocus, con none para "nada". Vive aquí
+// porque NameField dice con él qué control tenía el foco (#76).
+export enum RowFocus { none, main, create, rename, add, delete, up, down }
+
+// El campo del nombre, con el error debajo si lo hay. Al renombrar, debajo
+// van Subir y Bajar, que mueven la vista (#76).
 export component NameField {
     // El nombre de ahora al renombrar, o vacío al crear.
     in property <string> initial;
+    // Lo escrito antes de que la vista se moviera: el campo nace con esto.
+    in property <string> typed;
+    in property <bool> has-typed;
     in property <string> error;
     in property <bool> has-error;
-    // Cuando pasa a true, o si nace en true, toma el foco y selecciona todo:
-    // escribir reemplaza el nombre.
-    in property <bool> take-focus;
+    // El control que toma el foco: main es el campo, up y down son Subir y
+    // Bajar. Si nace así, o si focus-serial cambia, lo toma: el número
+    // cambia en cada pedido, aunque sea el mismo (#76).
+    in property <RowFocus> request;
+    in property <int> focus-serial;
     callback entered(text: string);
     callback cancelled();
+    // Cada tecla, para que app no pierda lo escrito si la vista se mueve.
+    callback edited(text: string);
+    // Alt+↑ o Alt+↓, o Subir y Bajar. holder dice qué control tenía el foco;
+    // pressed, si fue Subir o Bajar (con un clic o con el teclado).
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
 
-    changed take-focus => {
-        if (root.take-focus) {
-            input.focus();
-            input.select-all();
+    // Renombra una vista (true) o crea una (false). Lo dice app: solo al
+    // renombrar la vista tiene lugar y se mueve.
+    in property <bool> renaming;
+
+    // El campo toma el foco. Recién abierto, con todo seleccionado: escribir
+    // reemplaza el nombre. Con algo escrito, el cursor va al final: escribir
+    // sigue lo escrito.
+    function grab() {
+        input.focus();
+        input.select-all();
+        if (root.has-typed) {
+            input.clear-selection();
+        }
+    }
+
+    changed focus-serial => {
+        if (root.request == RowFocus.main) {
+            root.grab();
         }
     }
 
@@ -60,19 +90,27 @@ export component NameField {
                 font-size: Metrics.font-14;
                 selection-background-color: Theme.accent-bg;
                 selection-foreground-color: Theme.accent-text;
-                accessible-label: root.initial == "" ? "Nombre de la vista nueva" : "Nuevo nombre de " + root.initial;
+                accessible-label: root.renaming ? "Nuevo nombre de " + root.initial : "Nombre de la vista nueva";
                 accessible-description: root.has-error ? root.error : "";
                 init => {
-                    self.text = root.initial;
-                    if (root.take-focus) {
-                        self.focus();
-                        self.select-all();
+                    self.text = root.has-typed ? root.typed : root.initial;
+                    if (root.request == RowFocus.main) {
+                        root.grab();
                     }
                 }
                 accepted => { root.entered(self.text); }
+                edited => { root.edited(self.text); }
                 key-pressed(event) => {
                     if (event.text == Key.Escape) {
                         root.cancelled();
+                        return accept;
+                    }
+                    if (root.renaming && event.modifiers.alt && event.text == Key.UpArrow) {
+                        root.shifted(ListShift.up, RowFocus.main, false);
+                        return accept;
+                    }
+                    if (root.renaming && event.modifiers.alt && event.text == Key.DownArrow) {
+                        root.shifted(ListShift.down, RowFocus.main, false);
                         return accept;
                     }
                     return reject;
@@ -86,14 +124,65 @@ export component NameField {
             font-size: Metrics.font-12;
             wrap: word-wrap;
         }
+
+        // Subir y Bajar, con las teclas que los botones no usan: Esc y
+        // Alt+flechas. En el borde siguen ahí, sin efecto, como en el detalle
+        // (#35): esconderlos movería el foco.
+        if root.renaming: moves := FocusScope {
+            // Qué control del campo tiene el foco, para pedirlo de nuevo
+            // en el lugar nuevo de la vista.
+            property <RowFocus> holder: input.has-focus ? RowFocus.main : up.has-focus ? RowFocus.up : down.has-focus ? RowFocus.down : RowFocus.none;
+
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancelled();
+                    return accept;
+                }
+                if (event.modifiers.alt && event.text == Key.UpArrow) {
+                    root.shifted(ListShift.up, self.holder, false);
+                    return accept;
+                }
+                if (event.modifiers.alt && event.text == Key.DownArrow) {
+                    root.shifted(ListShift.down, self.holder, false);
+                    return accept;
+                }
+                return reject;
+            }
+
+            HorizontalLayout {
+                spacing: Metrics.space-8;
+                alignment: start;
+
+                up := Button {
+                    text: "Subir";
+                    label: "Subir " + root.initial;
+                    quiet: true;
+                    take-focus: root.request == RowFocus.up;
+                    focus-serial: root.focus-serial;
+                    clicked => { root.shifted(ListShift.up, moves.holder, true); }
+                }
+                down := Button {
+                    text: "Bajar";
+                    label: "Bajar " + root.initial;
+                    quiet: true;
+                    take-focus: root.request == RowFocus.down;
+                    focus-serial: root.focus-serial;
+                    clicked => { root.shifted(ListShift.down, moves.holder, true); }
+                }
+            }
+        }
     }
 }
 
 // "¿Borrar Producto?" con "Borrar" y "Cancelar". Esc también cancela.
 export component DeleteConfirm {
     in property <string> question;
-    // Cuando pasa a true, o si nace en true, el foco va a "Cancelar".
+    // Si nace en true, o si focus-serial cambia con take-focus en true, el
+    // foco va a "Cancelar" (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
     callback confirmed();
     callback cancelled();
 
@@ -133,6 +222,7 @@ export component DeleteConfirm {
                     text: "Cancelar";
                     quiet: true;
                     take-focus: root.take-focus;
+                    focus-serial: root.focus-serial;
                     clicked => { root.cancelled(); }
                 }
             }
@@ -143,8 +233,10 @@ export component DeleteConfirm {
 // Un proyecto conocido que se puede agregar a la vista de arriba.
 export component ProjectChoice {
     in property <string> label;
-    // Cuando pasa a true, o si nace en true, toma el foco.
+    // Si nace en true, o si focus-serial cambia con take-focus en true, toma
+    // el foco (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
     callback chosen();
     callback cancelled();
 
@@ -158,7 +250,7 @@ export component ProjectChoice {
             focus.focus();
         }
     }
-    changed take-focus => {
+    changed focus-serial => {
         if (root.take-focus) {
             focus.focus();
         }

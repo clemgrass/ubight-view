@@ -1,0 +1,184 @@
+# Guion de evidencia de reordenar las vistas (#76): Alt+↓ y Alt+↑ con el foco
+# en una vista, Subir y Bajar del campo al renombrar, y el orden que queda.
+# Correr desde la raíz del repo:
+#   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/reordenar.toml
+# Las capturas quedan en .tmp/evidencia/. Formato:
+# docs/superpowers/specs/2026-12-08-guion-evidencia-design.md y
+# docs/superpowers/specs/2026-12-13-reordenar-vistas-design.md
+#
+# Casi todo con teclado. Tab pasa por el menú y el modo (2) y el + de "MIS
+# VISTAS" (3), y llega al lápiz de Producto (4). Los clics (Bajar, Subir, el
+# menú y una carpeta del panel plegado) solo dependen del ancho del panel izquierdo
+# (250 al abrir) y de que las filas empiezan arriba: no del alto de la
+# ventana.
+
+[[step]]
+wait = "drawn"
+
+# Claro fijo, para que la evidencia no dependa de la máquina.
+[[step]]
+dark = false
+
+[[step]]
+capture = "01-inicio"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "02-foco-en-producto"
+
+# Alt+↓: Producto baja a la segunda fila y el foco sigue en su lápiz.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "03-alt-abajo"
+
+# El caso de la revisión: Shift+Tab hasta el lápiz de Motor, ahora en la
+# primera fila, y Alt+↓. Motor baja a la segunda fila, la misma a la que
+# bajó Producto, y el foco tiene que seguir a Motor.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "04-foco-en-motor"
+
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "05-motor-baja-con-el-foco"
+
+# Otro Alt+↓ mueve a Motor, no a Producto: el foco estaba en Motor.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "06-motor-al-final"
+
+# En el borde, Alt+↓ no hace nada.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "07-borde-sin-efecto"
+
+# Alt+↑: sube un lugar, entre Producto e Ideas.
+[[step]]
+key = "alt+up"
+
+[[step]]
+capture = "08-alt-arriba"
+
+# El lápiz abre el campo con Subir y Bajar debajo.
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "09-campo-con-subir-y-bajar"
+
+[[step]]
+type = "Mot"
+
+# Clic en Bajar: Motor baja al final con el campo abierto, lo escrito y el
+# foco en el campo.
+[[step]]
+click = { x = 111, y = 262 }
+
+[[step]]
+capture = "10-clic-en-bajar"
+
+# Escribir sigue lo escrito: el cursor quedó al final.
+[[step]]
+type = "ores"
+
+[[step]]
+capture = "11-sigue-escribiendo"
+
+# Esc: el nombre no cambia y el orden queda.
+[[step]]
+key = "escape"
+
+[[step]]
+capture = "12-esc-orden-final"
+
+# El segundo caso de la revisión: el campo de Motor abierto y el foco en la
+# vista vecina (Shift+Tab hasta la papelera de Ideas). Un clic en Subir sube
+# a Motor y deja el foco en Subir, como con el teclado.
+[[step]]
+key = "enter"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "13-foco-en-la-vista-vecina"
+
+[[step]]
+click = { x = 40, y = 300 }
+
+[[step]]
+capture = "14-clic-en-subir-con-el-foco-afuera"
+
+# El foco no se perdió: Tab sigue en Bajar.
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "15-tab-sigue-en-bajar"
+
+[[step]]
+key = "escape"
+
+# Oscuro, con teclado: el lápiz abre el campo, Tab a Subir y Enter. Motor
+# sube y el foco sigue en Subir.
+[[step]]
+dark = true
+
+[[step]]
+key = "enter"
+
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "16-oscuro-foco-en-subir"
+
+[[step]]
+key = "enter"
+
+[[step]]
+capture = "17-oscuro-subir-con-teclado"
+
+[[step]]
+key = "escape"
+
+# Plegado: las carpetas en el orden nuevo. Plegado no hay nombres: un clic
+# en la segunda carpeta elige Producto y el encabezado del centro lo dice.
+[[step]]
+click = { x = 28, y = 28 }
+
+[[step]]
+click = { x = 28, y = 136 }
+
+[[step]]
+capture = "18-oscuro-plegado-segunda-carpeta"
+
+[[step]]
+quit = true
