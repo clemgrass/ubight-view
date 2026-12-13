@@ -16,9 +16,12 @@ export component IconButton {
     in property <length> icon-size: Metrics.icon-16;
     // Fondo de elegido, como una fila.
     in property <bool> selected;
-    // Cuando pasa a true, o si nace en true, toma el foco del teclado. Lo
-    // pide app después de una acción (#34).
+    // Si nace en true, o si focus-serial cambia con take-focus en true, toma
+    // el foco del teclado. Lo pide app después de una acción (#34). El
+    // número cambia en cada pedido, aunque take-focus ya estuviera en true
+    // (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
     // Para que una fila muestre sus acciones con el puntero o el foco encima.
     out property <bool> has-focus: focus.has-focus;
     out property <bool> has-hover: touch.has-hover;
@@ -35,7 +38,7 @@ export component IconButton {
             focus.focus();
         }
     }
-    changed take-focus => {
+    changed focus-serial => {
         if (root.take-focus) {
             focus.focus();
         }

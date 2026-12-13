@@ -37,66 +37,88 @@ key = "tab"
 [[step]]
 capture = "02-foco-en-producto"
 
-# Alt+↓ dos veces: Producto baja hasta el final. El foco sigue en su lápiz.
+# Alt+↓: Producto baja a la segunda fila y el foco sigue en su lápiz.
 [[step]]
 key = "alt+down"
 
 [[step]]
 capture = "03-alt-abajo"
 
+# El caso de la revisión: Shift+Tab hasta el lápiz de Motor, ahora en la
+# primera fila, y Alt+↓. Motor baja a la segunda fila, la misma a la que
+# bajó Producto, y el foco tiene que seguir a Motor.
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "04-foco-en-motor"
+
 [[step]]
 key = "alt+down"
 
 [[step]]
-capture = "04-producto-al-final"
+capture = "05-motor-baja-con-el-foco"
+
+# Otro Alt+↓ mueve a Motor, no a Producto: el foco estaba en Motor.
+[[step]]
+key = "alt+down"
+
+[[step]]
+capture = "06-motor-al-final"
 
 # En el borde, Alt+↓ no hace nada.
 [[step]]
 key = "alt+down"
 
 [[step]]
-capture = "05-borde-sin-efecto"
+capture = "07-borde-sin-efecto"
 
-# Alt+↑: sube un lugar, entre Motor e Ideas.
+# Alt+↑: sube un lugar, entre Producto e Ideas.
 [[step]]
 key = "alt+up"
 
 [[step]]
-capture = "06-alt-arriba"
+capture = "08-alt-arriba"
 
 # El lápiz abre el campo con Subir y Bajar debajo.
 [[step]]
 key = "enter"
 
 [[step]]
-capture = "07-campo-con-subir-y-bajar"
+capture = "09-campo-con-subir-y-bajar"
 
 [[step]]
-type = "Prod"
+type = "Mot"
 
-# Clic en Bajar: Producto baja al final con el campo abierto, lo escrito y el
+# Clic en Bajar: Motor baja al final con el campo abierto, lo escrito y el
 # foco en el campo.
 [[step]]
 click = { x = 111, y = 262 }
 
 [[step]]
-capture = "08-clic-en-bajar"
+capture = "10-clic-en-bajar"
 
 # Escribir sigue lo escrito: el cursor quedó al final.
 [[step]]
-type = "uctos"
+type = "ores"
 
 [[step]]
-capture = "09-sigue-escribiendo"
+capture = "11-sigue-escribiendo"
 
 # Esc: el nombre no cambia y el orden queda.
 [[step]]
 key = "escape"
 
 [[step]]
-capture = "10-esc-orden-final"
+capture = "12-esc-orden-final"
 
-# Oscuro, con teclado: el lápiz abre el campo, Tab a Subir y Enter. Producto
+# Oscuro, con teclado: el lápiz abre el campo, Tab a Subir y Enter. Motor
 # sube y el foco sigue en Subir.
 [[step]]
 dark = true
@@ -108,19 +130,19 @@ key = "enter"
 key = "tab"
 
 [[step]]
-capture = "11-oscuro-foco-en-subir"
+capture = "13-oscuro-foco-en-subir"
 
 [[step]]
 key = "enter"
 
 [[step]]
-capture = "12-oscuro-subir-con-teclado"
+capture = "14-oscuro-subir-con-teclado"
 
 [[step]]
 key = "escape"
 
 # Plegado: las carpetas en el orden nuevo. Plegado no hay nombres: un clic
-# en la segunda carpeta elige Producto y el encabezado del centro lo dice.
+# en la segunda carpeta elige Motor y el encabezado del centro lo dice.
 [[step]]
 click = { x = 28, y = 28 }
 
@@ -128,7 +150,7 @@ click = { x = 28, y = 28 }
 click = { x = 28, y = 136 }
 
 [[step]]
-capture = "13-oscuro-plegado-segunda-carpeta"
+capture = "15-oscuro-plegado-segunda-carpeta"
 
 [[step]]
 quit = true

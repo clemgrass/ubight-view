@@ -39,6 +39,9 @@ export struct SidebarItem {
     // En el campo: renombra (true) o crea (false).
     renaming: bool,
     focus: RowFocus,
+    // El número del pedido de foco: cambia en cada pedido, aunque pida el
+    // mismo control. Los botones toman el foco cuando cambia (#76).
+    focus-serial: int,
 }
 
 // Los íconos de una vista: renombrar, agregar un proyecto y borrar. Se ven
@@ -49,6 +52,7 @@ component ViewActions {
     in property <string> label;
     in property <bool> adding;
     in property <RowFocus> request;
+    in property <int> focus-serial;
     in property <bool> row-hover;
     out property <bool> shown: root.row-hover || root.adding || rename.has-focus || add.has-focus || delete.has-focus;
     // Cuál de los tres tiene el foco.
@@ -85,6 +89,7 @@ component ViewActions {
                 icon: Icons.pencil;
                 label: "Renombrar " + root.label;
                 take-focus: root.request == RowFocus.rename;
+                focus-serial: root.focus-serial;
                 clicked => { root.action(RowAction.rename); }
             }
             add := IconButton {
@@ -94,6 +99,7 @@ component ViewActions {
                 selected: root.adding;
                 label: root.adding ? "Cerrar la lista de proyectos de " + root.label : "Agregar un proyecto a " + root.label;
                 take-focus: root.request == RowFocus.add;
+                focus-serial: root.focus-serial;
                 clicked => { root.action(RowAction.add); }
             }
             delete := IconButton {
@@ -102,6 +108,7 @@ component ViewActions {
                 icon: Icons.trash;
                 label: "Borrar " + root.label;
                 take-focus: root.request == RowFocus.delete;
+                focus-serial: root.focus-serial;
                 clicked => { root.action(RowAction.delete); }
             }
         }
@@ -228,6 +235,7 @@ export component SidebarRow {
             error: root.item.error;
             has-error: root.item.has-error;
             request: root.item.focus;
+            focus-serial: root.item.focus-serial;
             entered(text) => { root.name-entered(text); }
             cancelled => { root.action(RowAction.cancel); }
             edited(text) => { root.name-edited(text); }
@@ -237,6 +245,7 @@ export component SidebarRow {
         if root.is-confirm: DeleteConfirm {
             question: root.item.label;
             take-focus: root.item.focus == RowFocus.main;
+            focus-serial: root.item.focus-serial;
             confirmed => { root.action(RowAction.confirm); }
             cancelled => { root.action(RowAction.cancel); }
         }
@@ -244,6 +253,7 @@ export component SidebarRow {
         if root.is-choice: ProjectChoice {
             label: root.item.label;
             take-focus: root.item.focus == RowFocus.main;
+            focus-serial: root.item.focus-serial;
             chosen => { root.action(RowAction.choose); }
             cancelled => { root.action(RowAction.cancel); }
         }
@@ -277,6 +287,7 @@ export component SidebarRow {
             icon: Icons.plus;
             label: "Crear una vista";
             take-focus: root.item.focus == RowFocus.create;
+            focus-serial: root.item.focus-serial;
             clicked => { root.action(RowAction.create); }
         }
 
@@ -286,6 +297,7 @@ export component SidebarRow {
             label: root.item.label;
             adding: root.item.adding;
             request: root.item.focus;
+            focus-serial: root.item.focus-serial;
             row-hover: touch.has-hover;
             action(action) => { root.action(action); }
             shifted(direction, holder) => { root.shifted(direction, holder); }

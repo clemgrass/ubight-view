@@ -805,6 +805,7 @@ fn item(row: sidebar::Row) -> SidebarItem {
         has_typed: row.typed.is_some(),
         typed: row.typed.unwrap_or_default().into(),
         renaming: row.renaming,
+        focus_serial: count(row.focus_serial),
         focus: match row.focus {
             None => RowFocus::None,
             Some(sidebar::RowFocus::Main) => RowFocus::Main,
@@ -1370,6 +1371,27 @@ mod tests {
         );
         tray.enter_name("Producto nuevo");
         assert_eq!(saved_names(&path), ["Motor", "Producto nuevo", "Ideas"]);
+    }
+
+    /// El caso de la revisión: dos vistas seguidas bajan a la misma fila con
+    /// el foco en el lápiz. La fila dibujada tiene que cambiar su pedido de
+    /// foco, o Slint no lo cumple y el foco se queda en la vista que no es.
+    #[test]
+    fn the_same_focus_request_twice_changes_the_drawn_row() {
+        let path = fresh("focus_serial").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+
+        tray.shift_view(3, Shift::Down, Some(sidebar::RowFocus::Rename));
+        let first = item(tray.sidebar.rows(0).swap_remove(4));
+        tray.sidebar.forget_focus();
+        tray.shift_view(3, Shift::Down, Some(sidebar::RowFocus::Rename));
+        let second = item(tray.sidebar.rows(0).swap_remove(4));
+
+        assert_eq!(first.focus, RowFocus::Rename);
+        assert_eq!(second.focus, RowFocus::Rename);
+        assert_ne!(first.focus_serial, second.focus_serial);
+        // Producto bajó y después Motor: vuelven al orden de antes.
+        assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas"]);
     }
 
     #[test]

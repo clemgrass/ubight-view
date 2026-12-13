@@ -24,8 +24,10 @@ export component NameField {
     in property <string> error;
     in property <bool> has-error;
     // El control que toma el foco: main es el campo, up y down son Subir y
-    // Bajar. Cuando pasa a uno de ellos, o si nace así, lo toma.
+    // Bajar. Si nace así, o si focus-serial cambia, lo toma: el número
+    // cambia en cada pedido, aunque sea el mismo (#76).
     in property <RowFocus> request;
+    in property <int> focus-serial;
     callback entered(text: string);
     callback cancelled();
     // Cada tecla, para que app no pierda lo escrito si la vista se mueve.
@@ -48,7 +50,7 @@ export component NameField {
         }
     }
 
-    changed request => {
+    changed focus-serial => {
         if (root.request == RowFocus.main) {
             root.grab();
         }
@@ -157,6 +159,7 @@ export component NameField {
                     label: "Subir " + root.initial;
                     quiet: true;
                     take-focus: root.request == RowFocus.up;
+                    focus-serial: root.focus-serial;
                     clicked => { root.shifted(ListShift.up, moves.holder); }
                 }
                 down := Button {
@@ -164,6 +167,7 @@ export component NameField {
                     label: "Bajar " + root.initial;
                     quiet: true;
                     take-focus: root.request == RowFocus.down;
+                    focus-serial: root.focus-serial;
                     clicked => { root.shifted(ListShift.down, moves.holder); }
                 }
             }
@@ -174,8 +178,10 @@ export component NameField {
 // "¿Borrar Producto?" con "Borrar" y "Cancelar". Esc también cancela.
 export component DeleteConfirm {
     in property <string> question;
-    // Cuando pasa a true, o si nace en true, el foco va a "Cancelar".
+    // Si nace en true, o si focus-serial cambia con take-focus en true, el
+    // foco va a "Cancelar" (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
     callback confirmed();
     callback cancelled();
 
@@ -215,6 +221,7 @@ export component DeleteConfirm {
                     text: "Cancelar";
                     quiet: true;
                     take-focus: root.take-focus;
+                    focus-serial: root.focus-serial;
                     clicked => { root.cancelled(); }
                 }
             }
@@ -225,8 +232,10 @@ export component DeleteConfirm {
 // Un proyecto conocido que se puede agregar a la vista de arriba.
 export component ProjectChoice {
     in property <string> label;
-    // Cuando pasa a true, o si nace en true, toma el foco.
+    // Si nace en true, o si focus-serial cambia con take-focus en true, toma
+    // el foco (#76).
     in property <bool> take-focus;
+    in property <int> focus-serial;
     callback chosen();
     callback cancelled();
 
@@ -240,7 +249,7 @@ export component ProjectChoice {
             focus.focus();
         }
     }
-    changed take-focus => {
+    changed focus-serial => {
         if (root.take-focus) {
             focus.focus();
         }

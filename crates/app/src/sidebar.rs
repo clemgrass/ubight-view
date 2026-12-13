@@ -71,6 +71,10 @@ pub struct Row {
     pub renaming: bool,
     /// El control de la fila que toma el foco del teclado.
     pub focus: Option<RowFocus>,
+    /// El número del pedido de foco, o 0 sin pedido. Cambia en cada pedido,
+    /// aunque sea al mismo control de la misma fila: así la UI ve un cambio
+    /// y lo cumple, aunque la fila ya tuviera ese pedido (#76).
+    pub focus_serial: usize,
 }
 
 /// Lo elegido en el panel.
@@ -93,6 +97,8 @@ pub struct Sidebar {
     /// Qué control pide el foco después de la última acción. Dura hasta
     /// `forget_focus`.
     focus: Option<Focus>,
+    /// El número del último pedido de foco. Nunca 0: 0 es "sin pedido".
+    focus_serial: usize,
 }
 
 /// Lo que se edita en el panel.
@@ -168,6 +174,7 @@ impl Sidebar {
             selection: Selection::All,
             editing: Editing::Nothing,
             focus: None,
+            focus_serial: 0,
         }
     }
 
@@ -194,7 +201,11 @@ impl Sidebar {
                     typed: None,
                     renaming: false,
                     focus: self.focus_of(entry),
+                    focus_serial: 0,
                 };
+                if row.focus.is_some() {
+                    row.focus_serial = self.focus_serial;
+                }
                 match entry {
                     Entry::All => {
                         row.kind = RowKind::All;
@@ -408,7 +419,7 @@ impl Sidebar {
     /// El `+` de "Mis vistas": abre el campo de una vista nueva al final.
     pub fn start_create(&mut self) {
         self.editing = Editing::Create { error: None };
-        self.focus = Some(Focus::Editing);
+        self.ask_focus(Focus::Editing);
     }
 
     /// El lápiz de una vista: su fila pasa a ser el campo, con su nombre.
@@ -422,7 +433,7 @@ impl Sidebar {
             error: None,
             typed: None,
         };
-        self.focus = Some(Focus::Editing);
+        self.ask_focus(Focus::Editing);
         true
     }
 
@@ -433,7 +444,7 @@ impl Sidebar {
             return false;
         };
         self.editing = Editing::Delete { view };
-        self.focus = Some(Focus::Editing);
+        self.ask_focus(Focus::Editing);
         true
     }
 
@@ -446,7 +457,7 @@ impl Sidebar {
         };
         if matches!(self.editing, Editing::Add { view: v, .. } if v == view) {
             self.editing = Editing::Nothing;
-            self.focus = Some(Focus::Add(view));
+            self.ask_focus(Focus::Add(view));
             return true;
         }
         let known = views::known_projects(snapshot, &self.views);
@@ -455,7 +466,7 @@ impl Sidebar {
             .filter(|p| !self.views[view].projects.contains(p))
             .cloned()
             .collect();
-        self.focus = Some(if choices.is_empty() {
+        self.ask_focus(if choices.is_empty() {
             Focus::Add(view)
         } else {
             Focus::Editing
@@ -476,7 +487,7 @@ impl Sidebar {
             Editing::Create { .. } => match self.create_view(text) {
                 Ok(_) => {
                     self.editing = Editing::Nothing;
-                    self.focus = Some(Focus::Create);
+                    self.ask_focus(Focus::Create);
                     true
                 }
                 Err(error) => {
@@ -489,7 +500,7 @@ impl Sidebar {
                 match self.rename_view(view, text) {
                     Ok(()) => {
                         self.editing = Editing::Nothing;
-                        self.focus = Some(Focus::Rename(view));
+                        self.ask_focus(Focus::Rename(view));
                         self.views[view].name != before
                     }
                     Err(error) => {
@@ -514,7 +525,7 @@ impl Sidebar {
             return false;
         };
         let deleted = self.delete_view(view).is_ok();
-        self.focus = Some(Focus::Create);
+        self.ask_focus(Focus::Create);
         deleted
     }
 
@@ -531,7 +542,7 @@ impl Sidebar {
         let added = self.add_project(view, project).is_ok();
         self.open[view] = true;
         self.editing = Editing::Nothing;
-        self.focus = Some(Focus::Add(view));
+        self.ask_focus(Focus::Add(view));
         added
     }
 
@@ -542,7 +553,7 @@ impl Sidebar {
             return false;
         };
         let removed = self.remove_project(view, project).is_ok();
-        self.focus = Some(Focus::Add(view));
+        self.ask_focus(Focus::Add(view));
         removed
     }
 
@@ -557,7 +568,7 @@ impl Sidebar {
             Editing::Add { view, .. } => Focus::Add(view),
         };
         self.editing = Editing::Nothing;
-        self.focus = Some(focus);
+        self.ask_focus(focus);
     }
 
     /// Cierra lo que se editaba sin cambios y sin pedir foco. Lo usa la UI
@@ -588,7 +599,7 @@ impl Sidebar {
             return false;
         };
         self.swap(view, other);
-        self.focus = holder.and_then(|holder| match holder {
+        let focus = holder.and_then(|holder| match holder {
             RowFocus::Main => Some(Focus::Editing),
             RowFocus::Rename => Some(Focus::Rename(other)),
             RowFocus::Add => Some(Focus::Add(other)),
@@ -597,7 +608,19 @@ impl Sidebar {
             RowFocus::Down => Some(Focus::Down),
             RowFocus::Create => None,
         });
+        match focus {
+            Some(focus) => self.ask_focus(focus),
+            None => self.focus = None,
+        }
         true
+    }
+
+    /// Pide el foco para `focus`, con un número nuevo (#76). Si la UI ya
+    /// tenía ese mismo pedido en esa fila, el número distinto lo vuelve a
+    /// cumplir.
+    fn ask_focus(&mut self, focus: Focus) {
+        self.focus = Some(focus);
+        self.focus_serial = self.focus_serial.wrapping_add(1).max(1);
     }
 
     /// Lo escrito en el campo, en cada tecla. Si la vista se mueve, el campo
@@ -1942,6 +1965,67 @@ mod tests {
 
         assert_eq!(sidebar.rows(0)[3].typed, None);
         assert_eq!(panel(&sidebar)[3], "[Juegos] @Main");
+    }
+
+    /// El pedido de foco de la fila `row`: el control y su número.
+    fn request(sidebar: &Sidebar, row: usize) -> (Option<RowFocus>, usize) {
+        let row = &sidebar.rows(0)[row];
+        (row.focus, row.focus_serial)
+    }
+
+    #[test]
+    fn the_same_focus_request_twice_has_a_new_serial() {
+        let mut sidebar = three();
+
+        // Juegos baja a la fila 4 con el foco en su lápiz.
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Rename)));
+        let (focus, first) = request(&sidebar, 4);
+        assert_eq!(focus, Some(RowFocus::Rename));
+        assert_ne!(first, 0);
+        sidebar.forget_focus();
+
+        // Vacía, ahora en la fila 3, baja también a la 4: el mismo pedido, en
+        // la misma fila, con otro número.
+        assert!(sidebar.shift_view(3, Shift::Down, Some(RowFocus::Rename)));
+        let (focus, second) = request(&sidebar, 4);
+        assert_eq!(focus, Some(RowFocus::Rename));
+        assert_ne!(second, first);
+        assert_ne!(second, 0);
+    }
+
+    #[test]
+    fn every_kind_of_request_gets_a_new_serial() {
+        let mut sidebar = three();
+        let mut seen = vec![0];
+        let mut check = |sidebar: &Sidebar, row: usize, what: &str| {
+            let (focus, serial) = request(sidebar, row);
+            assert!(focus.is_some(), "{what}");
+            assert!(!seen.contains(&serial), "{what}: {serial} repetido");
+            seen.push(serial);
+        };
+
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        check(&sidebar, 3, "cancelar borrar");
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        check(&sidebar, 3, "cancelar borrar de nuevo");
+        sidebar.start_rename(3);
+        check(&sidebar, 3, "abrir el campo");
+        sidebar.cancel();
+        check(&sidebar, 3, "cerrar el campo");
+    }
+
+    #[test]
+    fn rows_without_a_request_have_serial_zero() {
+        let mut sidebar = three();
+        assert!(sidebar.rows(0).iter().all(|row| row.focus_serial == 0));
+
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        sidebar.forget_focus();
+
+        assert!(sidebar.rows(0).iter().all(|row| row.focus_serial == 0));
     }
 
     #[test]
