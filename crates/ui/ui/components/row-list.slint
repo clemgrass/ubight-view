@@ -58,6 +58,11 @@ component KeyedRows inherits Rows {
 
     list-focused: focus.has-focus;
 
+    // Lleva el foco a la parada de la lista.
+    public function focus-list() {
+        focus.focus();
+    }
+
     focus := FocusScope {
         x: 0;
         width: 0;
@@ -112,6 +117,12 @@ export component RowList {
     // detalle (#35).
     public function show-chosen() {
         view.ensure-row-visible(root.chosen-row, ScrollBehavior.instant);
+    }
+
+    // Lleva el foco a la lista: cuando lo que lo tenía se va, como el
+    // Desarchivar de una fila (#35).
+    public function focus-list() {
+        view.focus-list();
     }
 
     view := KeyedRows {

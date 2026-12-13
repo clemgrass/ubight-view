@@ -194,7 +194,9 @@ key = "end"
 capture = "11-elegida-la-archivada"
 
 # Desarchivar de la fila: con la fila a la vista, va justo antes de la parada
-# de la lista. Enter la devuelve a la tercera y la línea se va.
+# de la lista. Enter la devuelve a la tercera y la línea se va. El botón se
+# va con el archivado: el foco vuelve a la lista, sobre la fila devuelta, y
+# la lista se desplaza hasta ella.
 [[step]]
 key = "backtab"
 
@@ -207,11 +209,18 @@ key = "enter"
 [[step]]
 capture = "13-desarchivada-desde-la-fila"
 
+# ↓ sigue en la lista: elige la fila de abajo.
+[[step]]
+key = "down"
+
+[[step]]
+capture = "14-abajo-sigue-en-la-lista"
+
 [[step]]
 dark = true
 
 [[step]]
-capture = "14-oscuro"
+capture = "15-oscuro"
 
 [[step]]
 quit = true

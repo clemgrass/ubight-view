@@ -226,13 +226,15 @@ impl Tray {
         }
     }
 
-    /// Desarchivar en la fila `index` de la lista. Una fila activa no
-    /// cambia.
+    /// Desarchivar en la fila `index` de la lista. La fila queda elegida: el
+    /// botón se va con el archivado, y el foco vuelve a la lista sobre ella.
+    /// Una fila activa no cambia.
     pub fn unarchive_row(&mut self, index: usize) {
         let list = self.list();
         let Some(row) = list.rows.get(index).filter(|row| row.archived) else {
             return;
         };
+        self.tabs.choose(index, &list);
         if self.arrangement.unarchive(&row.id) {
             self.save_state();
         }
@@ -925,6 +927,23 @@ mod tests {
         assert_eq!(titles(&tray)[0], second);
         assert_eq!(tray.list().archived, 0);
         assert_eq!(app::arrange::load(&dir), tray.arrangement);
+    }
+
+    #[test]
+    fn unarchiving_a_row_chooses_it() {
+        let mut tray = tray(Settings::memory(None), false);
+        let second = tray.list().rows[1].id.clone();
+        tray.tabs.choose(1, &tray.list());
+        tray.toggle_archive_chosen();
+        // Otra fila elegida: el Desarchivar de la fila no es el del detalle.
+        tray.tabs.choose(0, &tray.list());
+        tray.tabs.toggle_show_archived();
+        let last = tray.list().rows.len() - 1;
+
+        tray.unarchive_row(last);
+
+        assert_eq!(tray.tabs.chosen(), Some(&second));
+        assert_eq!(tray.list().chosen_index(), Some(1), "vuelve a su lugar");
     }
 
     #[test]

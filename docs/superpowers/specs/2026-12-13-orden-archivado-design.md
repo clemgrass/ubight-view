@@ -81,6 +81,7 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 - Sin filas activas y con archivados, no sale el texto de lista vacía: sale la línea.
 - Archivar la fila elegida la saca de la lista, pero el detalle se queda en ella con Desarchivar (decisión de la IA). Así deshacer está a mano y el foco no salta. ↓ en la lista elige la primera fila, como sin elegida (#66).
 - El detalle de una pieza archivada dice "Archivado el 8 dic. Vuelve si tiene actividad nueva."
+- Desarchivar desde la fila deja esa fila elegida. Su botón se va con el archivado: la lista se desplaza hasta la fila y toma el foco, así ↓ y Tab siguen desde ahí.
 
 ## Estado en `store`
 

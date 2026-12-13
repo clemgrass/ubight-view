@@ -217,7 +217,14 @@ export component MainWindow inherits Window {
                     row-clicked(index) => { root.list-row-clicked(index); }
                     moved(step) => { root.list-moved(step); }
                     shifted(direction) => { root.shift-requested(direction); }
-                    unarchived(index) => { root.list-unarchived(index); }
+                    // El botón se va con el archivado: Rust deja la fila
+                    // elegida, y la lista se desplaza hasta ella y toma el
+                    // foco.
+                    unarchived(index) => {
+                        root.list-unarchived(index);
+                        self.show-chosen();
+                        self.focus-list();
+                    }
                 }
 
                 if root.has-archived: ArchivedLine {
