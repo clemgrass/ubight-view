@@ -804,6 +804,7 @@ fn item(row: sidebar::Row) -> SidebarItem {
         error: row.error.map(|e| e.text()).unwrap_or_default().into(),
         has_typed: row.typed.is_some(),
         typed: row.typed.unwrap_or_default().into(),
+        renaming: row.renaming,
         focus: match row.focus {
             None => RowFocus::None,
             Some(sidebar::RowFocus::Main) => RowFocus::Main,

@@ -33,8 +33,9 @@ export component NameField {
     // Alt+↑ o Alt+↓, o Subir y Bajar. holder dice qué control tenía el foco.
     callback shifted(direction: ListShift, holder: RowFocus);
 
-    // Una vista nueva todavía no tiene lugar: no se mueve.
-    property <bool> renaming: root.initial != "";
+    // Renombra una vista (true) o crea una (false). Lo dice app: solo al
+    // renombrar la vista tiene lugar y se mueve.
+    in property <bool> renaming;
 
     // El campo toma el foco. Recién abierto, con todo seleccionado: escribir
     // reemplaza el nombre. Con algo escrito, el cursor va al final: escribir
@@ -86,7 +87,7 @@ export component NameField {
                 font-size: Metrics.font-14;
                 selection-background-color: Theme.accent-bg;
                 selection-foreground-color: Theme.accent-text;
-                accessible-label: root.initial == "" ? "Nombre de la vista nueva" : "Nuevo nombre de " + root.initial;
+                accessible-label: root.renaming ? "Nuevo nombre de " + root.initial : "Nombre de la vista nueva";
                 accessible-description: root.has-error ? root.error : "";
                 init => {
                     self.text = root.has-typed ? root.typed : root.initial;

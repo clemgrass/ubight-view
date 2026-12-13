@@ -36,6 +36,8 @@ export struct SidebarItem {
     // En el campo: lo escrito antes de que la vista se moviera (#76).
     typed: string,
     has-typed: bool,
+    // En el campo: renombra (true) o crea (false).
+    renaming: bool,
     focus: RowFocus,
 }
 
@@ -222,6 +224,7 @@ export component SidebarRow {
             initial: root.item.label;
             typed: root.item.typed;
             has-typed: root.item.has-typed;
+            renaming: root.item.renaming;
             error: root.item.error;
             has-error: root.item.has-error;
             request: root.item.focus;

@@ -66,6 +66,9 @@ pub struct Row {
     /// En el campo: lo escrito, si ya se escribió algo. Al mover la vista,
     /// el campo se dibuja de nuevo con esto (#76).
     pub typed: Option<String>,
+    /// En el campo: si renombra una vista (`true`) o crea una (`false`).
+    /// Solo al renombrar la vista tiene lugar y se puede mover (#76).
+    pub renaming: bool,
     /// El control de la fila que toma el foco del teclado.
     pub focus: Option<RowFocus>,
 }
@@ -189,6 +192,7 @@ impl Sidebar {
                     adding: false,
                     error: None,
                     typed: None,
+                    renaming: false,
                     focus: self.focus_of(entry),
                 };
                 match entry {
@@ -220,6 +224,7 @@ impl Sidebar {
                                 view, error, typed, ..
                             } => {
                                 row.typed.clone_from(typed);
+                                row.renaming = true;
                                 (self.views[*view].name.clone(), *error)
                             }
                             Editing::Create { error } => (String::new(), *error),
@@ -1937,6 +1942,24 @@ mod tests {
 
         assert_eq!(sidebar.rows(0)[3].typed, None);
         assert_eq!(panel(&sidebar)[3], "[Juegos] @Main");
+    }
+
+    #[test]
+    fn only_the_rename_field_says_it_renames() {
+        let mut sidebar = three();
+        let renaming = |sidebar: &Sidebar| -> Vec<bool> {
+            sidebar.rows(0).iter().map(|row| row.renaming).collect()
+        };
+
+        sidebar.start_create();
+        assert_eq!(sidebar.rows(0)[6].kind, RowKind::Naming);
+        assert!(renaming(&sidebar).iter().all(|r| !r), "crear no renombra");
+
+        sidebar.start_rename(4);
+        assert_eq!(
+            renaming(&sidebar),
+            [false, false, false, false, true, false]
+        );
     }
 
     #[test]
