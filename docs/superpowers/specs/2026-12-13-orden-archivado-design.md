@@ -47,6 +47,7 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 ### Mover
 
 - Subir lleva la fila justo antes de la fila visible de arriba, en la lista completa. Bajar, justo después de la de abajo. Con eso, mover en una lista mueve en todas.
+- Mover no pierde lo guardado que no está abierto (un ticket cerrado sigue en los datos): cada id así vuelve justo después del que tenía antes en lo guardado, o primero si no tenía ninguno. Al reabrirse, la pieza recupera su lugar manual (decisión de la IA). Ponerlos al final, lo que se sugirió en la revisión, la dejaría última al reabrirse. Lo que ya no está en los datos lo saca la poda al guardar.
 - En la primera fila, Subir no hace nada; en la última, Bajar tampoco (decisión de la IA). En una fila archivada, ninguno de los dos. Los botones están siempre con el detalle: esconderlos o apagarlos movería el foco del teclado.
 - Lo que puede tener el foco no se destruye mientras lo tiene (decisión de la IA, lo más simple en cada caso):
   - Subir y Bajar quedan instanciados. Archivar con un clic, con el foco en Bajar, no lo pierde.

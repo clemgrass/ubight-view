@@ -130,9 +130,32 @@ impl Arrangement {
             Shift::Down => at + 1,
         };
         order.insert(at, moved);
+        self.keep_closed(tab, default, &mut order);
         self.orders.retain(|(t, _)| *t != tab);
         self.orders.push((tab, order));
         true
+    }
+
+    /// Devuelve a `order` los ids guardados de `tab` que no están en
+    /// `default`: una pieza cerrada que se reabre recupera su lugar. Cada uno
+    /// va justo después del que tenía antes en lo guardado, o primero si no
+    /// tenía ninguno. Los que no están en los datos los saca la poda al
+    /// guardar.
+    fn keep_closed(&self, tab: Tab, default: &[ItemRef], order: &mut Vec<ItemRef>) {
+        let Some(saved) = self.saved(tab) else {
+            return;
+        };
+        for (i, id) in saved.iter().enumerate() {
+            if default.contains(id) || order.contains(id) {
+                continue;
+            }
+            let at = saved[..i]
+                .iter()
+                .rev()
+                .find_map(|before| order.iter().position(|o| o == before))
+                .map_or(0, |p| p + 1);
+            order.insert(at, id.clone());
+        }
     }
 
     /// La marca de `id`, si está archivado.
@@ -581,6 +604,38 @@ mod tests {
             names(&arrangement.order(Tab::Tickets, &all)),
             ["c", "b", "a"]
         );
+    }
+
+    #[test]
+    fn shifting_keeps_the_place_of_saved_pieces_that_are_not_open() {
+        let mut arrangement = Arrangement::default();
+        let with_t = ids(&["a", "b", "t", "c"]);
+        let without_t = ids(&["a", "b", "c"]);
+
+        // T sube sobre b. Después se cierra y c sube sobre b.
+        assert!(arrangement.shift(Tab::Tickets, &with_t, &with_t, &id("t"), Shift::Up));
+        assert!(arrangement.shift(Tab::Tickets, &without_t, &without_t, &id("c"), Shift::Up));
+        assert_eq!(
+            names(&arrangement.order(Tab::Tickets, &without_t)),
+            ["a", "c", "b"]
+        );
+
+        // T se reabre: vuelve justo después de a, donde la dejó el usuario.
+        assert_eq!(
+            names(&arrangement.order(Tab::Tickets, &with_t)),
+            ["a", "t", "c", "b"]
+        );
+    }
+
+    #[test]
+    fn saved_pieces_that_are_not_open_keep_their_order_among_them() {
+        // x e y no están abiertas y van seguidas: siguen seguidas, en orden.
+        let mut arrangement = saved(&["x", "y", "a", "b"]);
+        let open = ids(&["a", "b"]);
+
+        assert!(arrangement.shift(Tab::Tickets, &open, &open, &id("b"), Shift::Up));
+
+        assert_eq!(arrangement, saved(&["x", "y", "b", "a"]));
     }
 
     #[test]
