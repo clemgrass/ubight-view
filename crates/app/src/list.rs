@@ -7,12 +7,15 @@
 //! Todo lo que viene de un servicio llega como texto: la UI lo dibuja tal
 //! cual, sin HTML (AGENTS.md, "Token").
 
+use std::collections::HashMap;
+
 use domain::{
     AlertKind, AlertStatus, Block, Check, CheckStatus, Grouping, GroupingKind, GroupingStatus,
     ItemRef, Mergeable, Progress, PullRequest, PullRequestState, ReviewDecision, SecretValidity,
     SecurityAlert, ServiceId, Severity, Ticket, TicketStatus, Timestamp, blocks,
 };
 
+use crate::arrange::{self, Arrangement, Shift};
 use crate::tabs::Tab;
 use crate::{Context, Filter, Reason, Snapshot, dates, needs};
 
@@ -51,6 +54,9 @@ pub struct Row {
     pub bar: Option<Bar>,
     /// Si es la elegida de la pestaña.
     pub selected: bool,
+    /// Si está archivada: solo sale con la línea de archivados abierta, al
+    /// final y atenuada (#35).
+    pub archived: bool,
 }
 
 /// Lo que muestra una pestaña.
@@ -59,8 +65,12 @@ pub struct List {
     pub rows: Vec<Row>,
     /// Un aviso por proyecto donde la capacidad no está disponible.
     pub notices: Vec<String>,
-    /// El texto de lista vacía. Solo sin filas y sin avisos.
+    /// El texto de lista vacía. Solo sin filas, sin avisos y sin
+    /// archivados.
     pub empty: Option<&'static str>,
+    /// Cuántas filas de esta lista están archivadas: la línea "N
+    /// archivados" (#35). Salen en `rows` solo con la línea abierta.
+    pub archived: usize,
 }
 
 impl List {
@@ -112,6 +122,7 @@ impl List {
             rows,
             notices,
             empty,
+            archived: 0,
         }
     }
 }
@@ -132,13 +143,206 @@ impl List {
     }
 }
 
-/// Cuántas filas tiene `tab` con `filter`, sin armar los textos.
-pub fn count(tab: Tab, snapshot: &Snapshot, cx: &Context, filter: &Filter) -> usize {
+impl List {
+    /// La lista de `tab` con `filter`, en el orden de `arrangement` y sin lo
+    /// archivado (#35). Lo archivado se cuenta en `archived` y, con
+    /// `show_archived`, va al final de `rows`, marcado.
+    pub fn arranged(
+        tab: Tab,
+        snapshot: &Snapshot,
+        cx: &Context,
+        filter: &Filter,
+        arrangement: &Arrangement,
+        show_archived: bool,
+    ) -> Self {
+        let mut list = Self::of(tab, snapshot, cx, filter);
+        let order = arrangement.order(tab, &default_ids(tab, snapshot, cx));
+        let rank: HashMap<&ItemRef, usize> =
+            order.iter().enumerate().map(|(i, id)| (id, i)).collect();
+        // Estable: lo que no tiene lugar (no pasa) queda al final, en su
+        // orden por defecto.
+        list.rows
+            .sort_by_key(|row| rank.get(&row.id).copied().unwrap_or(usize::MAX));
+        let (mut archived, active): (Vec<Row>, Vec<Row>) = list
+            .rows
+            .into_iter()
+            .partition(|row| hidden(tab, snapshot, arrangement, &row.id));
+        list.archived = archived.len();
+        list.rows = active;
+        if show_archived {
+            for row in &mut archived {
+                row.archived = true;
+            }
+            list.rows.extend(archived);
+        }
+        // `of` ya no da el texto de vacío si había filas, archivadas o no.
+        list
+    }
+
+    /// "3 archivados" o "1 archivado": el texto de la línea. `None` sin
+    /// archivados.
+    pub fn archived_text(&self) -> Option<String> {
+        match self.archived {
+            0 => None,
+            1 => Some("1 archivado".to_owned()),
+            n => Some(format!("{n} archivados")),
+        }
+    }
+}
+
+/// Si la fila `id` de `tab` está escondida por el archivado.
+fn hidden(tab: Tab, s: &Snapshot, arrangement: &Arrangement, id: &ItemRef) -> bool {
+    arrange::archives(tab)
+        && arrange::activity(s, id).is_some_and(|activity| arrangement.hides(id, activity))
+}
+
+/// Los ids de `tab` en "Todo", en el orden por defecto: la lista completa
+/// sobre la que se arma el orden manual (#35).
+fn default_ids(tab: Tab, s: &Snapshot, cx: &Context) -> Vec<ItemRef> {
+    let all = Filter::All;
     match tab {
-        Tab::Tickets => tickets(snapshot, filter).count(),
-        Tab::PullRequests => pull_requests(snapshot, filter).count(),
+        Tab::Tickets => sorted_tickets(s, &all)
+            .iter()
+            .map(|t| t.id.clone())
+            .collect(),
+        Tab::PullRequests => sorted_pull_requests(s, &all)
+            .iter()
+            .map(|p| p.id.clone())
+            .collect(),
+        Tab::Groupings => sorted_groupings(s, &all)
+            .iter()
+            .map(|g| g.id.clone())
+            .collect(),
+        Tab::Checks => sorted_checks(s, &all)
+            .iter()
+            .map(|(c, _)| c.id.clone())
+            .collect(),
+        Tab::Security => sorted_alerts(s, cx, &all)
+            .iter()
+            .map(|a| a.id.clone())
+            .collect(),
+    }
+}
+
+/// Los ids de las filas activas de la lista de `tab` con `filter`.
+fn active_ids(
+    tab: Tab,
+    s: &Snapshot,
+    cx: &Context,
+    filter: &Filter,
+    arrangement: &Arrangement,
+) -> Vec<ItemRef> {
+    List::arranged(tab, s, cx, filter, arrangement, false)
+        .rows
+        .into_iter()
+        .map(|row| row.id)
+        .collect()
+}
+
+/// Mueve la fila `id` de la lista de `tab` con `filter` (#35). `false` si
+/// no se movió: no está entre las filas activas o ya está en el borde.
+pub fn shift(
+    tab: Tab,
+    snapshot: &Snapshot,
+    cx: &Context,
+    filter: &Filter,
+    arrangement: &mut Arrangement,
+    id: &ItemRef,
+    shift: Shift,
+) -> bool {
+    let visible = active_ids(tab, snapshot, cx, filter, arrangement);
+    let default = default_ids(tab, snapshot, cx);
+    arrangement.shift(tab, &default, &visible, id, shift)
+}
+
+/// El botón Archivar o Desarchivar del detalle: archiva `id` con el reloj
+/// de `cx`, o lo desarchiva si está escondido. `false` si `tab` no archiva o
+/// `id` no está en los datos.
+pub fn toggle_archive(
+    tab: Tab,
+    snapshot: &Snapshot,
+    cx: &Context,
+    arrangement: &mut Arrangement,
+    id: &ItemRef,
+) -> bool {
+    if !arrange::archives(tab) {
+        return false;
+    }
+    let Some(activity) = arrange::activity(snapshot, id) else {
+        return false;
+    };
+    if arrangement.hides(id, activity) {
+        arrangement.unarchive(id)
+    } else {
+        arrangement.archive(id, cx.now, activity)
+    }
+}
+
+/// Qué botones lleva el detalle de una fila (#35).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Actions {
+    /// Subir y Bajar: solo en una fila activa.
+    pub movable: bool,
+    /// Archivar o Desarchivar. `None` si la pestaña no archiva.
+    pub archive: Option<Archive>,
+}
+
+/// El estado del botón de archivar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Archive {
+    /// Se ve en la lista: el botón dice Archivar.
+    Visible,
+    /// Está escondida: el botón dice Desarchivar y `note` dice desde cuándo.
+    Hidden { note: String },
+}
+
+/// Los botones del detalle de `id` en la lista de `tab` con `filter`.
+pub fn actions(
+    tab: Tab,
+    id: &ItemRef,
+    snapshot: &Snapshot,
+    cx: &Context,
+    filter: &Filter,
+    arrangement: &Arrangement,
+) -> Actions {
+    let movable = active_ids(tab, snapshot, cx, filter, arrangement).contains(id);
+    let archive = arrange::archives(tab)
+        .then(|| arrange::activity(snapshot, id))
+        .flatten()
+        .map(|activity| match arrangement.archived_at(id) {
+            Some(at) if arrangement.hides(id, activity) => Archive::Hidden {
+                note: format!(
+                    "Archivado el {}. Vuelve si tiene actividad nueva.",
+                    dates::short(at, cx.now)
+                ),
+            },
+            _ => Archive::Visible,
+        });
+    Actions { movable, archive }
+}
+
+/// Cuántas filas tiene `tab` con `filter`, sin armar los textos. Lo
+/// archivado no cuenta (#35).
+pub fn count(
+    tab: Tab,
+    snapshot: &Snapshot,
+    cx: &Context,
+    filter: &Filter,
+    arrangement: &Arrangement,
+) -> usize {
+    let shown = |id: &ItemRef, activity: Timestamp| !arrangement.hides(id, activity);
+    match tab {
+        Tab::Tickets => tickets(snapshot, filter)
+            .filter(|t| shown(&t.id, t.updated_at))
+            .count(),
+        Tab::PullRequests => pull_requests(snapshot, filter)
+            .filter(|p| shown(&p.id, p.updated_at))
+            .count(),
+        // Sin fecha de actividad: no archivan.
         Tab::Groupings => groupings(snapshot, filter).count(),
-        Tab::Checks => checks(snapshot, filter).count(),
+        Tab::Checks => checks(snapshot, filter)
+            .filter(|c| shown(&c.id, c.updated_at))
+            .count(),
         Tab::Security => alerts(snapshot, cx, filter).count(),
     }
 }
@@ -256,7 +460,7 @@ fn grouping_chips(s: &Snapshot, ids: &[ItemRef]) -> Vec<Chip> {
 }
 
 /// En curso primero; después el más reciente; a igual fecha, por clave.
-fn ticket_rows(s: &Snapshot, filter: &Filter) -> Vec<Row> {
+fn sorted_tickets<'a>(s: &'a Snapshot, filter: &'a Filter) -> Vec<&'a Ticket> {
     let mut tickets: Vec<&Ticket> = tickets(s, filter).collect();
     tickets.sort_by(|a, b| {
         let in_progress = |t: &Ticket| t.state.status == TicketStatus::InProgress;
@@ -266,6 +470,10 @@ fn ticket_rows(s: &Snapshot, filter: &Filter) -> Vec<Row> {
             .then(a.key.cmp(&b.key))
     });
     tickets
+}
+
+fn ticket_rows(s: &Snapshot, filter: &Filter) -> Vec<Row> {
+    sorted_tickets(s, filter)
         .into_iter()
         .map(|t| {
             let mut subtitle = vec![key_in_scope(&t.project, &t.key, filter)];
@@ -304,16 +512,22 @@ fn ticket_rows(s: &Snapshot, filter: &Filter) -> Vec<Row> {
                 chips,
                 bar: None,
                 selected: false,
+                archived: false,
             }
         })
         .collect()
 }
 
 /// El más reciente primero; a igual fecha, por clave.
-fn pull_request_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
+fn sorted_pull_requests<'a>(s: &'a Snapshot, filter: &'a Filter) -> Vec<&'a PullRequest> {
     let mut prs: Vec<&PullRequest> = pull_requests(s, filter).collect();
     prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.key.cmp(&b.key)));
-    prs.into_iter()
+    prs
+}
+
+fn pull_request_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
+    sorted_pull_requests(s, filter)
+        .into_iter()
         .map(|p| {
             let author = p
                 .author
@@ -332,13 +546,14 @@ fn pull_request_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
                 chips,
                 bar: None,
                 selected: false,
+                archived: false,
             }
         })
         .collect()
 }
 
 /// La que vence antes primero; sin fecha al final; después por nombre.
-fn grouping_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
+fn sorted_groupings<'a>(s: &'a Snapshot, filter: &'a Filter) -> Vec<&'a Grouping> {
     let mut groupings: Vec<&Grouping> = groupings(s, filter).collect();
     groupings.sort_by(|a, b| {
         a.due
@@ -348,6 +563,10 @@ fn grouping_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
             .then(a.name.cmp(&b.name))
     });
     groupings
+}
+
+fn grouping_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
+    sorted_groupings(s, filter)
         .into_iter()
         .map(|g| {
             let progress = Progress::of(&g.id, &s.tickets);
@@ -377,13 +596,15 @@ fn grouping_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
                     blocks: blocks(&g.id, &s.tickets, &s.pull_requests),
                 }),
                 selected: false,
+                archived: false,
             }
         })
         .collect()
 }
 
 /// Fallidas, en curso y ok; después la más reciente; después por título.
-fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
+/// Cada una va con su título.
+fn sorted_checks<'a>(s: &'a Snapshot, filter: &'a Filter) -> Vec<(&'a Check, String)> {
     let rank = |c: &Check| match c.status {
         CheckStatus::Failure => 0,
         CheckStatus::Pending => 1,
@@ -398,7 +619,12 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
             .then(b.updated_at.cmp(&a.updated_at))
             .then(ta.cmp(tb))
     });
-    rows.into_iter()
+    rows
+}
+
+fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
+    sorted_checks(s, filter)
+        .into_iter()
         .map(|(c, title)| {
             let actor = c.actor.as_ref().map_or("sin autor", |a| a.name.as_str());
             let mut subtitle: Vec<String> =
@@ -419,6 +645,7 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
                 chips: vec![chip(service_name(&c.id.service), Tone::Neutral), status],
                 bar: None,
                 selected: false,
+                archived: false,
             }
         })
         .collect()
@@ -426,8 +653,11 @@ fn check_rows(s: &Snapshot, now: Timestamp, filter: &Filter) -> Vec<Row> {
 
 /// La más grave primero, con un secreto activo como crítica; después la más
 /// nueva; después por título.
-fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
-    let now = cx.now;
+fn sorted_alerts<'a>(
+    s: &'a Snapshot,
+    cx: &'a Context,
+    filter: &'a Filter,
+) -> Vec<&'a SecurityAlert> {
     let rank = |a: &SecurityAlert| match a.kind {
         AlertKind::Secret {
             validity: SecretValidity::Active,
@@ -442,6 +672,11 @@ fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
             .then(a.title.cmp(&b.title))
     });
     alerts
+}
+
+fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
+    let now = cx.now;
+    sorted_alerts(s, cx, filter)
         .into_iter()
         .map(|a| {
             let kind = alert_kind_name(a.kind);
@@ -461,6 +696,7 @@ fn alert_rows(s: &Snapshot, cx: &Context, filter: &Filter) -> Vec<Row> {
                 chips,
                 bar: None,
                 selected: false,
+                archived: false,
             }
         })
         .collect()
@@ -1062,13 +1298,27 @@ mod tests {
         let s = demo::snapshot();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &s, &demo::context(), &Filter::All))
+            .map(|&tab| {
+                count(
+                    tab,
+                    &s,
+                    &demo::context(),
+                    &Filter::All,
+                    &Arrangement::default(),
+                )
+            })
             .collect();
 
         assert_eq!(counts, vec![13, 6, 7, 5, 4]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(tab, &s, &demo::context(), &Filter::All),
+                count(
+                    tab,
+                    &s,
+                    &demo::context(),
+                    &Filter::All,
+                    &Arrangement::default()
+                ),
                 list(tab).rows.len(),
                 "{tab:?}"
             );
@@ -1078,7 +1328,8 @@ mod tests {
                 Tab::Tickets,
                 &Snapshot::default(),
                 &demo::context(),
-                &Filter::All
+                &Filter::All,
+                &Arrangement::default()
             ),
             0
         );
@@ -1248,11 +1499,38 @@ mod tests {
         let mut s = demo::snapshot();
         s.alerts.truncate(1);
         s.alerts[0].created_at = cx.since();
-        assert_eq!(count(Tab::Security, &s, &cx, &Filter::NeedsYou), 1);
+        assert_eq!(
+            count(
+                Tab::Security,
+                &s,
+                &cx,
+                &Filter::NeedsYou,
+                &Arrangement::default()
+            ),
+            1
+        );
 
         s.alerts[0].created_at = Timestamp::from_unix_seconds(cx.since().unix_seconds() - 1);
-        assert_eq!(count(Tab::Security, &s, &cx, &Filter::NeedsYou), 0);
-        assert_eq!(count(Tab::Security, &s, &cx, &Filter::All), 1);
+        assert_eq!(
+            count(
+                Tab::Security,
+                &s,
+                &cx,
+                &Filter::NeedsYou,
+                &Arrangement::default()
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                Tab::Security,
+                &s,
+                &cx,
+                &Filter::All,
+                &Arrangement::default()
+            ),
+            1
+        );
     }
 
     #[test]
@@ -1314,13 +1592,13 @@ mod tests {
         let cx = demo::context();
         let counts: Vec<usize> = Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &s, &cx, &Filter::NeedsYou))
+            .map(|&tab| count(tab, &s, &cx, &Filter::NeedsYou, &Arrangement::default()))
             .collect();
 
         assert_eq!(counts, vec![1, 4, 0, 0, 3]);
         for tab in Tab::ALL {
             assert_eq!(
-                count(tab, &s, &cx, &Filter::NeedsYou),
+                count(tab, &s, &cx, &Filter::NeedsYou, &Arrangement::default()),
                 needs_you(tab).rows.len(),
                 "{tab:?}"
             );
@@ -1366,7 +1644,15 @@ mod tests {
     fn counts(filter: &Filter) -> Vec<usize> {
         Tab::ALL
             .iter()
-            .map(|&tab| count(tab, &demo::snapshot(), &demo::context(), filter))
+            .map(|&tab| {
+                count(
+                    tab,
+                    &demo::snapshot(),
+                    &demo::context(),
+                    filter,
+                    &Arrangement::default(),
+                )
+            })
             .collect()
     }
 
@@ -1489,7 +1775,13 @@ mod tests {
         for filter in &scopes {
             for tab in Tab::ALL {
                 assert_eq!(
-                    count(tab, &demo::snapshot(), &demo::context(), filter),
+                    count(
+                        tab,
+                        &demo::snapshot(),
+                        &demo::context(),
+                        filter,
+                        &Arrangement::default()
+                    ),
                     scoped(tab, filter).rows.len(),
                     "{filter:?} {tab:?}"
                 );
@@ -1621,5 +1913,340 @@ mod tests {
         assert!(!chips(row(&without, "Actualizar las acciones de CI")).contains(&"Bot".to_owned()));
         assert!(chips(row(&without, "Actualizar parser-demo a 2.1.0")).contains(&"Bot".to_owned()));
         assert!(!chips(row(&without, "Caché en disco")).contains(&"Bot".to_owned()));
+    }
+
+    // --- Orden manual y archivado (#35) ---
+
+    fn arranged(tab: Tab, filter: &Filter, arrangement: &Arrangement, show: bool) -> List {
+        List::arranged(
+            tab,
+            &demo::snapshot(),
+            &demo::context(),
+            filter,
+            arrangement,
+            show,
+        )
+    }
+
+    /// Archiva la fila `title` de Tickets con el reloj del demo.
+    fn archive_ticket(arrangement: &mut Arrangement, title: &str) -> ItemRef {
+        let id = row(&list(Tab::Tickets), title).id.clone();
+        assert!(toggle_archive(
+            Tab::Tickets,
+            &demo::snapshot(),
+            &demo::context(),
+            arrangement,
+            &id
+        ));
+        id
+    }
+
+    #[test]
+    fn arranged_without_anything_is_the_plain_list() {
+        for tab in Tab::ALL {
+            for filter in [Filter::All, Filter::NeedsYou, view("Motor")] {
+                assert_eq!(
+                    arranged(tab, &filter, &Arrangement::default(), true),
+                    scoped(tab, &filter),
+                    "{tab:?} {filter:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_archived_ticket_leaves_the_rows_and_the_counts() {
+        let mut arrangement = Arrangement::default();
+        archive_ticket(&mut arrangement, "Caché en disco");
+        let s = demo::snapshot();
+
+        let tickets = arranged(Tab::Tickets, &Filter::All, &arrangement, false);
+
+        assert!(!titles(&tickets).contains(&"Caché en disco"));
+        assert_eq!(tickets.rows.len(), 12);
+        assert_eq!(tickets.archived, 1);
+        assert_eq!(
+            count(
+                Tab::Tickets,
+                &s,
+                &demo::context(),
+                &Filter::All,
+                &arrangement
+            ),
+            12
+        );
+        // La vista Motor también lo esconde; Producto no lo tenía.
+        assert_eq!(
+            arranged(Tab::Tickets, &view("Motor"), &arrangement, false).archived,
+            1
+        );
+        assert_eq!(
+            arranged(Tab::Tickets, &view("Producto"), &arrangement, false).archived,
+            0
+        );
+    }
+
+    #[test]
+    fn with_the_line_open_the_archived_go_last_and_marked() {
+        let mut arrangement = Arrangement::default();
+        archive_ticket(&mut arrangement, "Caché en disco");
+        archive_ticket(&mut arrangement, "Exportar a CSV");
+
+        let tickets = arranged(Tab::Tickets, &Filter::All, &arrangement, true);
+
+        let last: Vec<(&str, bool)> = tickets.rows[11..]
+            .iter()
+            .map(|r| (r.title.as_str(), r.archived))
+            .collect();
+        assert_eq!(last, [("Exportar a CSV", true), ("Caché en disco", true)]);
+        assert!(tickets.rows[..11].iter().all(|r| !r.archived));
+        assert_eq!(tickets.archived, 2);
+    }
+
+    #[test]
+    fn an_archived_piece_comes_back_with_later_activity_and_not_with_earlier() {
+        let mut arrangement = Arrangement::default();
+        let id = archive_ticket(&mut arrangement, "Caché en disco");
+        let cx = demo::context();
+        let mut s = demo::snapshot();
+        let i = s.tickets.iter().position(|t| t.id == id).unwrap();
+
+        // Actividad anterior al archivado: sigue escondido.
+        s.tickets[i].updated_at = Timestamp::from_unix_seconds(cx.now.unix_seconds() - 60);
+        let before = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+        // Justo en la marca: sigue escondido.
+        s.tickets[i].updated_at = cx.now;
+        let same = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+        // Un segundo después: vuelve.
+        s.tickets[i].updated_at = Timestamp::from_unix_seconds(cx.now.unix_seconds() + 1);
+        let after = List::arranged(Tab::Tickets, &s, &cx, &Filter::All, &arrangement, false);
+
+        assert!(!titles(&before).contains(&"Caché en disco"));
+        assert!(!titles(&same).contains(&"Caché en disco"));
+        assert!(titles(&after).contains(&"Caché en disco"));
+        assert_eq!(after.archived, 0);
+    }
+
+    #[test]
+    fn with_every_row_archived_the_line_shows_and_not_the_empty_text() {
+        let mut arrangement = Arrangement::default();
+        let jira = Filter::Projects(vec![ItemRef::new(ServiceId::new("jira"), "DEMO")]);
+        let titles_of_jira = titles(&scoped(Tab::Tickets, &jira))
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for title in &titles_of_jira {
+            archive_ticket(&mut arrangement, title);
+        }
+
+        let tickets = arranged(Tab::Tickets, &jira, &arrangement, false);
+
+        assert!(tickets.rows.is_empty());
+        assert_eq!(tickets.archived, titles_of_jira.len());
+        assert_eq!(tickets.empty, None);
+    }
+
+    #[test]
+    fn the_line_text_counts_the_archived() {
+        let mut arrangement = Arrangement::default();
+        assert_eq!(
+            arranged(Tab::Tickets, &Filter::All, &arrangement, false).archived_text(),
+            None
+        );
+
+        archive_ticket(&mut arrangement, "Caché en disco");
+        assert_eq!(
+            arranged(Tab::Tickets, &Filter::All, &arrangement, false)
+                .archived_text()
+                .as_deref(),
+            Some("1 archivado")
+        );
+
+        archive_ticket(&mut arrangement, "Modo oscuro");
+        assert_eq!(
+            arranged(Tab::Tickets, &Filter::All, &arrangement, true)
+                .archived_text()
+                .as_deref(),
+            Some("2 archivados")
+        );
+    }
+
+    #[test]
+    fn groupings_and_security_do_not_archive() {
+        let mut arrangement = Arrangement::default();
+        let (s, cx) = (demo::snapshot(), demo::context());
+
+        for tab in [Tab::Groupings, Tab::Security] {
+            let id = list(tab).rows[0].id.clone();
+            assert!(
+                !toggle_archive(tab, &s, &cx, &mut arrangement, &id),
+                "{tab:?}"
+            );
+            assert_eq!(
+                actions(tab, &id, &s, &cx, &Filter::All, &arrangement).archive,
+                None,
+                "{tab:?}"
+            );
+        }
+        assert_eq!(arrangement, Arrangement::default());
+    }
+
+    #[test]
+    fn toggle_archive_archives_and_then_unarchives() {
+        let mut arrangement = Arrangement::default();
+        let id = archive_ticket(&mut arrangement, "Caché en disco");
+        let (s, cx) = (demo::snapshot(), demo::context());
+
+        assert!(toggle_archive(Tab::Tickets, &s, &cx, &mut arrangement, &id));
+
+        assert_eq!(arrangement, Arrangement::default());
+        let missing = ItemRef::new(ServiceId::new("github"), "demo/otro#1");
+        assert!(!toggle_archive(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &mut arrangement,
+            &missing
+        ));
+    }
+
+    #[test]
+    fn moving_in_a_view_moves_in_all() {
+        // En Motor, "Plegar el panel de vistas" está debajo de "Modo oscuro".
+        // En Todo, entre los dos está "Encabezados del CSV", que Motor no ve.
+        let mut arrangement = Arrangement::default();
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let plegar = row(&list(Tab::Tickets), "Plegar el panel de vistas")
+            .id
+            .clone();
+
+        assert!(shift(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &view("Motor"),
+            &mut arrangement,
+            &plegar,
+            Shift::Up
+        ));
+
+        assert_eq!(
+            titles(&arranged(Tab::Tickets, &view("Motor"), &arrangement, false))[2..4],
+            ["Plegar el panel de vistas", "Modo oscuro"]
+        );
+        assert_eq!(
+            titles(&arranged(Tab::Tickets, &Filter::All, &arrangement, false))[2..6],
+            [
+                "Caché en disco",
+                "Plegar el panel de vistas",
+                "Modo oscuro",
+                "Encabezados del CSV"
+            ]
+        );
+    }
+
+    #[test]
+    fn moving_down_and_the_order_shows_in_needs_you() {
+        let mut arrangement = Arrangement::default();
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let needs = arranged(Tab::PullRequests, &Filter::NeedsYou, &arrangement, false);
+        let first = needs.rows[0].id.clone();
+        let second_title = needs.rows[1].title.clone();
+
+        assert!(shift(
+            Tab::PullRequests,
+            &s,
+            &cx,
+            &Filter::NeedsYou,
+            &mut arrangement,
+            &first,
+            Shift::Down
+        ));
+
+        let needs = arranged(Tab::PullRequests, &Filter::NeedsYou, &arrangement, false);
+        assert_eq!(needs.rows[0].title, second_title);
+        assert_eq!(needs.rows[1].id, first);
+    }
+
+    #[test]
+    fn shifting_at_the_edge_or_an_archived_row_does_nothing() {
+        let mut arrangement = Arrangement::default();
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let rows = list(Tab::Tickets).rows;
+        let (first, last) = (rows[0].id.clone(), rows[12].id.clone());
+
+        assert!(!shift(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &mut arrangement,
+            &first,
+            Shift::Up
+        ));
+        assert!(!shift(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &mut arrangement,
+            &last,
+            Shift::Down
+        ));
+        let archived = archive_ticket(&mut arrangement, "Caché en disco");
+        let before = arrangement.clone();
+        assert!(!shift(
+            Tab::Tickets,
+            &s,
+            &cx,
+            &Filter::All,
+            &mut arrangement,
+            &archived,
+            Shift::Up
+        ));
+        assert_eq!(arrangement, before);
+    }
+
+    #[test]
+    fn actions_say_which_buttons_the_detail_has() {
+        let mut arrangement = Arrangement::default();
+        let (s, cx) = (demo::snapshot(), demo::context());
+        let csv = row(&list(Tab::Tickets), "Exportar a CSV").id.clone();
+
+        assert_eq!(
+            actions(Tab::Tickets, &csv, &s, &cx, &Filter::All, &arrangement),
+            Actions {
+                movable: true,
+                archive: Some(Archive::Visible),
+            }
+        );
+
+        archive_ticket(&mut arrangement, "Exportar a CSV");
+        assert_eq!(
+            actions(Tab::Tickets, &csv, &s, &cx, &Filter::All, &arrangement),
+            Actions {
+                movable: false,
+                archive: Some(Archive::Hidden {
+                    note: "Archivado el 8 dic. Vuelve si tiene actividad nueva.".to_owned()
+                }),
+            }
+        );
+
+        // Una agrupación se mueve pero no se archiva.
+        let grouping = list(Tab::Groupings).rows[0].id.clone();
+        assert_eq!(
+            actions(
+                Tab::Groupings,
+                &grouping,
+                &s,
+                &cx,
+                &Filter::All,
+                &arrangement
+            ),
+            Actions {
+                movable: true,
+                archive: None,
+            }
+        );
     }
 }

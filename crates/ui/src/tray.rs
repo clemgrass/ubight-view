@@ -466,7 +466,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         window.set_has_summary(true);
     }
 
-    let needs_you = needs::count(&tray.snapshot, &tray.context);
+    let needs_you = needs::count(&tray.snapshot, &tray.context, &Default::default());
     let rows: Vec<SidebarItem> = tray.sidebar.rows(needs_you).into_iter().map(item).collect();
     sync(window.get_rows(), rows, |m| window.set_rows(m));
     window.set_scope(tray.sidebar.scope().into());
@@ -482,7 +482,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
     let (snapshot, context, filter) = (&tray.snapshot, &tray.context, tray.sidebar.filter());
     let tab_items: Vec<TabItem> = tray
         .tabs
-        .items(|tab| list::count(tab, snapshot, context, &filter))
+        .items(|tab| list::count(tab, snapshot, context, &filter, &Default::default()))
         .into_iter()
         .map(tab_item)
         .collect();
@@ -503,6 +503,7 @@ pub fn render(window: &MainWindow, tray: &Tray) {
         rows,
         notices,
         empty,
+        ..
     } = list;
     let rows: Vec<ListRow> = rows.into_iter().map(list_row).collect();
     sync(window.get_list_rows(), rows, |m| window.set_list_rows(m));

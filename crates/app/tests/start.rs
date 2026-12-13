@@ -10,6 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use app::arrange::{Arrangement, StateFile};
 use app::cache::{Discard, save};
 use app::start::{Paths, open};
 use app::tabs::Tabs;
@@ -65,6 +66,8 @@ fn demo_does_not_even_ask_for_the_paths() {
     assert_eq!(start.discarded, None);
     assert_eq!(start.notice, None);
     assert!(!start.settings.saves());
+    assert_eq!(start.arrangement, Arrangement::default());
+    assert!(!start.state.saves());
 }
 
 #[test]
@@ -122,6 +125,52 @@ fn without_paths_it_opens_empty() {
     assert_eq!(start.cached_at, None);
     assert_eq!(start.discarded, None);
     assert_eq!(start.context.now, now());
+    assert!(!start.state.saves());
+}
+
+/// El orden y lo archivado vuelven al abrir. Lo que tuvo actividad después
+/// de su marca se borra en memoria, sin escribir: abrir nunca escribe (#33).
+#[test]
+fn without_demo_it_reads_the_state_and_forgets_in_memory_what_came_back() {
+    let dir = fresh("with_state");
+    let paths = paths(&dir);
+    let state_dir = paths.state.clone().unwrap();
+    let s = demo::snapshot();
+    save(&state_dir, &s, demo::now()).unwrap();
+    let (stays, back) = (&s.tickets[0], &s.pull_requests[0]);
+    let mut saved = Arrangement::default();
+    // Uno archivado después de su actividad; el otro, antes: volvió.
+    saved.archive(&stays.id, demo::now(), stays.updated_at);
+    let before = Timestamp::from_unix_seconds(back.updated_at.unix_seconds() - 60);
+    saved.archive(&back.id, before, before);
+    let state_file = state_dir.join("state.json");
+    let mut file = StateFile::file(state_file.clone());
+    file.save(&mut saved, &s);
+    let bytes = fs::read(&state_file).unwrap();
+
+    let start = open(false, || paths, now());
+
+    assert_eq!(start.arrangement.archived_at(&stays.id), Some(demo::now()));
+    assert_eq!(start.arrangement.archived_at(&back.id), None);
+    assert!(start.state.saves());
+    assert_eq!(fs::read(&state_file).unwrap(), bytes, "abrir no escribe");
+}
+
+#[test]
+fn a_broken_state_opens_with_nothing_arranged_and_stays_intact() {
+    let dir = fresh("broken_state");
+    let state_dir = dir.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::write(state_dir.join("state.json"), "no es json").unwrap();
+
+    let start = open(false, || paths(&dir), now());
+
+    assert_eq!(start.arrangement, Arrangement::default());
+    assert!(start.state.saves(), "el próximo guardado lo reemplaza");
+    assert_eq!(
+        fs::read_to_string(state_dir.join("state.json")).unwrap(),
+        "no es json"
+    );
 }
 
 #[test]
