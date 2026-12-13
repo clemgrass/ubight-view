@@ -615,6 +615,18 @@ impl Sidebar {
         true
     }
 
+    /// Subir o Bajar del campo, apretado con el teclado o con un clic. Como
+    /// `shift_view`, pero si ningún control de la fila tenía el foco (un clic
+    /// con el foco en otra parte), lo pide el botón apretado en el lugar
+    /// nuevo, como si se hubiera apretado con el teclado (#76).
+    pub fn press_shift(&mut self, row: usize, shift: Shift, holder: Option<RowFocus>) -> bool {
+        let pressed = match shift {
+            Shift::Up => RowFocus::Up,
+            Shift::Down => RowFocus::Down,
+        };
+        self.shift_view(row, shift, holder.or(Some(pressed)))
+    }
+
     /// Pide el foco para `focus`, con un número nuevo (#76). Si la UI ya
     /// tenía ese mismo pedido en esa fila, el número distinto lo vuelve a
     /// cumplir.
@@ -2026,6 +2038,45 @@ mod tests {
         sidebar.forget_focus();
 
         assert!(sidebar.rows(0).iter().all(|row| row.focus_serial == 0));
+    }
+
+    #[test]
+    fn a_click_on_up_or_down_with_the_focus_elsewhere_focuses_the_button() {
+        let mut sidebar = three();
+        sidebar.start_rename(4);
+        sidebar.forget_focus();
+
+        // El foco estaba en otra fila: el clic en Bajar lo deja en Bajar.
+        assert!(sidebar.press_shift(4, Shift::Down, None));
+        assert_eq!(panel(&sidebar)[5], "[Vacía] @Down");
+        sidebar.forget_focus();
+        assert!(sidebar.press_shift(5, Shift::Up, None));
+        assert_eq!(panel(&sidebar)[4], "[Vacía] @Up");
+    }
+
+    #[test]
+    fn a_press_on_up_or_down_keeps_the_focus_where_it_was_in_the_row() {
+        let mut sidebar = three();
+        sidebar.start_rename(4);
+
+        // El campo tenía el foco: lo sigue teniendo.
+        assert!(sidebar.press_shift(4, Shift::Down, Some(RowFocus::Main)));
+        assert_eq!(panel(&sidebar)[5], "[Vacía] @Main");
+        // Bajar tenía el foco y se apretó Subir con un clic.
+        assert!(sidebar.press_shift(5, Shift::Up, Some(RowFocus::Down)));
+        assert_eq!(panel(&sidebar)[4], "[Vacía] @Down");
+    }
+
+    #[test]
+    fn a_press_at_the_edge_changes_nothing_not_even_the_focus() {
+        let mut sidebar = three();
+        sidebar.start_rename(3);
+        sidebar.forget_focus();
+        let before = sidebar.clone();
+
+        assert!(!sidebar.press_shift(3, Shift::Up, None));
+
+        assert_eq!(sidebar, before);
     }
 
     #[test]

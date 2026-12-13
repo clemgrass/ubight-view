@@ -58,7 +58,7 @@ component ViewActions {
     // Cuál de los tres tiene el foco.
     property <RowFocus> holder: rename.has-focus ? RowFocus.rename : add.has-focus ? RowFocus.add : delete.has-focus ? RowFocus.delete : RowFocus.none;
     callback action(action: RowAction);
-    callback shifted(direction: ListShift, holder: RowFocus);
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
 
     width: 3 * Metrics.tab-close-size + 2 * Metrics.space-2;
     height: Metrics.tab-close-size;
@@ -70,11 +70,11 @@ component ViewActions {
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if (event.modifiers.alt && event.text == Key.UpArrow) {
-                root.shifted(ListShift.up, root.holder);
+                root.shifted(ListShift.up, root.holder, false);
                 return accept;
             }
             if (event.modifiers.alt && event.text == Key.DownArrow) {
-                root.shifted(ListShift.down, root.holder);
+                root.shifted(ListShift.down, root.holder, false);
                 return accept;
             }
             return reject;
@@ -142,7 +142,7 @@ export component SidebarRow {
     callback action(action: RowAction);
     callback name-entered(text: string);
     // Alt+↑ o Alt+↓ en una vista, o Subir y Bajar del campo (#76).
-    callback shifted(direction: ListShift, holder: RowFocus);
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
     // Cada tecla en el campo del nombre.
     callback name-edited(text: string);
 
@@ -239,7 +239,7 @@ export component SidebarRow {
             entered(text) => { root.name-entered(text); }
             cancelled => { root.action(RowAction.cancel); }
             edited(text) => { root.name-edited(text); }
-            shifted(direction, holder) => { root.shifted(direction, holder); }
+            shifted(direction, holder, pressed) => { root.shifted(direction, holder, pressed); }
         }
 
         if root.is-confirm: DeleteConfirm {
@@ -300,7 +300,7 @@ export component SidebarRow {
             focus-serial: root.item.focus-serial;
             row-hover: touch.has-hover;
             action(action) => { root.action(action); }
-            shifted(direction, holder) => { root.shifted(direction, holder); }
+            shifted(direction, holder, pressed) => { root.shifted(direction, holder, pressed); }
             init => { root.actions-shown = self.shown; }
             changed shown => { root.actions-shown = self.shown; }
         }

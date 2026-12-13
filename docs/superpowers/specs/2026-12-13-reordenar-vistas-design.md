@@ -27,7 +27,7 @@ Hoy una vista nueva va al final del panel izquierdo y no se puede mover (#34). E
   - cada carpeta abierta sigue abierta, en su vista;
   - lo que se edita sigue abierto en su vista: el campo, la pregunta o la lista para agregar.
 - **Mover mientras se renombra:** mueve la vista del campo. El campo sigue abierto, con lo escrito, el error si lo había y el foco. El nombre no se guarda hasta Enter; mover guarda solo el orden, con el nombre de antes.
-- **Foco después de mover:** vuelve al mismo control, en el lugar nuevo de la vista: el lápiz, el `+`, la papelera, el campo, Subir o Bajar. Si el foco no estaba en la fila (un clic en Subir con el foco en otra parte), nadie lo pide.
+- **Foco después de mover:** vuelve al mismo control, en el lugar nuevo de la vista: el lápiz, el `+`, la papelera, el campo, Subir o Bajar. Si el foco no estaba en la fila (un clic en Subir con el foco en otra parte), el clic deja el foco en el botón clicado, como si se hubiera apretado con el teclado (decisión del orquestador al revisar).
 - **Panel plegado:** las carpetas salen en el orden nuevo.
 
 ## Diseño en `app`
@@ -35,6 +35,9 @@ Hoy una vista nueva va al final del panel izquierdo y no se puede mover (#34). E
 `Sidebar` suma:
 
 - `shift_view(row, Shift, holder: Option<RowFocus>) -> bool`. `row` es la fila de una vista o el campo de renombrar. `holder` es el control de esa fila que tenía el foco, y lo vuelve a pedir en el lugar nuevo. Devuelve `true` si las vistas cambiaron: ahí `Tray` llama a `Settings::save_views`. Usa `app::arrange::Shift`, el mismo de #35.
+- `press_shift(row, Shift, holder)`: Subir o Bajar del campo. Igual que `shift_view`, pero sin `holder` pide el foco el botón apretado.
+- `Row::renaming`: si el campo renombra o crea. Slint no lo deduce del nombre (0017).
+- `Row::focus_serial`: el número del pedido de foco, nuevo en cada pedido. La UI toma el foco cuando cambia. Así un pedido igual al anterior, en la misma fila, también se cumple: `redraw` olvida el pedido sin dibujar, y el modelo de Slint todavía tiene el viejo (hallazgo de la revisión).
 - `type_name(text)`: lo escrito en el campo, en cada tecla. Al mover, el campo se dibuja de nuevo en otra fila y lo necesita para no perderlo. Se descarta al cerrar el campo.
 - `Row::typed`: en el campo, lo escrito si ya se escribió algo.
 - `RowFocus::Up` y `RowFocus::Down`: los botones Subir y Bajar del campo.
@@ -49,7 +52,8 @@ Por qué `type_name` en cada tecla y no el texto junto con el movimiento: una vi
 - `NameField` suma `typed`, Subir y Bajar (solo al renombrar) y un `FocusScope` que recibe Esc y Alt+flechas desde los botones. El campo avisa `edited` en cada tecla y Alt+flechas. Con `typed`, al nacer con el foco deja el cursor al final, sin seleccionar: escribir sigue lo escrito.
 - `Button` suma `has-focus`, como `IconButton`: el campo lo usa para saber si Subir o Bajar tenía el foco.
 - `RowFocus` pasa a `sidebar-edit.slint`, que lo usa `NameField`; `sidebar-row.slint` lo reexporta.
-- Callbacks nuevos hasta `MainWindow`: `row-shifted(index, ListShift, RowFocus)` y `name-edited(text)`. `name-edited` no redibuja: no cambia nada a la vista.
+- Callbacks nuevos hasta `MainWindow`: `row-shifted(index, ListShift, RowFocus, pressed)` y `name-edited(text)`. `pressed` dice si fue Subir o Bajar: Rust llama a `press_shift` y no a `shift_view`.
+- `IconButton`, `Button`, `NameField`, `DeleteConfirm` y `ProjectChoice` suman `focus-serial` y toman el foco cuando cambia, en vez de cuando cambia `take-focus`. `name-edited` no redibuja: no cambia nada a la vista.
 - Nombres accesibles: "Subir Producto" y "Bajar Producto".
 - Sin colores nuevos: Subir y Bajar son el `Button` silencioso de "Cancelar" sobre `bg0`, que ya está en `pares.txt`.
 

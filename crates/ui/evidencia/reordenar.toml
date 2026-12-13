@@ -7,8 +7,8 @@
 # docs/superpowers/specs/2026-12-13-reordenar-vistas-design.md
 #
 # Casi todo con teclado. Tab pasa por el menú y el modo (2) y el + de "MIS
-# VISTAS" (3), y llega al lápiz de Producto (4). Los clics (Bajar, el menú y
-# una carpeta del panel plegado) solo dependen del ancho del panel izquierdo
+# VISTAS" (3), y llega al lápiz de Producto (4). Los clics (Bajar, Subir, el
+# menú y una carpeta del panel plegado) solo dependen del ancho del panel izquierdo
 # (250 al abrir) y de que las filas empiezan arriba: no del alto de la
 # ventana.
 
@@ -118,6 +118,34 @@ key = "escape"
 [[step]]
 capture = "12-esc-orden-final"
 
+# El segundo caso de la revisión: el campo de Motor abierto y el foco en la
+# vista vecina (Shift+Tab hasta la papelera de Ideas). Un clic en Subir sube
+# a Motor y deja el foco en Subir, como con el teclado.
+[[step]]
+key = "enter"
+
+[[step]]
+key = "backtab"
+
+[[step]]
+capture = "13-foco-en-la-vista-vecina"
+
+[[step]]
+click = { x = 40, y = 300 }
+
+[[step]]
+capture = "14-clic-en-subir-con-el-foco-afuera"
+
+# El foco no se perdió: Tab sigue en Bajar.
+[[step]]
+key = "tab"
+
+[[step]]
+capture = "15-tab-sigue-en-bajar"
+
+[[step]]
+key = "escape"
+
 # Oscuro, con teclado: el lápiz abre el campo, Tab a Subir y Enter. Motor
 # sube y el foco sigue en Subir.
 [[step]]
@@ -130,19 +158,19 @@ key = "enter"
 key = "tab"
 
 [[step]]
-capture = "13-oscuro-foco-en-subir"
+capture = "16-oscuro-foco-en-subir"
 
 [[step]]
 key = "enter"
 
 [[step]]
-capture = "14-oscuro-subir-con-teclado"
+capture = "17-oscuro-subir-con-teclado"
 
 [[step]]
 key = "escape"
 
 # Plegado: las carpetas en el orden nuevo. Plegado no hay nombres: un clic
-# en la segunda carpeta elige Motor y el encabezado del centro lo dice.
+# en la segunda carpeta elige Producto y el encabezado del centro lo dice.
 [[step]]
 click = { x = 28, y = 28 }
 
@@ -150,7 +178,7 @@ click = { x = 28, y = 28 }
 click = { x = 28, y = 136 }
 
 [[step]]
-capture = "15-oscuro-plegado-segunda-carpeta"
+capture = "18-oscuro-plegado-segunda-carpeta"
 
 [[step]]
 quit = true

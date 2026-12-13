@@ -32,8 +32,9 @@ export component NameField {
     callback cancelled();
     // Cada tecla, para que app no pierda lo escrito si la vista se mueve.
     callback edited(text: string);
-    // Alt+↑ o Alt+↓, o Subir y Bajar. holder dice qué control tenía el foco.
-    callback shifted(direction: ListShift, holder: RowFocus);
+    // Alt+↑ o Alt+↓, o Subir y Bajar. holder dice qué control tenía el foco;
+    // pressed, si fue Subir o Bajar (con un clic o con el teclado).
+    callback shifted(direction: ListShift, holder: RowFocus, pressed: bool);
 
     // Renombra una vista (true) o crea una (false). Lo dice app: solo al
     // renombrar la vista tiene lugar y se mueve.
@@ -105,11 +106,11 @@ export component NameField {
                         return accept;
                     }
                     if (root.renaming && event.modifiers.alt && event.text == Key.UpArrow) {
-                        root.shifted(ListShift.up, RowFocus.main);
+                        root.shifted(ListShift.up, RowFocus.main, false);
                         return accept;
                     }
                     if (root.renaming && event.modifiers.alt && event.text == Key.DownArrow) {
-                        root.shifted(ListShift.down, RowFocus.main);
+                        root.shifted(ListShift.down, RowFocus.main, false);
                         return accept;
                     }
                     return reject;
@@ -140,11 +141,11 @@ export component NameField {
                     return accept;
                 }
                 if (event.modifiers.alt && event.text == Key.UpArrow) {
-                    root.shifted(ListShift.up, self.holder);
+                    root.shifted(ListShift.up, self.holder, false);
                     return accept;
                 }
                 if (event.modifiers.alt && event.text == Key.DownArrow) {
-                    root.shifted(ListShift.down, self.holder);
+                    root.shifted(ListShift.down, self.holder, false);
                     return accept;
                 }
                 return reject;
@@ -160,7 +161,7 @@ export component NameField {
                     quiet: true;
                     take-focus: root.request == RowFocus.up;
                     focus-serial: root.focus-serial;
-                    clicked => { root.shifted(ListShift.up, moves.holder); }
+                    clicked => { root.shifted(ListShift.up, moves.holder, true); }
                 }
                 down := Button {
                     text: "Bajar";
@@ -168,7 +169,7 @@ export component NameField {
                     quiet: true;
                     take-focus: root.request == RowFocus.down;
                     focus-serial: root.focus-serial;
-                    clicked => { root.shifted(ListShift.down, moves.holder); }
+                    clicked => { root.shifted(ListShift.down, moves.holder, true); }
                 }
             }
         }

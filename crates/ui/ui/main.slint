@@ -80,7 +80,7 @@ export component MainWindow inherits Window {
     callback row-action(index: int, action: RowAction);
     callback name-entered(text: string);
     // Mover una vista: Alt+↑ y Alt+↓, o Subir y Bajar del campo (#76).
-    callback row-shifted(index: int, direction: ListShift, holder: RowFocus);
+    callback row-shifted(index: int, direction: ListShift, holder: RowFocus, pressed: bool);
     callback name-edited(text: string);
     callback left-border-dragged(delta: length);
     callback center-border-dragged(delta: length);
@@ -132,7 +132,7 @@ export component MainWindow inherits Window {
             row-selected(index) => { root.row-selected(index); }
             row-action(index, action) => { root.row-action(index, action); }
             name-entered(text) => { root.name-entered(text); }
-            row-shifted(index, direction, holder) => { root.row-shifted(index, direction, holder); }
+            row-shifted(index, direction, holder, pressed) => { root.row-shifted(index, direction, holder, pressed); }
             name-edited(text) => { root.name-edited(text); }
         }
 

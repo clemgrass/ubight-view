@@ -52,8 +52,9 @@ export component Sidebar inherits Rectangle {
     // Enter en el campo del nombre de una vista.
     callback name-entered(text: string);
     // Alt+↑ o Alt+↓ en una vista, o Subir y Bajar del campo: mover la vista
-    // de la fila. holder es el control que tenía el foco (#76).
-    callback row-shifted(index: int, direction: ListShift, holder: RowFocus);
+    // de la fila. holder es el control que tenía el foco; pressed, si fue
+    // Subir o Bajar (#76).
+    callback row-shifted(index: int, direction: ListShift, holder: RowFocus, pressed: bool);
     // Cada tecla en el campo del nombre.
     callback name-edited(text: string);
 
@@ -108,7 +109,7 @@ export component Sidebar inherits Rectangle {
             clicked => { root.row-clicked(index); }
             action(action) => { root.row-action(index, action); }
             name-entered(text) => { root.name-entered(text); }
-            shifted(direction, holder) => { root.row-shifted(index, direction, holder); }
+            shifted(direction, holder, pressed) => { root.row-shifted(index, direction, holder, pressed); }
             name-edited(text) => { root.name-edited(text); }
         }
     }

@@ -188,6 +188,14 @@ impl Tray {
         }
     }
 
+    /// Subir o Bajar del campo, con un clic o con el teclado (#76). Si se
+    /// movió, se guardan las vistas.
+    pub fn press_shift(&mut self, row: usize, shift: Shift, holder: Option<sidebar::RowFocus>) {
+        if self.sidebar.press_shift(row, shift, holder) {
+            self.save_views();
+        }
+    }
+
     /// Una tecla en el campo del nombre: `app::sidebar` guarda lo escrito
     /// para no perderlo si la vista se mueve (#76).
     pub fn type_name(&mut self, text: &str) {
@@ -432,10 +440,15 @@ pub fn connect(window: &MainWindow, tray: Tray) -> Shared {
     {
         let weak = window.as_weak();
         let tray = Rc::clone(&shared);
-        window.on_row_shifted(move |row, direction, holder| {
+        window.on_row_shifted(move |row, direction, holder, pressed| {
             if let Ok(row) = usize::try_from(row) {
-                tray.borrow_mut()
-                    .shift_view(row, shift(direction), row_focus(holder));
+                let mut t = tray.borrow_mut();
+                // pressed: Subir o Bajar del campo; si no, Alt+↑ o Alt+↓.
+                if pressed {
+                    t.press_shift(row, shift(direction), row_focus(holder));
+                } else {
+                    t.shift_view(row, shift(direction), row_focus(holder));
+                }
             }
             redraw(&weak, &tray);
         });
@@ -1392,6 +1405,23 @@ mod tests {
         assert_ne!(first.focus_serial, second.focus_serial);
         // Producto bajó y después Motor: vuelven al orden de antes.
         assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas"]);
+    }
+
+    #[test]
+    fn a_click_on_down_saves_and_focuses_the_button() {
+        let path = fresh("press_shift").join("config.toml");
+        let mut tray = tray(Settings::file(path.clone()), false);
+        tray.row_action(4, RowAction::Rename);
+        tray.sidebar.forget_focus();
+
+        // Clic en Bajar del campo de Motor, con el foco en otra parte.
+        tray.press_shift(4, Shift::Down, None);
+
+        assert_eq!(saved_names(&path), ["Producto", "Ideas", "Motor"]);
+        assert_eq!(
+            item(tray.sidebar.rows(0).swap_remove(5)).focus,
+            RowFocus::Down
+        );
     }
 
     #[test]
