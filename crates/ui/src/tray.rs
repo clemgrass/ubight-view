@@ -203,8 +203,9 @@ impl Tray {
         let Some(id) = self.tabs.chosen().cloned() else {
             return;
         };
+        let tab = self.tabs.active();
         if list::shift(
-            self.tabs.active(),
+            tab,
             &self.snapshot,
             &self.context,
             &self.sidebar.filter(),
@@ -212,7 +213,10 @@ impl Tray {
             &id,
             shift,
         ) {
-            self.save_state();
+            let saved = self
+                .state
+                .save_order(tab, &self.arrangement, &self.snapshot);
+            self.report_state(saved);
         }
     }
 
@@ -228,7 +232,8 @@ impl Tray {
             &mut self.arrangement,
             &id,
         ) {
-            self.save_state();
+            let saved = self.state.save_mark(&id, &self.arrangement, &self.snapshot);
+            self.report_state(saved);
         }
     }
 
@@ -242,12 +247,15 @@ impl Tray {
         };
         self.tabs.choose(index, &list);
         if self.arrangement.unarchive(&row.id) {
-            self.save_state();
+            let saved = self
+                .state
+                .save_mark(&row.id, &self.arrangement, &self.snapshot);
+            self.report_state(saved);
         }
     }
 
-    fn save_state(&mut self) {
-        let saved = self.state.save(&mut self.arrangement, &self.snapshot);
+    /// Un guardado del estado que falló también va a stderr.
+    fn report_state(&self, saved: Saved) {
         if let (Saved::Failed, Some(notice)) = (saved, self.state.notice()) {
             eprintln!("ubight-view: {notice}");
         }

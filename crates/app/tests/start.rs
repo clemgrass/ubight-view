@@ -145,7 +145,8 @@ fn without_demo_it_reads_the_state_and_forgets_in_memory_what_came_back() {
     saved.archive(&back.id, before, before);
     let state_file = state_dir.join("state.json");
     let mut file = StateFile::file(state_file.clone());
-    file.save(&mut saved, &s);
+    file.save_mark(&stays.id, &saved, &s);
+    file.save_mark(&back.id, &saved, &s);
     let bytes = fs::read(&state_file).unwrap();
 
     let start = open(false, || paths, now());

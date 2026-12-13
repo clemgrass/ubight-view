@@ -107,9 +107,11 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 
 `app::arrange::StateFile`, como `Settings` (#34):
 
-- Guarda al instante, en el hilo de la UI, al mover, archivar y desarchivar. El archivo pesa poco.
+- Guarda al instante, en el hilo de la UI, al mover, archivar y desarchivar. El archivo pesa poco. Con la autorrepetición de Alt+↑ o Alt+↓ son varias escrituras seguidas, cada una con su fsync (decisión de la IA: se acepta, como la config de #34).
+- Cada guardado aplica solo el cambio puntual sobre el archivo releído bajo el lock, como `config::update` en #34: el orden completo de una pestaña (`save_order`) o la marca de una pieza (`save_mark`). Así, con dos instancias abiertas, lo que archiva una no lo deshace la otra al mover.
+- Después de aplicar el cambio, se poda el estado entero releído con los datos de esta instancia. Es la misma poda de antes: antes se escribía el estado entero de memoria, ya podado. No la empeora; con dos instancias es menos agresiva, porque lo que la otra escribió en otra parte ya no se pisa.
 - `--demo` no pide la ruta y guarda en memoria. Sin HOME, también en memoria.
-- Un error al guardar da el aviso corto en el resumen y en stderr: "No se pudo guardar el orden y el archivado. El cambio dura hasta que cierres la app." El cambio sigue en memoria y el próximo guardado escribe todo.
+- Un error al guardar da el aviso corto en el resumen y en stderr: "No se pudo guardar el orden y el archivado. El cambio dura hasta que cierres la app." El cambio sigue en memoria y queda pendiente: el próximo guardado lo vuelve a intentar junto con el suyo.
 - Un movimiento que no cambia nada (Subir en la primera fila) no escribe.
 
 ## Diseño en `app`

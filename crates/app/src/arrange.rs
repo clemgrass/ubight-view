@@ -282,12 +282,55 @@ fn store_item(id: &ItemRef) -> store::Item {
 }
 
 /// Dónde se guarda el `Arrangement`: `state.json`, o solo en memoria en
-/// `--demo` y sin HOME. Como `Settings` con la config (#34).
+/// `--demo` y sin HOME. Como `Settings` con la config (#34): cada guardado
+/// relee el archivo bajo el lock y aplica solo el cambio puntual (el orden
+/// de una pestaña o la marca de una pieza). Así dos instancias abiertas no
+/// deshacen lo que hizo la otra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateFile {
     path: Option<PathBuf>,
+    /// Lo que falta escribir: lo del último cambio y lo de los que fallaron.
+    pending: Pending,
     /// El aviso del último guardado que falló.
     notice: Option<String>,
+}
+
+/// Los cambios que todavía no están en el archivo. Cada uno guarda el
+/// último valor de su parte.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Pending {
+    /// El orden completo de cada pestaña que se movió. Vacío: sin orden.
+    orders: Vec<(Tab, Vec<ItemRef>)>,
+    /// La marca de cada pieza que se archivó (`Some`) o desarchivó (`None`).
+    marks: Vec<(ItemRef, Option<Timestamp>)>,
+}
+
+impl Pending {
+    fn order(&mut self, tab: Tab, ids: Vec<ItemRef>) {
+        self.orders.retain(|(t, _)| *t != tab);
+        self.orders.push((tab, ids));
+    }
+
+    fn mark(&mut self, id: &ItemRef, at: Option<Timestamp>) {
+        self.marks.retain(|(m, _)| m != id);
+        self.marks.push((id.clone(), at));
+    }
+
+    /// Aplica los cambios sobre `current`, lo que dice el archivo.
+    fn apply(&self, current: &mut Arrangement) {
+        for (tab, ids) in &self.orders {
+            current.orders.retain(|(t, _)| t != tab);
+            if !ids.is_empty() {
+                current.orders.push((*tab, ids.clone()));
+            }
+        }
+        for (id, at) in &self.marks {
+            current.archived.retain(|(archived, _)| archived != id);
+            if let Some(at) = at {
+                current.archived.push((id.clone(), *at));
+            }
+        }
+    }
 }
 
 /// El aviso de un guardado del estado que falló. Corto y sin la ruta.
@@ -299,6 +342,7 @@ impl StateFile {
     pub fn file(path: PathBuf) -> Self {
         Self {
             path: Some(path),
+            pending: Pending::default(),
             notice: None,
         }
     }
@@ -307,6 +351,7 @@ impl StateFile {
     pub fn memory() -> Self {
         Self {
             path: None,
+            pending: Pending::default(),
             notice: None,
         }
     }
@@ -321,16 +366,50 @@ impl StateFile {
         self.notice.as_deref()
     }
 
-    /// Poda `arrangement` con `snapshot` y lo escribe si cambió. Un error
-    /// deja el aviso; el cambio sigue en memoria y el próximo guardado
-    /// escribe todo.
-    pub fn save(&mut self, arrangement: &mut Arrangement, snapshot: &Snapshot) -> Saved {
+    /// Guarda el orden de `tab` como está en `arrangement`, después de
+    /// moverlo.
+    pub fn save_order(
+        &mut self,
+        tab: Tab,
+        arrangement: &Arrangement,
+        snapshot: &Snapshot,
+    ) -> Saved {
+        self.pending
+            .order(tab, arrangement.saved(tab).unwrap_or_default().to_vec());
+        self.save(snapshot)
+    }
+
+    /// Guarda la marca de `id` como está en `arrangement`, después de
+    /// archivarlo o desarchivarlo.
+    pub fn save_mark(
+        &mut self,
+        id: &ItemRef,
+        arrangement: &Arrangement,
+        snapshot: &Snapshot,
+    ) -> Saved {
+        self.pending.mark(id, arrangement.archived_at(id));
+        self.save(snapshot)
+    }
+
+    /// Relee el archivo, le aplica lo pendiente, lo poda con `snapshot` y lo
+    /// escribe si cambió. Si sale bien, no queda nada pendiente ni aviso. Un
+    /// error deja el aviso; el cambio sigue en memoria y en lo pendiente, y
+    /// el próximo guardado lo vuelve a intentar.
+    fn save(&mut self, snapshot: &Snapshot) -> Saved {
         let Some(path) = &self.path else {
+            self.pending = Pending::default();
             return Saved::InMemory;
         };
-        arrangement.prune(snapshot);
-        match store::update_state(path, |state| arrangement.write(state)) {
+        let pending = &self.pending;
+        let result = store::update_state(path, |state| {
+            let mut current = Arrangement::from_state(state.clone());
+            pending.apply(&mut current);
+            current.prune(snapshot);
+            current.write(state);
+        });
+        match result {
             Ok(written) => {
+                self.pending = Pending::default();
                 self.notice = None;
                 if written {
                     Saved::Written
@@ -749,18 +828,25 @@ mod tests {
     }
 
     #[test]
-    fn saving_writes_the_pruned_arrangement_and_load_reads_it() {
+    fn saving_writes_the_pruned_change_and_load_reads_it() {
         let dir = fresh("save_load");
         let (s, ticket, ticket_at, _, _) = demo_pieces();
         let mut arrangement = saved(&["fuera#1", &ticket.id]);
         arrangement.archive(&ticket, demo::now(), ticket_at);
         let mut file = StateFile::file(dir.join(store::STATE_FILE));
 
-        assert_eq!(file.save(&mut arrangement, &s), Saved::Written);
-        assert_eq!(file.save(&mut arrangement, &s), Saved::Unchanged);
+        assert_eq!(
+            file.save_order(Tab::Tickets, &arrangement, &s),
+            Saved::Written
+        );
+        assert_eq!(file.save_mark(&ticket, &arrangement, &s), Saved::Written);
+        assert_eq!(file.save_mark(&ticket, &arrangement, &s), Saved::Unchanged);
 
-        assert_eq!(load(&dir), arrangement);
-        assert_eq!(arrangement.orders, vec![(Tab::Tickets, vec![ticket])]);
+        // "fuera#1" no está en los datos: la poda lo saca del archivo.
+        let mut pruned = arrangement.clone();
+        pruned.prune(&s);
+        assert_eq!(load(&dir), pruned);
+        assert_eq!(pruned.orders, vec![(Tab::Tickets, vec![ticket])]);
         assert_eq!(file.notice(), None);
     }
 
@@ -772,7 +858,7 @@ mod tests {
         arrangement.archive(&ticket, demo::now(), ticket_at);
         let mut file = StateFile::memory();
 
-        assert_eq!(file.save(&mut arrangement, &s), Saved::InMemory);
+        assert_eq!(file.save_mark(&ticket, &arrangement, &s), Saved::InMemory);
 
         assert!(!file.saves());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
@@ -789,14 +875,63 @@ mod tests {
         arrangement.archive(&ticket, demo::now(), ticket_at);
         let mut file = StateFile::file(path.clone());
 
-        assert_eq!(file.save(&mut arrangement, &s), Saved::Failed);
+        assert_eq!(file.save_mark(&ticket, &arrangement, &s), Saved::Failed);
         assert_eq!(file.notice(), Some(SAVE_FAILED));
         assert_eq!(arrangement.archived_at(&ticket), Some(demo::now()));
 
+        // El próximo guardado, de otra parte, escribe también lo que falló.
         std::fs::remove_dir(&path).unwrap();
-        assert_eq!(file.save(&mut arrangement, &s), Saved::Written);
+        let prs = pull_requests(&s);
+        assert!(arrangement.shift(Tab::PullRequests, &prs, &prs, &prs[1], Shift::Up));
+        assert_eq!(
+            file.save_order(Tab::PullRequests, &arrangement, &s),
+            Saved::Written
+        );
         assert_eq!(file.notice(), None);
         assert_eq!(load(&dir), arrangement);
+    }
+
+    /// Los PRs del demo, en el orden del snapshot.
+    fn pull_requests(s: &Snapshot) -> Vec<ItemRef> {
+        s.pull_requests.iter().map(|p| p.id.clone()).collect()
+    }
+
+    #[test]
+    fn two_instances_on_the_same_file_do_not_undo_each_other() {
+        let dir = fresh("two_instances");
+        let path = dir.join(store::STATE_FILE);
+        let (s, ticket, ticket_at, _, _) = demo_pieces();
+        let prs = pull_requests(&s);
+        // Las dos abren con el archivo vacío.
+        let (mut a, mut file_a) = (Arrangement::default(), StateFile::file(path.clone()));
+        let (mut b, mut file_b) = (Arrangement::default(), StateFile::file(path.clone()));
+
+        // A archiva el ticket; después B, que no lo sabe, mueve un PR.
+        a.archive(&ticket, demo::now(), ticket_at);
+        assert_eq!(file_a.save_mark(&ticket, &a, &s), Saved::Written);
+        assert!(b.shift(Tab::PullRequests, &prs, &prs, &prs[1], Shift::Up));
+        assert_eq!(file_b.save_order(Tab::PullRequests, &b, &s), Saved::Written);
+
+        let both = load(&dir);
+        assert_eq!(
+            both.archived_at(&ticket),
+            Some(demo::now()),
+            "B no lo desarchiva"
+        );
+        assert_eq!(
+            both.order(Tab::PullRequests, &prs),
+            b.order(Tab::PullRequests, &prs)
+        );
+
+        // A desarchiva: el orden de B se queda.
+        a.unarchive(&ticket);
+        assert_eq!(file_a.save_mark(&ticket, &a, &s), Saved::Written);
+        let after = load(&dir);
+        assert_eq!(after.archived_at(&ticket), None);
+        assert_eq!(
+            after.order(Tab::PullRequests, &prs),
+            b.order(Tab::PullRequests, &prs)
+        );
     }
 
     #[test]
