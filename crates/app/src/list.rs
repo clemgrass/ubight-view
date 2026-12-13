@@ -255,13 +255,13 @@ pub fn shift(
     arrangement.shift(tab, &default, &visible, id, shift)
 }
 
-/// El botón Archivar o Desarchivar del detalle: archiva `id` con el reloj
-/// de `cx`, o lo desarchiva si está escondido. `false` si `tab` no archiva o
-/// `id` no está en los datos.
+/// El botón Archivar o Desarchivar del detalle: archiva `id` con `now`, el
+/// reloj al momento de archivar (no el de abrir), o lo desarchiva si está
+/// escondido. `false` si `tab` no archiva o `id` no está en los datos.
 pub fn toggle_archive(
     tab: Tab,
     snapshot: &Snapshot,
-    cx: &Context,
+    now: Timestamp,
     arrangement: &mut Arrangement,
     id: &ItemRef,
 ) -> bool {
@@ -274,7 +274,7 @@ pub fn toggle_archive(
     if arrangement.hides(id, activity) {
         arrangement.unarchive(id)
     } else {
-        arrangement.archive(id, cx.now, activity)
+        arrangement.archive(id, now, activity)
     }
 }
 
@@ -288,13 +288,14 @@ pub enum Archive {
     Hidden { note: String },
 }
 
-/// El botón de archivar del detalle de `id` en `tab`. `None` si la pestaña
-/// no archiva o `id` no está en los datos.
+/// El botón de archivar del detalle de `id` en `tab`. `now` es el reloj de
+/// ahora: la fecha de la nota suma el año si no es el de `now`. `None` si la
+/// pestaña no archiva o `id` no está en los datos.
 pub fn archive_button(
     tab: Tab,
     id: &ItemRef,
     snapshot: &Snapshot,
-    cx: &Context,
+    now: Timestamp,
     arrangement: &Arrangement,
 ) -> Option<Archive> {
     arrange::archives(tab)
@@ -304,7 +305,7 @@ pub fn archive_button(
             Some(at) if arrangement.hides(id, activity) => Archive::Hidden {
                 note: format!(
                     "Archivado el {}. Vuelve si tiene actividad nueva.",
-                    dates::short(at, cx.now)
+                    dates::short(at, now)
                 ),
             },
             _ => Archive::Visible,
@@ -1924,7 +1925,7 @@ mod tests {
         assert!(toggle_archive(
             Tab::Tickets,
             &demo::snapshot(),
-            &demo::context(),
+            demo::now(),
             arrangement,
             &id
         ));
@@ -2069,11 +2070,11 @@ mod tests {
         for tab in [Tab::Groupings, Tab::Security] {
             let id = list(tab).rows[0].id.clone();
             assert!(
-                !toggle_archive(tab, &s, &cx, &mut arrangement, &id),
+                !toggle_archive(tab, &s, cx.now, &mut arrangement, &id),
                 "{tab:?}"
             );
             assert_eq!(
-                archive_button(tab, &id, &s, &cx, &arrangement),
+                archive_button(tab, &id, &s, cx.now, &arrangement),
                 None,
                 "{tab:?}"
             );
@@ -2087,14 +2088,20 @@ mod tests {
         let id = archive_ticket(&mut arrangement, "Caché en disco");
         let (s, cx) = (demo::snapshot(), demo::context());
 
-        assert!(toggle_archive(Tab::Tickets, &s, &cx, &mut arrangement, &id));
+        assert!(toggle_archive(
+            Tab::Tickets,
+            &s,
+            cx.now,
+            &mut arrangement,
+            &id
+        ));
 
         assert_eq!(arrangement, Arrangement::default());
         let missing = ItemRef::new(ServiceId::new("github"), "demo/otro#1");
         assert!(!toggle_archive(
             Tab::Tickets,
             &s,
-            &cx,
+            cx.now,
             &mut arrangement,
             &missing
         ));
@@ -2204,13 +2211,13 @@ mod tests {
         let csv = row(&list(Tab::Tickets), "Exportar a CSV").id.clone();
 
         assert_eq!(
-            archive_button(Tab::Tickets, &csv, &s, &cx, &arrangement),
+            archive_button(Tab::Tickets, &csv, &s, cx.now, &arrangement),
             Some(Archive::Visible)
         );
 
         archive_ticket(&mut arrangement, "Exportar a CSV");
         assert_eq!(
-            archive_button(Tab::Tickets, &csv, &s, &cx, &arrangement),
+            archive_button(Tab::Tickets, &csv, &s, cx.now, &arrangement),
             Some(Archive::Hidden {
                 note: "Archivado el 8 dic. Vuelve si tiene actividad nueva.".to_owned()
             })
@@ -2219,12 +2226,12 @@ mod tests {
         // Una agrupación no se archiva, y un id que no está tampoco.
         let grouping = list(Tab::Groupings).rows[0].id.clone();
         assert_eq!(
-            archive_button(Tab::Groupings, &grouping, &s, &cx, &arrangement),
+            archive_button(Tab::Groupings, &grouping, &s, cx.now, &arrangement),
             None
         );
         let gone = ItemRef::new(ServiceId::new("github"), "fuera#1");
         assert_eq!(
-            archive_button(Tab::Tickets, &gone, &s, &cx, &arrangement),
+            archive_button(Tab::Tickets, &gone, &s, cx.now, &arrangement),
             None
         );
     }

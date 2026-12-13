@@ -14,7 +14,7 @@ use app::list::{self, Archive, Chip, List, Tone};
 use app::panes::{self, Border, Panes};
 use app::sidebar::{self, Sidebar};
 use app::tabs::{self, Move, Tabs};
-use app::{Block, Context, Snapshot, needs};
+use app::{Block, Context, Snapshot, Timestamp, needs};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
@@ -44,6 +44,9 @@ pub struct Tray {
     arrangement: Arrangement,
     /// Dónde se guardan el orden y lo archivado, y su aviso.
     state: StateFile,
+    /// El reloj al momento de archivar: el del sistema, o el del demo.
+    /// `context.now` es el de abrir y no avanza.
+    clock: fn() -> Timestamp,
     /// El resumen arriba de las pestañas. `None` en `--demo` (#29).
     summary: Option<Summary>,
     /// Ancho de la ventana en píxeles lógicos.
@@ -58,8 +61,9 @@ impl Tray {
     /// los anchos de referencia, el lanzador del navegador y el modo pedido:
     /// `Some` lo fija (`--dark` o la config); `None` sigue al sistema. Fijarlo
     /// así no guarda nada. `settings` guarda lo que el usuario cambia en la
-    /// config; `state`, el orden y lo archivado (`arrangement`). `summary`
-    /// es `None` en `--demo`.
+    /// config; `state`, el orden y lo archivado (`arrangement`), con la
+    /// marca del archivado tomada de `clock`. `summary` es `None` en
+    /// `--demo`.
     #[allow(
         clippy::too_many_arguments,
         reason = "un argumento por pieza del estado; main los arma uno a uno"
@@ -76,6 +80,7 @@ impl Tray {
         settings: Settings,
         arrangement: Arrangement,
         state: StateFile,
+        clock: fn() -> Timestamp,
         summary: Option<Summary>,
     ) -> Self {
         let mut appearance = Appearance::follow(system_dark);
@@ -94,6 +99,7 @@ impl Tray {
             settings,
             arrangement,
             state,
+            clock,
             summary,
             width: 0.0,
         }
@@ -218,7 +224,7 @@ impl Tray {
         if list::toggle_archive(
             self.tabs.active(),
             &self.snapshot,
-            &self.context,
+            (self.clock)(),
             &mut self.arrangement,
             &id,
         ) {
@@ -281,7 +287,7 @@ impl Tray {
             self.tabs.active(),
             id,
             &self.snapshot,
-            &self.context,
+            (self.clock)(),
             &self.arrangement,
         )
     }
@@ -886,6 +892,7 @@ mod tests {
             settings,
             Arrangement::default(),
             state,
+            demo::now,
             summary,
         )
     }
@@ -941,6 +948,29 @@ mod tests {
 
         assert_eq!(tray.tabs.chosen(), Some(&second));
         assert_eq!(tray.list().chosen_index(), Some(1), "vuelve a su lugar");
+    }
+
+    /// Dos días después de `demo::now()`, el reloj al abrir del demo.
+    fn two_days_later() -> Timestamp {
+        Timestamp::from_unix_seconds(demo::now().unix_seconds() + 2 * 86_400)
+    }
+
+    #[test]
+    fn archiving_marks_the_clock_when_it_happens_not_when_it_opened() {
+        let mut tray = tray(Settings::memory(None), false);
+        tray.clock = two_days_later;
+        tray.tabs.choose(1, &tray.list());
+        let id = tray.tabs.chosen().cloned().unwrap();
+
+        tray.toggle_archive_chosen();
+
+        assert_eq!(tray.arrangement.archived_at(&id), Some(two_days_later()));
+        assert_eq!(
+            tray.archive_button(),
+            Some(Archive::Hidden {
+                note: "Archivado el 10 dic. Vuelve si tiene actividad nueva.".to_owned()
+            })
+        );
     }
 
     #[test]

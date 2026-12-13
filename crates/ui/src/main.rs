@@ -85,6 +85,12 @@ fn run() -> Result<()> {
         // El orden y lo archivado (#35). En demo, también solo en memoria.
         start.arrangement,
         start.state,
+        // El reloj al archivar: el del demo fijo, así la nota no cambia.
+        if args.demo {
+            app::demo::now
+        } else {
+            summary::system_now
+        },
         summary,
     );
     let tray = tray::connect(&window, tray);

@@ -68,7 +68,7 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 
 ### La regla
 
-- Archivar guarda el instante con el reloj inyectado (`Context::now`).
+- Archivar guarda el instante con el reloj inyectado al momento de archivar: `Tray` lleva un `clock: fn() -> Timestamp`, el del sistema en `main` y el fijo del demo con `--demo`. `Context::now` no sirve: es el de abrir y no avanza; archivar dos días después marcaría la fecha de apertura. La nota "Archivado el …" usa el mismo reloj.
   - Si la pieza tiene un `updated_at` posterior a ese reloj (el reloj local va atrasado respecto del servicio), se guarda ese `updated_at` (decisión de la IA). Si no, la pieza volvería al tiro.
 - Una pieza archivada se esconde mientras su `updated_at` sea igual o anterior a la marca. Con un `updated_at` estrictamente posterior, vuelve sola.
 - Al volver, la marca se borra del estado:
