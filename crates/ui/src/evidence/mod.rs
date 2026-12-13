@@ -104,11 +104,26 @@ impl Stage for WindowStage {
             Key::Down => slint::platform::Key::DownArrow.into(),
             Key::Home => slint::platform::Key::Home.into(),
             Key::End => slint::platform::Key::End.into(),
+            Key::Backtab => slint::platform::Key::Backtab.into(),
+            Key::Escape => slint::platform::Key::Escape.into(),
+            Key::Backspace => slint::platform::Key::Backspace.into(),
         };
         let window = self.window()?;
         let window = window.window();
         window.dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() })?;
         window.dispatch_event_with_result(WindowEvent::KeyReleased { text })?;
+        Ok(())
+    }
+
+    fn type_text(&mut self, text: &str) -> Result<()> {
+        let window = self.window()?;
+        let window = window.window();
+        // Una letra por tecla, como un teclado: el campo las suma una a una.
+        for letter in text.chars() {
+            let text = SharedString::from(letter.encode_utf8(&mut [0; 4]) as &str);
+            window.dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() })?;
+            window.dispatch_event_with_result(WindowEvent::KeyReleased { text })?;
+        }
         Ok(())
     }
 

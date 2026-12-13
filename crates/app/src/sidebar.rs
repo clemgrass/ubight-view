@@ -6,8 +6,8 @@
 
 use domain::{ItemRef, View};
 
-use crate::Filter;
 use crate::views::{self, ViewError};
+use crate::{Filter, Snapshot};
 
 /// Qué es una fila.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,30 @@ pub enum RowKind {
     Heading,
     View,
     Project,
+    /// El campo del nombre: al crear una vista, al final, o al renombrarla,
+    /// en su lugar (#34).
+    Naming,
+    /// La pregunta antes de borrar una vista, en su lugar.
+    Confirm,
+    /// Un proyecto conocido que se puede agregar a la vista de arriba.
+    Choice,
+    /// El aviso de que no hay proyectos para agregar.
+    Note,
+}
+
+/// El control de una fila que pide el foco del teclado después de una
+/// acción (#34).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowFocus {
+    /// El de la fila que se abrió: el campo, "Cancelar" o el primer
+    /// proyecto de la lista.
+    Main,
+    /// El `+` de "Mis vistas".
+    Create,
+    /// Los íconos de una vista: renombrar, agregar un proyecto y borrar.
+    Rename,
+    Add,
+    Delete,
 }
 
 /// Una fila del panel, lista para dibujar.
@@ -31,6 +55,12 @@ pub struct Row {
     /// Si la carpeta está abierta. Solo en vistas.
     pub open: bool,
     pub selected: bool,
+    /// En una vista: si su lista para agregar proyectos está abierta.
+    pub adding: bool,
+    /// En el campo: el error del último Enter.
+    pub error: Option<ViewError>,
+    /// El control de la fila que toma el foco del teclado.
+    pub focus: Option<RowFocus>,
 }
 
 /// Lo elegido en el panel.
@@ -48,11 +78,70 @@ pub struct Sidebar {
     views: Vec<View>,
     open: Vec<bool>,
     selection: Selection,
+    /// Lo que se está editando. Una cosa a la vez (#34).
+    editing: Editing,
+    /// Qué control pide el foco después de la última acción. Dura hasta
+    /// `forget_focus`.
+    focus: Option<Focus>,
+}
+
+/// Lo que se edita en el panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Editing {
+    Nothing,
+    /// El campo de una vista nueva, al final.
+    Create {
+        error: Option<ViewError>,
+    },
+    /// El campo en el lugar de la vista `view`.
+    Rename {
+        view: usize,
+        error: Option<ViewError>,
+    },
+    /// La pregunta en el lugar de la vista `view`.
+    Delete {
+        view: usize,
+    },
+    /// La lista de proyectos para agregar, debajo de la vista `view`.
+    /// `known` dice si la app conocía algún proyecto, para el aviso.
+    Add {
+        view: usize,
+        choices: Vec<ItemRef>,
+        known: bool,
+    },
+}
+
+/// El control que pide el foco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    /// El de lo que se abrió: el campo, "Cancelar" o el primer proyecto.
+    Editing,
+    Create,
+    Rename(usize),
+    Add(usize),
+    Delete(usize),
+}
+
+/// Lo que es cada fila, con los índices que hacen falta para dibujarla y
+/// para atender sus acciones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    All,
+    NeedsYou,
+    Heading,
+    View(usize),
+    Project { view: usize, project: usize },
+    Naming,
+    Confirm(usize),
+    Choice(usize),
+    Note,
 }
 
 const ALL: &str = "Todo";
 const NEEDS_YOU: &str = "Te necesita";
 const HEADING: &str = "Mis vistas";
+const NOTHING_KNOWN: &str = "No hay proyectos conocidos todavía.";
+const ALL_KNOWN: &str = "La vista ya tiene todos los proyectos conocidos.";
 
 impl Sidebar {
     /// Arranca con "Todo" elegido y las carpetas cerradas.
@@ -62,6 +151,8 @@ impl Sidebar {
             views,
             open,
             selection: Selection::All,
+            editing: Editing::Nothing,
+            focus: None,
         }
     }
 
@@ -70,41 +161,79 @@ impl Sidebar {
     }
 
     /// Las filas, en orden. Los proyectos de una vista solo salen si está
-    /// abierta. "Te necesita" lleva `needs_you` si es mayor que 0.
+    /// abierta. "Te necesita" lleva `needs_you` si es mayor que 0. Lo que se
+    /// edita sale en su lugar: el campo, la pregunta de borrar o la lista
+    /// para agregar proyectos.
     pub fn rows(&self, needs_you: usize) -> Vec<Row> {
         self.entries()
             .into_iter()
-            .map(|(kind, target)| {
-                let (label, count, open) = match target {
-                    None => (HEADING.to_owned(), None, false),
-                    Some(Selection::All) => (ALL.to_owned(), None, false),
-                    Some(Selection::NeedsYou) => (
-                        NEEDS_YOU.to_owned(),
-                        (needs_you > 0).then_some(needs_you),
-                        false,
-                    ),
-                    Some(Selection::View(v)) => (
-                        self.views[v].name.clone(),
-                        Some(self.views[v].projects.len()),
-                        self.open[v],
-                    ),
-                    Some(Selection::Project { view, project }) => {
-                        (self.views[view].projects[project].id.clone(), None, false)
-                    }
+            .map(|entry| {
+                let mut row = Row {
+                    kind: RowKind::Heading,
+                    label: String::new(),
+                    count: None,
+                    open: false,
+                    selected: entry_target(entry) == Some(self.selection),
+                    adding: false,
+                    error: None,
+                    focus: self.focus_of(entry),
                 };
-                Row {
-                    kind,
-                    label,
-                    count,
-                    open,
-                    selected: target == Some(self.selection),
+                match entry {
+                    Entry::All => {
+                        row.kind = RowKind::All;
+                        row.label = ALL.to_owned();
+                    }
+                    Entry::NeedsYou => {
+                        row.kind = RowKind::NeedsYou;
+                        row.label = NEEDS_YOU.to_owned();
+                        row.count = (needs_you > 0).then_some(needs_you);
+                    }
+                    Entry::Heading => row.label = HEADING.to_owned(),
+                    Entry::View(v) => {
+                        row.kind = RowKind::View;
+                        row.label = self.views[v].name.clone();
+                        row.count = Some(self.views[v].projects.len());
+                        row.open = self.open[v];
+                        row.adding = matches!(self.editing, Editing::Add { view, .. } if view == v);
+                    }
+                    Entry::Project { view, project } => {
+                        row.kind = RowKind::Project;
+                        row.label = self.views[view].projects[project].id.clone();
+                    }
+                    Entry::Naming => {
+                        row.kind = RowKind::Naming;
+                        (row.label, row.error) = match self.editing {
+                            Editing::Rename { view, error } => {
+                                (self.views[view].name.clone(), error)
+                            }
+                            Editing::Create { error } => (String::new(), error),
+                            _ => (String::new(), None),
+                        };
+                    }
+                    Entry::Confirm(v) => {
+                        row.kind = RowKind::Confirm;
+                        row.label = format!("¿Borrar {}?", self.views[v].name);
+                    }
+                    Entry::Choice(i) => {
+                        row.kind = RowKind::Choice;
+                        if let Editing::Add { choices, .. } = &self.editing {
+                            row.label = choices[i].id.clone();
+                        }
+                    }
+                    Entry::Note => {
+                        row.kind = RowKind::Note;
+                        let known = matches!(self.editing, Editing::Add { known: true, .. });
+                        row.label = if known { ALL_KNOWN } else { NOTHING_KNOWN }.to_owned();
+                    }
                 }
+                row
             })
             .collect()
     }
 
     /// Clic en una fila. Una vista se elige y se abre o se cierra; lo demás
-    /// solo se elige. Devuelve `false` si la fila no existe o es el título.
+    /// solo se elige. Devuelve `false` si la fila no existe o no se elige,
+    /// como el título o lo que se edita.
     pub fn click(&mut self, row: usize) -> bool {
         let Some(target) = self.target(row) else {
             return false;
@@ -188,13 +317,15 @@ impl Sidebar {
 
     /// Borra la vista `view`. Si era la elegida, o tenía elegido un
     /// proyecto suyo, vuelve a "Todo". Las de abajo corren un lugar y lo
-    /// elegido las sigue.
+    /// elegido las sigue. Cierra lo que se estaba editando: sus índices ya
+    /// no valen.
     pub fn delete_view(&mut self, view: usize) -> Result<(), ViewError> {
         if view >= self.views.len() {
             return Err(ViewError::Missing);
         }
         self.views.remove(view);
         self.open.remove(view);
+        self.editing = Editing::Nothing;
         self.selection = match self.selection {
             Selection::View(v) | Selection::Project { view: v, .. } if v == view => Selection::All,
             Selection::View(v) if v > view => Selection::View(v - 1),
@@ -220,12 +351,14 @@ impl Sidebar {
 
     /// Quita el proyecto `project` de la vista `view`. Si era el elegido,
     /// elige su vista. Los de abajo corren un lugar y lo elegido los sigue.
+    /// Cierra lo que se estaba editando: la lista para agregar ya no vale.
     pub fn remove_project(&mut self, view: usize, project: usize) -> Result<(), ViewError> {
         let projects = &mut self.views.get_mut(view).ok_or(ViewError::Missing)?.projects;
         if project >= projects.len() {
             return Err(ViewError::Missing);
         }
         projects.remove(project);
+        self.editing = Editing::Nothing;
         if let Selection::Project {
             view: v,
             project: p,
@@ -244,30 +377,245 @@ impl Sidebar {
         Ok(())
     }
 
-    /// Lo que se elige con la fila, o `None` si es el título o no existe.
-    fn target(&self, row: usize) -> Option<Selection> {
-        self.entries().get(row).and_then(|&(_, target)| target)
+    // --- La edición desde el panel (#34, parte 2) ---
+    //
+    // Cada acción llega con el índice de la fila, como `click`. Las que
+    // cambian las vistas devuelven `true`: ahí la UI las guarda con
+    // `Settings::save_views`. Empezar una edición cierra la que estaba, sin
+    // guardar.
+
+    /// El `+` de "Mis vistas": abre el campo de una vista nueva al final.
+    pub fn start_create(&mut self) {
+        self.editing = Editing::Create { error: None };
+        self.focus = Some(Focus::Editing);
     }
 
-    /// Las filas como pares tipo y destino. El título no tiene destino.
-    fn entries(&self) -> Vec<(RowKind, Option<Selection>)> {
-        let mut out = vec![
-            (RowKind::All, Some(Selection::All)),
-            (RowKind::NeedsYou, Some(Selection::NeedsYou)),
-            (RowKind::Heading, None),
-        ];
+    /// El lápiz de una vista: su fila pasa a ser el campo, con su nombre.
+    /// `false` si la fila no es una vista.
+    pub fn start_rename(&mut self, row: usize) -> bool {
+        let Some(view) = self.view_at(row) else {
+            return false;
+        };
+        self.editing = Editing::Rename { view, error: None };
+        self.focus = Some(Focus::Editing);
+        true
+    }
+
+    /// La papelera de una vista: su fila pasa a ser la pregunta. `false` si
+    /// la fila no es una vista.
+    pub fn start_delete(&mut self, row: usize) -> bool {
+        let Some(view) = self.view_at(row) else {
+            return false;
+        };
+        self.editing = Editing::Delete { view };
+        self.focus = Some(Focus::Editing);
+        true
+    }
+
+    /// El `+` de una vista: abre debajo la lista de los proyectos conocidos
+    /// (`views::known_projects`) que no están en ella, o la cierra si ya
+    /// estaba abierta. `false` si la fila no es una vista.
+    pub fn toggle_adding(&mut self, row: usize, snapshot: &Snapshot) -> bool {
+        let Some(view) = self.view_at(row) else {
+            return false;
+        };
+        if matches!(self.editing, Editing::Add { view: v, .. } if v == view) {
+            self.editing = Editing::Nothing;
+            self.focus = Some(Focus::Add(view));
+            return true;
+        }
+        let known = views::known_projects(snapshot, &self.views);
+        let choices: Vec<ItemRef> = known
+            .iter()
+            .filter(|p| !self.views[view].projects.contains(p))
+            .cloned()
+            .collect();
+        self.focus = Some(if choices.is_empty() {
+            Focus::Add(view)
+        } else {
+            Focus::Editing
+        });
+        self.editing = Editing::Add {
+            view,
+            choices,
+            known: !known.is_empty(),
+        };
+        true
+    }
+
+    /// Enter en el campo. Si el nombre vale, crea o renombra, cierra el campo
+    /// y devuelve si las vistas cambiaron. Si no, el campo sigue abierto con
+    /// el error.
+    pub fn enter_name(&mut self, text: &str) -> bool {
+        match self.editing {
+            Editing::Create { .. } => match self.create_view(text) {
+                Ok(_) => {
+                    self.editing = Editing::Nothing;
+                    self.focus = Some(Focus::Create);
+                    true
+                }
+                Err(error) => {
+                    self.editing = Editing::Create { error: Some(error) };
+                    false
+                }
+            },
+            Editing::Rename { view, .. } => {
+                let before = self.views[view].name.clone();
+                match self.rename_view(view, text) {
+                    Ok(()) => {
+                        self.editing = Editing::Nothing;
+                        self.focus = Some(Focus::Rename(view));
+                        self.views[view].name != before
+                    }
+                    Err(error) => {
+                        self.editing = Editing::Rename {
+                            view,
+                            error: Some(error),
+                        };
+                        false
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// "Borrar" en la pregunta: borra la vista. El foco va al `+` de "Mis
+    /// vistas", porque la vista ya no está.
+    pub fn confirm_delete(&mut self) -> bool {
+        let Editing::Delete { view } = self.editing else {
+            return false;
+        };
+        let deleted = self.delete_view(view).is_ok();
+        self.focus = Some(Focus::Create);
+        deleted
+    }
+
+    /// Un proyecto de la lista: lo agrega al final de la vista, abre su
+    /// carpeta para que se vea y cierra la lista.
+    pub fn choose(&mut self, row: usize) -> bool {
+        let Some(Entry::Choice(i)) = self.entries().get(row).copied() else {
+            return false;
+        };
+        let Editing::Add { view, choices, .. } = &self.editing else {
+            return false;
+        };
+        let (view, project) = (*view, choices[i].clone());
+        let added = self.add_project(view, project).is_ok();
+        self.open[view] = true;
+        self.editing = Editing::Nothing;
+        self.focus = Some(Focus::Add(view));
+        added
+    }
+
+    /// La `×` de un proyecto: lo quita de su vista, sin preguntar. El foco va
+    /// al `+` de la vista.
+    pub fn remove(&mut self, row: usize) -> bool {
+        let Some(Entry::Project { view, project }) = self.entries().get(row).copied() else {
+            return false;
+        };
+        let removed = self.remove_project(view, project).is_ok();
+        self.focus = Some(Focus::Add(view));
+        removed
+    }
+
+    /// Esc, o "Cancelar": cierra lo que se editaba sin cambios. El foco
+    /// vuelve al botón que lo abrió.
+    pub fn cancel(&mut self) {
+        let focus = match self.editing {
+            Editing::Nothing => return,
+            Editing::Create { .. } => Focus::Create,
+            Editing::Rename { view, .. } => Focus::Rename(view),
+            Editing::Delete { view } => Focus::Delete(view),
+            Editing::Add { view, .. } => Focus::Add(view),
+        };
+        self.editing = Editing::Nothing;
+        self.focus = Some(focus);
+    }
+
+    /// Cierra lo que se editaba sin cambios y sin pedir foco. Lo usa la UI
+    /// al plegar el panel: plegado, cada vista vuelve a ser su carpeta.
+    pub fn stop_editing(&mut self) {
+        if self.editing != Editing::Nothing {
+            self.editing = Editing::Nothing;
+            self.focus = None;
+        }
+    }
+
+    /// Olvida el pedido de foco. La UI lo llama después de dibujar: así
+    /// plegar y desplegar el panel no lo repite.
+    pub fn forget_focus(&mut self) {
+        self.focus = None;
+    }
+
+    /// La vista de la fila `row`, si es una.
+    fn view_at(&self, row: usize) -> Option<usize> {
+        match self.entries().get(row) {
+            Some(Entry::View(v)) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// Qué control de la fila pide el foco.
+    fn focus_of(&self, entry: Entry) -> Option<RowFocus> {
+        match (self.focus?, entry) {
+            (Focus::Editing, Entry::Naming | Entry::Confirm(_) | Entry::Choice(0)) => {
+                Some(RowFocus::Main)
+            }
+            (Focus::Create, Entry::Heading) => Some(RowFocus::Create),
+            (Focus::Rename(v), Entry::View(w)) if v == w => Some(RowFocus::Rename),
+            (Focus::Add(v), Entry::View(w)) if v == w => Some(RowFocus::Add),
+            (Focus::Delete(v), Entry::View(w)) if v == w => Some(RowFocus::Delete),
+            _ => None,
+        }
+    }
+
+    /// Lo que se elige con la fila, o `None` si no se elige o no existe.
+    fn target(&self, row: usize) -> Option<Selection> {
+        self.entries().get(row).copied().and_then(entry_target)
+    }
+
+    /// Las filas en orden. Una vista que se renombra o se borra deja su
+    /// lugar al campo o a la pregunta; la lista para agregar va justo debajo
+    /// de su vista; el campo de una vista nueva, al final.
+    fn entries(&self) -> Vec<Entry> {
+        let mut out = vec![Entry::All, Entry::NeedsYou, Entry::Heading];
         for (v, view) in self.views.iter().enumerate() {
-            out.push((RowKind::View, Some(Selection::View(v))));
+            out.push(match self.editing {
+                Editing::Rename { view, .. } if view == v => Entry::Naming,
+                Editing::Delete { view } if view == v => Entry::Confirm(v),
+                _ => Entry::View(v),
+            });
+            if let Editing::Add { view, choices, .. } = &self.editing
+                && *view == v
+            {
+                if choices.is_empty() {
+                    out.push(Entry::Note);
+                } else {
+                    out.extend((0..choices.len()).map(Entry::Choice));
+                }
+            }
             if self.open[v] {
-                out.extend((0..view.projects.len()).map(|project| {
-                    (
-                        RowKind::Project,
-                        Some(Selection::Project { view: v, project }),
-                    )
-                }));
+                out.extend(
+                    (0..view.projects.len()).map(|project| Entry::Project { view: v, project }),
+                );
             }
         }
+        if matches!(self.editing, Editing::Create { .. }) {
+            out.push(Entry::Naming);
+        }
         out
+    }
+}
+
+/// Lo que se elige con una fila. El título y lo que se edita no se eligen.
+fn entry_target(entry: Entry) -> Option<Selection> {
+    match entry {
+        Entry::All => Some(Selection::All),
+        Entry::NeedsYou => Some(Selection::NeedsYou),
+        Entry::View(v) => Some(Selection::View(v)),
+        Entry::Project { view, project } => Some(Selection::Project { view, project }),
+        Entry::Heading | Entry::Naming | Entry::Confirm(_) | Entry::Choice(_) | Entry::Note => None,
     }
 }
 
@@ -787,5 +1135,433 @@ mod tests {
             ViewError::Missing.text(),
             "La vista o el proyecto ya no está."
         );
+    }
+
+    // --- La edición desde el panel (#34, parte 2) ---
+
+    /// Las filas con lo que se edita: `[texto]` el campo, `+ id` un proyecto
+    /// para agregar, `(texto)` el aviso de la lista vacía, `[+]` la vista con
+    /// su lista abierta, `!` el error y `@` el control que pide el foco.
+    fn panel(sidebar: &Sidebar) -> Vec<String> {
+        sidebar
+            .rows(0)
+            .iter()
+            .map(|row| {
+                let text = match row.kind {
+                    RowKind::Naming => format!("[{}]", row.label),
+                    RowKind::Confirm => format!("{} Borrar/Cancelar", row.label),
+                    RowKind::Choice => format!("  + {}", row.label),
+                    RowKind::Note => format!("  ({})", row.label),
+                    RowKind::View if row.open => format!("v {}", row.label),
+                    RowKind::View => format!("> {}", row.label),
+                    RowKind::Project => format!("  {}", row.label),
+                    _ => row.label.clone(),
+                };
+                let adding = if row.adding { " [+]" } else { "" };
+                let error = row
+                    .error
+                    .map(|e| format!(" !{}", e.text()))
+                    .unwrap_or_default();
+                let focus = row.focus.map(|f| format!(" @{f:?}")).unwrap_or_default();
+                format!("{text}{adding}{error}{focus}")
+            })
+            .collect()
+    }
+
+    const FIXED: [&str; 3] = ["Todo", "Te necesita", "Mis vistas"];
+
+    fn with_fixed(rest: &[&str]) -> Vec<String> {
+        FIXED.iter().chain(rest).map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_plus_opens_an_empty_field_at_the_end_with_the_focus() {
+        let mut sidebar = Sidebar::new(views());
+
+        sidebar.start_create();
+
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Juegos", "> Vacía", "[] @Main"])
+        );
+        assert_eq!(sidebar.rows(0)[5].kind, RowKind::Naming);
+    }
+
+    #[test]
+    fn entering_a_name_creates_the_view_and_the_focus_goes_back_to_the_plus() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+
+        assert!(sidebar.enter_name(" Consolas "));
+
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía", "Consolas"]);
+        assert_eq!(
+            panel(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas @Create",
+                "> Juegos",
+                "> Vacía",
+                "> Consolas"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_or_repeated_name_keeps_the_field_open_with_its_error() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+        sidebar.forget_focus();
+
+        assert!(!sidebar.enter_name("   "));
+        assert_eq!(
+            panel(&sidebar).last().map(String::as_str),
+            Some("[] !La vista necesita un nombre.")
+        );
+        assert!(!sidebar.enter_name("juegos"));
+        assert_eq!(
+            panel(&sidebar).last().map(String::as_str),
+            Some("[] !Ya hay una vista con ese nombre.")
+        );
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+
+        assert!(sidebar.enter_name("Otra"));
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía", "Otra"]);
+    }
+
+    #[test]
+    fn escape_cancels_creating_without_changes() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+        sidebar.enter_name("");
+
+        sidebar.cancel();
+
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+        assert_eq!(
+            panel(&sidebar),
+            vec![
+                "Todo",
+                "Te necesita",
+                "Mis vistas @Create",
+                "> Juegos",
+                "> Vacía"
+            ]
+        );
+    }
+
+    #[test]
+    fn renaming_turns_the_row_into_the_field_with_its_name() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert!(sidebar.start_rename(3));
+        assert_eq!(panel(&sidebar), with_fixed(&["[Juegos] @Main", "> Vacía"]));
+
+        assert!(sidebar.enter_name("Consolas"));
+        assert_eq!(names(&sidebar), ["Consolas", "Vacía"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Consolas @Rename", "> Vacía"])
+        );
+    }
+
+    #[test]
+    fn renaming_keeps_the_projects_of_an_open_folder_in_sight() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+
+        assert!(sidebar.start_rename(3));
+
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["[Juegos] @Main", "  demo/uno", "  demo/dos", "> Vacía"])
+        );
+    }
+
+    #[test]
+    fn a_rename_with_an_error_stays_open_and_escape_leaves_the_name() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_rename(3);
+        sidebar.forget_focus();
+
+        assert!(!sidebar.enter_name("vacía"));
+        assert_eq!(
+            panel(&sidebar)[3],
+            "[Juegos] !Ya hay una vista con ese nombre."
+        );
+
+        sidebar.cancel();
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+        assert_eq!(panel(&sidebar)[3], "> Juegos @Rename");
+    }
+
+    #[test]
+    fn renaming_to_the_same_name_closes_the_field_with_nothing_to_save() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_rename(3);
+
+        assert!(!sidebar.enter_name(" Juegos "));
+
+        assert_eq!(panel(&sidebar)[3], "> Juegos @Rename");
+    }
+
+    #[test]
+    fn deleting_asks_in_the_same_row_and_cancel_leaves_everything() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert!(sidebar.start_delete(4));
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Juegos", "¿Borrar Vacía? Borrar/Cancelar @Main"])
+        );
+        assert_eq!(sidebar.rows(0)[4].kind, RowKind::Confirm);
+
+        sidebar.cancel();
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Juegos", "> Vacía @Delete"])
+        );
+    }
+
+    #[test]
+    fn confirming_deletes_and_the_focus_goes_to_the_plus() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_delete(3);
+
+        assert!(sidebar.confirm_delete());
+
+        assert_eq!(names(&sidebar), ["Vacía"]);
+        assert_eq!(
+            panel(&sidebar),
+            vec!["Todo", "Te necesita", "Mis vistas @Create", "> Vacía"]
+        );
+        // Ya no hay nada que confirmar.
+        assert!(!sidebar.confirm_delete());
+        assert_eq!(names(&sidebar), ["Vacía"]);
+    }
+
+    #[test]
+    fn the_plus_of_a_view_lists_the_known_projects_that_are_not_in_it() {
+        let mut sidebar = Sidebar::new(views());
+
+        assert!(sidebar.toggle_adding(3, &crate::demo::snapshot()));
+
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&[
+                "> Juegos [+]",
+                "  + DEMO @Main",
+                "  + demo/bandeja",
+                "  + demo/motor",
+                "> Vacía"
+            ])
+        );
+        assert_eq!(sidebar.rows(0)[5].kind, RowKind::Choice);
+    }
+
+    #[test]
+    fn choosing_a_project_adds_it_opens_the_folder_and_closes_the_list() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.toggle_adding(3, &crate::demo::snapshot());
+
+        assert!(sidebar.choose(5));
+
+        assert_eq!(ids(&sidebar, 0), ["demo/uno", "demo/dos", "demo/bandeja"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&[
+                "v Juegos @Add",
+                "  demo/uno",
+                "  demo/dos",
+                "  demo/bandeja",
+                "> Vacía"
+            ])
+        );
+    }
+
+    #[test]
+    fn the_plus_again_or_escape_close_the_list_without_changes() {
+        let mut sidebar = Sidebar::new(views());
+        let snapshot = crate::demo::snapshot();
+
+        sidebar.toggle_adding(3, &snapshot);
+        assert!(sidebar.toggle_adding(3, &snapshot));
+        assert_eq!(panel(&sidebar), with_fixed(&["> Juegos @Add", "> Vacía"]));
+
+        sidebar.toggle_adding(4, &snapshot);
+        sidebar.cancel();
+        assert_eq!(panel(&sidebar), with_fixed(&["> Juegos", "> Vacía @Add"]));
+        assert_eq!(sidebar.views(), views());
+    }
+
+    #[test]
+    fn the_list_says_when_there_is_nothing_to_add() {
+        let empty = Snapshot::default();
+
+        let mut alone = Sidebar::new(vec![View {
+            name: "Vacía".to_owned(),
+            projects: Vec::new(),
+        }]);
+        alone.toggle_adding(3, &empty);
+        assert_eq!(
+            panel(&alone),
+            with_fixed(&[
+                "> Vacía [+] @Add",
+                "  (No hay proyectos conocidos todavía.)"
+            ])
+        );
+        assert_eq!(alone.rows(0)[4].kind, RowKind::Note);
+        assert!(!alone.choose(4));
+
+        // Juegos ya tiene los dos proyectos que se conocen.
+        let mut full = Sidebar::new(views());
+        full.toggle_adding(3, &empty);
+        assert_eq!(
+            panel(&full)[4],
+            "  (La vista ya tiene todos los proyectos conocidos.)"
+        );
+    }
+
+    #[test]
+    fn the_x_of_a_project_removes_it() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        sidebar.forget_focus();
+
+        assert!(sidebar.remove(5));
+
+        assert_eq!(ids(&sidebar, 0), ["demo/uno"]);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["v Juegos @Add", "  demo/uno", "> Vacía"])
+        );
+    }
+
+    #[test]
+    fn actions_on_rows_that_do_not_take_them_do_nothing() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.click(3);
+        let before = sidebar.clone();
+        let snapshot = crate::demo::snapshot();
+
+        // Todo, Te necesita, el título, un proyecto y una fila que no existe.
+        for row in [0, 1, 2, 4, 99] {
+            assert!(!sidebar.start_rename(row), "fila {row}");
+            assert!(!sidebar.start_delete(row), "fila {row}");
+            assert!(!sidebar.toggle_adding(row, &snapshot), "fila {row}");
+            assert!(!sidebar.choose(row), "fila {row}");
+        }
+        // Una vista no es un proyecto.
+        for row in [0, 2, 3, 99] {
+            assert!(!sidebar.remove(row), "fila {row}");
+        }
+        // Sin campo ni confirmación abiertos.
+        assert!(!sidebar.enter_name("Otra"));
+        assert!(!sidebar.confirm_delete());
+        sidebar.cancel();
+        assert_eq!(sidebar, before);
+    }
+
+    #[test]
+    fn only_one_edit_at_a_time() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+
+        sidebar.start_rename(3);
+        assert_eq!(panel(&sidebar), with_fixed(&["[Juegos] @Main", "> Vacía"]));
+
+        sidebar.start_delete(4);
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["> Juegos", "¿Borrar Vacía? Borrar/Cancelar @Main"])
+        );
+
+        sidebar.toggle_adding(3, &Snapshot::default());
+        assert_eq!(
+            panel(&sidebar)[4],
+            "  (La vista ya tiene todos los proyectos conocidos.)"
+        );
+        assert_eq!(panel(&sidebar)[5], "> Vacía");
+        assert!(!sidebar.confirm_delete());
+        assert_eq!(names(&sidebar), ["Juegos", "Vacía"]);
+    }
+
+    #[test]
+    fn choosing_rows_keeps_the_edit_open() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+        sidebar.forget_focus();
+
+        assert!(sidebar.click(3));
+        assert_eq!(
+            panel(&sidebar),
+            with_fixed(&["v Juegos", "  demo/uno", "  demo/dos", "> Vacía", "[]"])
+        );
+        // El campo no se elige.
+        assert!(!sidebar.click(7));
+        assert!(!sidebar.select(7));
+        assert!(sidebar.enter_name("Otra"));
+    }
+
+    #[test]
+    fn stopping_closes_any_edit_without_changes_and_shows_every_view() {
+        let snapshot = crate::demo::snapshot();
+        type Open = fn(&mut Sidebar, &Snapshot);
+        let opens: [(&str, Open); 4] = [
+            ("crear", |s, _| s.start_create()),
+            ("renombrar", |s, _| {
+                s.start_rename(3);
+            }),
+            ("borrar", |s, _| {
+                s.start_delete(3);
+            }),
+            ("agregar", |s, snapshot| {
+                s.toggle_adding(3, snapshot);
+            }),
+        ];
+        for (what, open) in opens {
+            let mut sidebar = Sidebar::new(views());
+            sidebar.click(4);
+            open(&mut sidebar, &snapshot);
+            sidebar.enter_name("");
+
+            sidebar.stop_editing();
+
+            // Sin pedido de foco: el panel plegado no tiene esos botones.
+            assert_eq!(
+                panel(&sidebar),
+                with_fixed(&["> Juegos", "v Vacía"]),
+                "{what}"
+            );
+            assert_eq!(sidebar.views(), views(), "{what}");
+            assert!(!sidebar.enter_name("Otra"), "{what}");
+            assert!(!sidebar.confirm_delete(), "{what}");
+        }
+    }
+
+    #[test]
+    fn stopping_without_an_edit_changes_nothing() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        let before = sidebar.clone();
+
+        sidebar.stop_editing();
+
+        assert_eq!(sidebar, before);
+    }
+
+    #[test]
+    fn the_focus_request_lasts_until_it_is_forgotten() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_delete(3);
+        sidebar.cancel();
+        assert_eq!(panel(&sidebar)[3], "> Juegos @Delete");
+
+        sidebar.forget_focus();
+
+        assert!(sidebar.rows(0).iter().all(|row| row.focus.is_none()));
     }
 }

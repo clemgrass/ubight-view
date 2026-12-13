@@ -1,4 +1,4 @@
-# Guion de evidencia de la lista con flechas (#66). Solo teclado.
+# Guion de evidencia de la lista con flechas (#66, actualizado en #34). Solo teclado.
 # Correr desde la raíz del repo:
 #   mise exec -- cargo run -p ui --features evidence -- --demo --script crates/ui/evidencia/flechas.toml
 # Las capturas quedan en .tmp/evidencia/. Formato:
@@ -8,8 +8,9 @@
 # No usa coordenadas. Con la ventana en mosaico de Hyprland, 800x874 lógicos,
 # se ven ocho filas de Tickets y media: con otro alto, la captura 04 puede no
 # mostrar el desplazamiento, pero el guion no falla. Tab pasa por el
-# menú y el modo (2), las cinco pestañas con su × (10) y el + (1); el 14 llega
-# a la lista, que es una sola parada de foco.
+# menú y el modo (2), el + de "MIS VISTAS" y los tres íconos de cada vista del
+# demo (10, #34), las cinco pestañas con su × (10) y el + (1); el 24 llega a
+# la lista, que es una sola parada de foco.
 
 [[step]]
 wait = "drawn"
@@ -17,6 +18,36 @@ wait = "drawn"
 # Claro fijo, para que la evidencia no dependa de la máquina.
 [[step]]
 dark = false
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
+
+[[step]]
+key = "tab"
 
 [[step]]
 key = "tab"

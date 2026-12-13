@@ -40,6 +40,8 @@ warn bg1 4.5
 warn warn_bg 4.5
 good bg1 4.5
 bad bg1 4.5
+# El error del nombre de una vista, en el panel izquierdo (#34).
+bad bg0 4.5
 # Chips con borde, el % y el texto de una fila elegida o bajo el puntero (#30).
 good sel 4.5
 bad sel 4.5

@@ -22,9 +22,12 @@ pub enum Step {
     /// `drag = { from = { x, y }, to = { x, y } }`: arrastre con el botón
     /// izquierdo, en píxeles lógicos.
     Drag { from: Point, to: Point },
-    /// `key = "tab" | "enter" | "space" | "up" | "down" | "home" | "end"`:
-    /// aprieta y suelta una tecla.
+    /// `key = "tab" | "backtab" | "enter" | "space" | "escape" | "backspace"
+    /// | "up" | "down" | "home" | "end"`: aprieta y suelta una tecla.
     Key(Key),
+    /// `type = "texto"`: escribe el texto letra por letra, donde esté el
+    /// foco.
+    Type(String),
     /// `dark = true | false`: cambia de modo.
     Dark(bool),
     /// `quit = true`: cierra la app.
@@ -42,6 +45,10 @@ pub struct Point {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Tab,
+    /// Shift+Tab: el foco va hacia atrás.
+    Backtab,
+    Escape,
+    Backspace,
     Enter,
     Space,
     Up,
@@ -134,6 +141,9 @@ fn step(value: &Value) -> Result<Step> {
         "drag" => drag(value),
         "key" => match value.as_str() {
             Some("tab") => Ok(Step::Key(Key::Tab)),
+            Some("backtab") => Ok(Step::Key(Key::Backtab)),
+            Some("escape") => Ok(Step::Key(Key::Escape)),
+            Some("backspace") => Ok(Step::Key(Key::Backspace)),
             Some("enter") => Ok(Step::Key(Key::Enter)),
             Some("space") => Ok(Step::Key(Key::Space)),
             Some("up") => Ok(Step::Key(Key::Up)),
@@ -141,8 +151,15 @@ fn step(value: &Value) -> Result<Step> {
             Some("home") => Ok(Step::Key(Key::Home)),
             Some("end") => Ok(Step::Key(Key::End)),
             _ => bail!(
-                "key solo admite \"tab\", \"enter\", \"space\", \"up\", \"down\", \"home\" o \"end\""
+                "key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"home\" o \"end\""
             ),
+        },
+        "type" => match value.as_str() {
+            Some(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
+                Ok(Step::Type(text.to_owned()))
+            }
+            Some(_) => bail!("type lleva al menos una letra y ninguna tecla de control"),
+            None => bail!("type tiene que ser un texto entre comillas"),
         },
         "dark" => match value.as_bool() {
             Some(dark) => Ok(Step::Dark(dark)),
@@ -153,7 +170,9 @@ fn step(value: &Value) -> Result<Step> {
             _ => bail!("quit solo admite true"),
         },
         other => {
-            bail!("acción desconocida {other} (usa wait, capture, click, drag, key, dark o quit)")
+            bail!(
+                "acción desconocida {other} (usa wait, capture, click, drag, key, type, dark o quit)"
+            )
         }
     }
 }
@@ -339,7 +358,7 @@ mod tests {
         let source = "[[step]]\nwait = \"drawn\"\n[[step]]\nscroll = 1\n";
         assert_eq!(
             error_of(source),
-            "paso 2: acción desconocida scroll (usa wait, capture, click, drag, key, dark o quit)"
+            "paso 2: acción desconocida scroll (usa wait, capture, click, drag, key, type, dark o quit)"
         );
     }
 
@@ -378,6 +397,45 @@ mod tests {
                 Step::Key(Key::Home),
                 Step::Key(Key::End),
             ]
+        );
+    }
+
+    #[test]
+    fn reads_text_and_editing_keys() {
+        let source = r#"
+            [[step]]
+            type = "Mis ideas ñ"
+            [[step]]
+            key = "escape"
+            [[step]]
+            key = "backspace"
+            [[step]]
+            key = "backtab"
+        "#;
+        assert_eq!(
+            steps_of(source),
+            vec![
+                Step::Type("Mis ideas ñ".into()),
+                Step::Key(Key::Escape),
+                Step::Key(Key::Backspace),
+                Step::Key(Key::Backtab),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_empty_text_or_control_characters() {
+        for value in ["\"\"", "\"a\\nb\"", "\"a\\tb\"", "\"\\u001b\""] {
+            let source = format!("[[step]]\ntype = {value}\n");
+            assert_eq!(
+                error_of(&source),
+                "paso 1: type lleva al menos una letra y ninguna tecla de control",
+                "valor {value}"
+            );
+        }
+        assert_eq!(
+            error_of("[[step]]\ntype = 1\n"),
+            "paso 1: type tiene que ser un texto entre comillas"
         );
     }
 
@@ -439,7 +497,7 @@ mod tests {
             let source = format!("[[step]]\nkey = {value}\n");
             assert_eq!(
                 error_of(&source),
-                "paso 1: key solo admite \"tab\", \"enter\", \"space\", \"up\", \"down\", \"home\" o \"end\"",
+                "paso 1: key solo admite \"tab\", \"backtab\", \"enter\", \"space\", \"escape\", \"backspace\", \"up\", \"down\", \"home\" o \"end\"",
                 "valor {value}"
             );
         }
