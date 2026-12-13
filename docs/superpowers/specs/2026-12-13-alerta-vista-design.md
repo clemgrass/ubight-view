@@ -56,10 +56,10 @@ Lo visto cambia solo con el uso, así que va al estado (`$XDG_STATE_HOME`, 0006 
 
 ## Estado en `store`
 
-`State` suma `seen_alerts` con `#[serde(default)]` y sin escribirlo vacío. No pide versión nueva (#33). Los ids van como texto (`service`, `id`), como en #35: `store` no depende de `domain`.
+`State` suma `seen_alerts` con `#[serde(default)]` y sin escribirlo vacío. No pide versión nueva (#33). Los ids van como texto (`service`, `id`), como en #35: `store` no depende de `domain`. En el archivo la clave es `seen-alerts`, en kebab-case como `pull-requests` del orden (decisión de la IA).
 
 ```json
-{"version":1,"data":{"seen_alerts":[{"service":"github","id":"demo/bandeja/dependabot/1"}]}}
+{"version":1,"data":{"seen-alerts":[{"service":"github","id":"demo/bandeja/dependabot/1"}]}}
 ```
 
 ## Guardado
