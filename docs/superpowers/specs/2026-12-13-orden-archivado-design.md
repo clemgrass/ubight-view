@@ -148,7 +148,15 @@ El orden se arma sobre la lista completa y después se filtra. Al revés (filtra
 
 - `store`: estado con orden y archivados de ida y vuelta; el estado vacío sigue escribiendo `{}`; `update_state` escribe solo si cambia, reemplaza un estado descartado, crea 0700 y 0600; las claves que escribe un estado lleno son una lista fija.
 - `app::arrange`: orden por defecto sin guardar; lo guardado en los lugares de lo guardado; lo nuevo en su lugar; un id que ya no está no ocupa lugar; subir y bajar en la lista completa y en una filtrada; en los bordes no cambia; archivar con el reloj; vuelve con actividad posterior y no con anterior ni igual; reloj atrasado; `expire` y `prune`; conversión de ida y vuelta.
-- `app::list`: lo archivado no entra en filas ni números; la línea cuenta los archivados de esa lista; abierta los suma al final; mover en una vista mueve en Todo; el detalle dice qué botones van.
+- `app::arrange` (revisión): mover no pierde el lugar de lo guardado que no está abierto; dos instancias sobre el mismo archivo no deshacen lo de la otra; un guardado que falló se escribe con el siguiente.
+- `app::list`: lo archivado no entra en filas ni números; la línea cuenta los archivados de esa lista; abierta los suma al final; mover en una vista mueve en Todo; el botón de archivar dice Archivar o Desarchivar.
 - `app::start`: sin demo lee el estado y no escribe al abrir; demo no pide rutas.
-- `ui::tray`: mover y archivar escriben `state.json` en `target/`; en demo no se escribe; un guardado que falla deja el aviso.
+- `ui::tray`: mover y archivar escriben `state.json` en `target/`; en demo no se escribe; un guardado que falla deja el aviso; desarchivar desde la fila la deja elegida; archivar marca el reloj del momento y no el de abrir.
+- El foco (Slint) no tiene test automático: lo muestra `orden.toml` con capturas.
 - Guion: parseo de `alt+up` y `alt+down`, y el runner los pasa en orden.
+
+## Decisiones de la IA
+
+Las decisiones menores van marcadas "(decisión de la IA)" donde aplican. Además:
+
+- Guarda al instante: con la autorrepetición de Alt+↑ o Alt+↓ son varias escrituras seguidas, cada una con su fsync, en el hilo de la UI. Se acepta: el archivo pesa poco, como la config de #34.
