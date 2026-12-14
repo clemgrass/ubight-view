@@ -52,6 +52,13 @@ El query string no se revisa aquí; 0014 lo suma en #14.
 - Una redirección en un POST es error (decisión de la IA: ningún POST de la V1 redirige).
 - Máximo 5 redirecciones.
 
+## Dependencia
+
+- `ureq` 3.6.0, de la lista de 0019. Publicada el 2026-12-05: pasa los 7 días (`.cargo/config.toml`).
+- `default-features = false` y solo `rustls`: TLS con rustls, el proveedor aws-lc-rs y las raíces de `webpki-roots`. Sin `gzip` (decisión de la IA): menos crates, y la mayoría de las respuestas van a ser 304 con `If-None-Match`. Sin `json`: el parseo es de cada servicio, con `serde_json`.
+- Desde 3.6.0 ureq usa aws-lc-rs y no ring para rustls. aws-lc-sys compila C en su build script.
+- La licencia de `webpki-roots` (CDLA-Permissive-2.0) no está en `deny.toml`: la aprueba el dueño.
+
 ## Pendientes del #25
 
 - "Cargar `app::demo::snapshot()` con `FakeSender` registra cero llamadas": pide que `app` tenga `transport` como dev-dependency. 0012 permite `app → transport`, pero hoy `deny.toml` no lo dice. No se fuerza en este PR: se le consulta al orquestador.
