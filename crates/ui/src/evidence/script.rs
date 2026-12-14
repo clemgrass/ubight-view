@@ -10,6 +10,11 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use toml::{Table, Value};
 
+use super::runner::WAIT_TICKS;
+
+/// Las vistas que suma `views`, como mucho.
+const MAX_VIEWS: u32 = 100;
+
 /// Un paso del guion.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -29,6 +34,15 @@ pub enum Step {
     /// `type = "texto"`: escribe el texto letra por letra, donde esté el
     /// foco.
     Type(String),
+    /// `wait = N`: deja pasar N ticks, de 1 a `WAIT_TICKS`. Para que termine
+    /// una animación, como el scroll hasta el foco (#78).
+    WaitTicks(u32),
+    /// `wheel = { x, y, dy }`: un giro de la rueda en `at`, en píxeles
+    /// lógicos. `dy` va como en Slint: negativo desplaza hacia abajo.
+    Wheel { at: Point, dy: f32 },
+    /// `views = N`: suma N vistas, "Vista 1" a "Vista N", como el `+` de
+    /// "Mis vistas" (#78).
+    Views(u32),
     /// `dark = true | false`: cambia de modo.
     Dark(bool),
     /// `quit = true`: cierra la app.
@@ -133,9 +147,15 @@ fn step(value: &Value) -> Result<Step> {
         bail!("un paso lleva una sola acción");
     };
     match action.as_str() {
-        "wait" => match value.as_str() {
-            Some("drawn") => Ok(Step::WaitDrawn),
-            _ => bail!("wait solo admite \"drawn\""),
+        "wait" => match (value.as_str(), count(value, WAIT_TICKS)) {
+            (Some("drawn"), _) => Ok(Step::WaitDrawn),
+            (_, Some(ticks)) => Ok(Step::WaitTicks(ticks)),
+            _ => bail!("wait admite \"drawn\" o un número de ticks de 1 a {WAIT_TICKS}"),
+        },
+        "wheel" => wheel(value),
+        "views" => match count(value, MAX_VIEWS) {
+            Some(views) => Ok(Step::Views(views)),
+            None => bail!("views tiene que ser un número de 1 a {MAX_VIEWS}"),
         },
         "capture" => match value.as_str() {
             Some(name) if is_capture_name(name) => Ok(Step::Capture(name.to_owned())),
@@ -178,7 +198,7 @@ fn step(value: &Value) -> Result<Step> {
         },
         other => {
             bail!(
-                "acción desconocida {other} (usa wait, capture, click, drag, key, type, dark o quit)"
+                "acción desconocida {other} (usa wait, capture, click, drag, wheel, key, type, views, dark o quit)"
             )
         }
     }
@@ -203,6 +223,45 @@ fn drag(value: &Value) -> Result<Step> {
     Ok(Step::Drag {
         from: end("from")?,
         to: end("to")?,
+    })
+}
+
+/// Un entero de 1 a `max`, o `None`.
+fn count(value: &Value, max: u32) -> Option<u32> {
+    value
+        .as_integer()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| (1..=max).contains(n))
+}
+
+fn wheel(value: &Value) -> Result<Step> {
+    let Value::Table(table) = value else {
+        bail!("wheel tiene que ser {{ x = …, y = …, dy = … }}");
+    };
+    if table
+        .keys()
+        .any(|key| key != "x" && key != "y" && key != "dy")
+    {
+        bail!("wheel lleva solo x, y y dy");
+    }
+    let dy = match table.get("dy") {
+        None => bail!("a wheel le falta dy"),
+        Some(Value::Integer(n)) => *n as f64,
+        Some(Value::Float(n)) => *n,
+        Some(_) => f64::NAN,
+    };
+    // Se valida ya en f32, lo que llega a Slint: un f64 enorme pasa a inf y
+    // uno diminuto, a 0.
+    let dy = dy as f32;
+    if !(dy.is_finite() && dy != 0.0) {
+        bail!("dy de wheel tiene que ser un número distinto de 0");
+    }
+    Ok(Step::Wheel {
+        at: Point {
+            x: coordinate(table, "x", "wheel")?,
+            y: coordinate(table, "y", "wheel")?,
+        },
+        dy,
     })
 }
 
@@ -365,7 +424,7 @@ mod tests {
         let source = "[[step]]\nwait = \"drawn\"\n[[step]]\nscroll = 1\n";
         assert_eq!(
             error_of(source),
-            "paso 2: acción desconocida scroll (usa wait, capture, click, drag, key, type, dark o quit)"
+            "paso 2: acción desconocida scroll (usa wait, capture, click, drag, wheel, key, type, views, dark o quit)"
         );
     }
 
@@ -570,7 +629,7 @@ mod tests {
     fn rejects_wrong_value_types() {
         assert_eq!(
             error_of("[[step]]\nwait = \"frame\"\n"),
-            "paso 1: wait solo admite \"drawn\""
+            "paso 1: wait admite \"drawn\" o un número de ticks de 1 a 100"
         );
         assert_eq!(
             error_of("[[step]]\ndark = \"sí\"\n"),
@@ -605,6 +664,99 @@ mod tests {
             error_of(source),
             "paso 2: la captura a ya existe en el guion"
         );
+    }
+
+    #[test]
+    fn reads_wheel_views_and_tick_waits() {
+        let source = r#"
+            [[step]]
+            views = 24
+            [[step]]
+            wheel = { x = 120, y = 300.5, dy = -600 }
+            [[step]]
+            wheel = { x = 0, y = 0, dy = 2.5 }
+            [[step]]
+            wait = 8
+        "#;
+        assert_eq!(
+            steps_of(source),
+            vec![
+                Step::Views(24),
+                Step::Wheel {
+                    at: Point { x: 120.0, y: 300.5 },
+                    dy: -600.0,
+                },
+                Step::Wheel {
+                    at: Point { x: 0.0, y: 0.0 },
+                    dy: 2.5,
+                },
+                Step::WaitTicks(8),
+            ]
+        );
+    }
+
+    #[test]
+    fn tick_waits_and_views_accept_their_edges() {
+        let source = "[[step]]\nwait = 1\n[[step]]\nwait = 100\n[[step]]\nviews = 1\n[[step]]\nviews = 100\n";
+        assert_eq!(
+            steps_of(source),
+            vec![
+                Step::WaitTicks(1),
+                Step::WaitTicks(100),
+                Step::Views(1),
+                Step::Views(100),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_tick_waits_and_views_out_of_range() {
+        for value in ["0", "101", "-1", "2.5", "true"] {
+            assert_eq!(
+                error_of(&format!("[[step]]\nwait = {value}\n")),
+                "paso 1: wait admite \"drawn\" o un número de ticks de 1 a 100",
+                "valor {value}"
+            );
+            assert_eq!(
+                error_of(&format!("[[step]]\nviews = {value}\n")),
+                "paso 1: views tiene que ser un número de 1 a 100",
+                "valor {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_wheel_with_wrong_shape() {
+        assert_eq!(
+            error_of("[[step]]\nwheel = 1\n"),
+            "paso 1: wheel tiene que ser { x = …, y = …, dy = … }"
+        );
+        assert_eq!(
+            error_of("[[step]]\nwheel = { x = 1, y = 1 }\n"),
+            "paso 1: a wheel le falta dy"
+        );
+        assert_eq!(
+            error_of("[[step]]\nwheel = { x = 1, dy = 1 }\n"),
+            "paso 1: a wheel le falta y"
+        );
+        assert_eq!(
+            error_of("[[step]]\nwheel = { x = 1, y = 1, dy = 1, dx = 2 }\n"),
+            "paso 1: wheel lleva solo x, y y dy"
+        );
+        assert_eq!(
+            error_of("[[step]]\nwheel = { x = -1, y = 1, dy = 1 }\n"),
+            "paso 1: x de wheel tiene que ser un número de 0 o más"
+        );
+        // 1e39 no cabe en f32 (llegaría como inf) y 1e-50 llegaría como 0.
+        for value in ["0", "0.0", "\"1\"", "nan", "1e39", "-1e39", "1e-50"] {
+            assert_eq!(
+                error_of(&format!(
+                    "[[step]]\nwheel = {{ x = 1, y = 1, dy = {value} }}\n"
+                )),
+                "paso 1: dy de wheel tiene que ser un número distinto de 0",
+                "valor {value}"
+            );
+        }
     }
 
     #[test]

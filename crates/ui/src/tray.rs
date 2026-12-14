@@ -819,6 +819,7 @@ fn item(row: sidebar::Row) -> SidebarItem {
         typed: row.typed.unwrap_or_default().into(),
         renaming: row.renaming,
         focus_serial: count(row.focus_serial),
+        show: row.show,
         focus: match row.focus {
             None => RowFocus::None,
             Some(sidebar::RowFocus::Main) => RowFocus::Main,
@@ -1405,6 +1406,23 @@ mod tests {
         assert_ne!(first.focus_serial, second.focus_serial);
         // Producto bajó y después Motor: vuelven al orden de antes.
         assert_eq!(saved_names(&path), ["Producto", "Motor", "Ideas"]);
+    }
+
+    /// El pedido de mostrar una fila llega a la fila dibujada, con su
+    /// número (#78).
+    #[test]
+    fn a_field_error_asks_the_drawn_row_to_show() {
+        let mut tray = tray(Settings::memory(None), true);
+        tray.row_action(2, RowAction::Create);
+        tray.sidebar.forget_focus();
+        let before = item(tray.sidebar.rows(0).pop().unwrap());
+        assert!(!before.show);
+
+        tray.enter_name("");
+        let after = item(tray.sidebar.rows(0).pop().unwrap());
+
+        assert!(after.show);
+        assert_ne!(after.focus_serial, 0);
     }
 
     #[test]

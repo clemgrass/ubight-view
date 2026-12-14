@@ -95,6 +95,34 @@ impl Stage for WindowStage {
         Ok(pressed == WindowEventDispatchResult::Accepted)
     }
 
+    fn wheel(&mut self, at: Point, dy: f32) -> Result<bool> {
+        let window = self.window()?;
+        let window = window.window();
+        let position = LogicalPosition::new(at.x, at.y);
+        // Como un mouse: llegar y girar la rueda.
+        window.dispatch_event_with_result(WindowEvent::PointerMoved { position })?;
+        let taken = window.dispatch_event_with_result(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y: dy,
+        })?;
+        Ok(taken == WindowEventDispatchResult::Accepted)
+    }
+
+    fn add_views(&mut self, count: u32) -> Result<()> {
+        let window = self.window()?;
+        {
+            let mut tray = self.tray.borrow_mut();
+            for n in 1..=count {
+                tray.sidebar
+                    .create_view(&format!("Vista {n}"))
+                    .map_err(|error| anyhow!("Vista {n}: {}", error.text()))?;
+            }
+        }
+        tray::render(&window, &self.tray.borrow());
+        Ok(())
+    }
+
     fn key(&mut self, key: Key) -> Result<()> {
         // Alt con una flecha: como un teclado, Alt se aprieta antes y se
         // suelta después. Slint lleva la cuenta de los modificadores con

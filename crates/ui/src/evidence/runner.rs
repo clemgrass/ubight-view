@@ -33,6 +33,11 @@ pub trait Stage {
     /// Arrastra con el botón izquierdo de `from` a `to`, en píxeles lógicos.
     /// `false` si ningún elemento tomó el botón en `from`.
     fn drag(&mut self, from: Point, to: Point) -> Result<bool>;
+    /// Un giro de la rueda en `at`, en píxeles lógicos. `false` si ningún
+    /// elemento lo tomó.
+    fn wheel(&mut self, at: Point, dy: f32) -> Result<bool>;
+    /// Suma `count` vistas, "Vista 1" a "Vista N", y dibuja.
+    fn add_views(&mut self, count: u32) -> Result<()>;
     /// Aprieta y suelta una tecla.
     fn key(&mut self, key: Key) -> Result<()>;
     /// Escribe `text` letra por letra, como un teclado.
@@ -145,6 +150,21 @@ impl Runner {
             Step::Key(key) => stage.key(*key).with_context(|| format!("paso {n}"))?,
             Step::Type(text) => stage.type_text(text).with_context(|| format!("paso {n}"))?,
             Step::Dark(dark) => stage.set_dark(*dark),
+            Step::WaitTicks(ticks) => {
+                self.waited += 1;
+                if self.waited < *ticks {
+                    return Ok(Progress::Running);
+                }
+                self.waited = 0;
+            }
+            Step::Wheel { at, dy } => {
+                if !stage.wheel(*at, *dy).with_context(|| format!("paso {n}"))? {
+                    bail!("paso {n}: la rueda en ({}, {}) no movió nada", at.x, at.y);
+                }
+            }
+            Step::Views(count) => stage
+                .add_views(*count)
+                .with_context(|| format!("paso {n}"))?,
             Step::Quit => {
                 self.next = self.steps.len();
                 return Ok(Progress::Done);
@@ -201,6 +221,17 @@ mod tests {
             self.log
                 .push(format!("drag {} {} {} {}", from.x, from.y, to.x, to.y));
             Ok(self.hits)
+        }
+        fn wheel(&mut self, at: Point, dy: f32) -> Result<bool> {
+            self.log.push(format!("wheel {} {} {dy}", at.x, at.y));
+            Ok(self.hits)
+        }
+        fn add_views(&mut self, count: u32) -> Result<()> {
+            if self.key_fails {
+                bail!("nombre repetido");
+            }
+            self.log.push(format!("views {count}"));
+            Ok(())
         }
         fn key(&mut self, key: Key) -> Result<()> {
             if self.key_fails {
@@ -510,6 +541,66 @@ mod tests {
             "paso 1: el arrastre desde (1, 2) no cayó en ningún elemento"
         );
         assert_eq!(sink.saved, Vec::<String>::new());
+    }
+
+    #[test]
+    fn wheel_and_views_reach_the_window_in_order() {
+        let (mut stage, mut sink) = (FakeStage::new(), FakeSink::default());
+        let source = r#"
+            [[step]]
+            views = 24
+            [[step]]
+            wheel = { x = 120, y = 300, dy = -600.5 }
+            [[step]]
+            key = "tab"
+        "#;
+        let mut runner = Runner::new(&script(source));
+        let ticks =
+            run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
+        assert_eq!(ticks, 3, "un paso por tick");
+        assert_eq!(
+            stage.log,
+            vec!["views 24", "wheel 120 300 -600.5", "key Tab"]
+        );
+    }
+
+    #[test]
+    fn tick_wait_lets_that_many_ticks_go_by() {
+        let (mut stage, mut sink) = (FakeStage::new(), FakeSink::default());
+        let source = "[[step]]\ncapture = \"a\"\n[[step]]\nwait = 5\n[[step]]\ncapture = \"b\"\n[[step]]\nwait = 1\n[[step]]\ncapture = \"c\"\n";
+        let mut runner = Runner::new(&script(source));
+        let ticks =
+            run(&mut runner, &mut stage, &mut sink).unwrap_or_else(|e| unreachable!("{e:#}"));
+        assert_eq!(ticks, 1 + 5 + 1 + 1 + 1, "cada espera ocupa sus ticks");
+        assert_eq!(sink.saved, vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn wheel_on_nothing_is_an_error() {
+        let mut stage = FakeStage::new();
+        stage.hits = false;
+        let source =
+            "[[step]]\nwheel = { x = 10, y = 12.5, dy = -120 }\n[[step]]\ncapture = \"a\"\n";
+        let mut sink = FakeSink::default();
+        assert_eq!(
+            error_of(source, &mut stage, &mut sink),
+            "paso 1: la rueda en (10, 12.5) no movió nada"
+        );
+        assert_eq!(sink.saved, Vec::<String>::new());
+    }
+
+    #[test]
+    fn views_error_names_the_step() {
+        let mut stage = FakeStage::new();
+        stage.key_fails = true;
+        assert_eq!(
+            error_of(
+                "[[step]]\nviews = 2\n",
+                &mut stage,
+                &mut FakeSink::default()
+            ),
+            "paso 1: nombre repetido"
+        );
     }
 
     #[test]

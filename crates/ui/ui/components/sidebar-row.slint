@@ -39,6 +39,9 @@ export struct SidebarItem {
     // En el campo: renombra (true) o crea (false).
     renaming: bool,
     focus: RowFocus,
+    // Si la fila pide verse entera con el pedido, además del control con el
+    // foco (#78).
+    show: bool,
     // El número del pedido de foco: cambia en cada pedido, aunque pida el
     // mismo control. Los botones toman el foco cuando cambia (#76).
     focus-serial: int,
@@ -170,6 +173,48 @@ export component SidebarRow {
     accessible-expandable: root.is-view;
     accessible-expanded: root.item.open;
     accessible-action-default => { root.clicked(); }
+
+    // Con un pedido de app, la fila se desplaza hasta verse entera (#78):
+    // la que pide el foco y la que marca show. Slint ya desplaza hasta el
+    // control que toma el foco, pero no hasta lo que queda debajo (Subir y
+    // Bajar, el error, la lista para agregar). Sin pedido, como cuando
+    // Slint recrea las filas, no se mueve nada.
+    property <int> focus-serial: root.item.focus-serial;
+    property <bool> asks-reveal: root.item.show || root.item.focus != RowFocus.none;
+    // Las pasadas del temporizador desde el pedido.
+    property <int> reveal-pass;
+    function ask-reveal() {
+        if (root.asks-reveal) {
+            root.reveal-pass = 0;
+            reveal.running = true;
+        }
+    }
+    init => { root.ask-reveal(); }
+    changed focus-serial => { root.ask-reveal(); }
+
+    // Se difiere: el repeater crea las filas una a una y llama a init antes
+    // de crear las siguientes, así que el alto del contenido todavía está
+    // incompleto. Slint dispara una vez por pasada los temporizadores
+    // vencidos: en la primera se muestra la fila marcada (el final de la
+    // lista, el proyecto agregado, el error) y en la segunda la del foco.
+    // Si no cabe todo, gana el foco. Sin animación: la segunda pasada mide
+    // desde donde dejó la primera.
+    reveal := Timer {
+        interval: 0ms;
+        running: false;
+        triggered => {
+            root.reveal-pass += 1;
+            if (root.reveal-pass == 1 && root.item.show) {
+                root.ensure-visible(ScrollBehavior.instant);
+            }
+            if (root.reveal-pass >= 2) {
+                self.running = false;
+                if (root.item.focus != RowFocus.none) {
+                    root.ensure-visible(ScrollBehavior.instant);
+                }
+            }
+        }
+    }
 
     Rectangle {
         border-radius: Metrics.radius-6;
