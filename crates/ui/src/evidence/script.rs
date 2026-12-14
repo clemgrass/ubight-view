@@ -250,6 +250,9 @@ fn wheel(value: &Value) -> Result<Step> {
         Some(Value::Float(n)) => *n,
         Some(_) => f64::NAN,
     };
+    // Se valida ya en f32, lo que llega a Slint: un f64 enorme pasa a inf y
+    // uno diminuto, a 0.
+    let dy = dy as f32;
     if !(dy.is_finite() && dy != 0.0) {
         bail!("dy de wheel tiene que ser un número distinto de 0");
     }
@@ -258,7 +261,7 @@ fn wheel(value: &Value) -> Result<Step> {
             x: coordinate(table, "x", "wheel")?,
             y: coordinate(table, "y", "wheel")?,
         },
-        dy: dy as f32,
+        dy,
     })
 }
 
@@ -744,7 +747,8 @@ mod tests {
             error_of("[[step]]\nwheel = { x = -1, y = 1, dy = 1 }\n"),
             "paso 1: x de wheel tiene que ser un número de 0 o más"
         );
-        for value in ["0", "0.0", "\"1\"", "nan"] {
+        // 1e39 no cabe en f32 (llegaría como inf) y 1e-50 llegaría como 0.
+        for value in ["0", "0.0", "\"1\"", "nan", "1e39", "-1e39", "1e-50"] {
             assert_eq!(
                 error_of(&format!(
                     "[[step]]\nwheel = {{ x = 1, y = 1, dy = {value} }}\n"
