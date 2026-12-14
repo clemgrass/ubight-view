@@ -497,6 +497,32 @@ check secret_sin_archivos 0 "" -- "$root/scripts/no-expose-secret.sh" "$sec/vaci
 check secret_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-expose-secret.sh" "$sec/no-existe"
 check secret_sin_argumentos 1 "uso:" -- "$root/scripts/no-expose-secret.sh"
 check secret_acepta_este_repo 0 "" -- "$root/scripts/no-expose-secret.sh" "$root/crates"
+# Formas de leer el valor sin que expose_secret aparezca en un .rs revisado.
+nes() { "$root/scripts/no-expose-secret.sh" "$@"; }
+mkdir -p "$sec/mods/app/src/sub"
+printf '#[path = "sub/x.rs"]\nmod x;\ninclude!("generado.rs");\nconst A: &str = include_str!("../../datos.txt");\nlet path = "../otro";\n' \
+  >"$sec/mods/app/src/lib.rs"
+check secret_acepta_include_y_path_dentro_del_crate 0 "" -- nes "$sec/mods"
+mkdir -p "$sec/link/app/src" "$sec/link/auth/src" "$sec/linkdir/app" "$sec/linkdir/auth/src"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/link/auth/src/lib.rs"
+ln -s ../../auth/src/lib.rs "$sec/link/app/src/leer.rs"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/linkdir/auth/src/lib.rs"
+ln -s ../auth/src "$sec/linkdir/app/src"
+check secret_rechaza_symlink 1 "symlink" -- nes "$sec/link"
+check secret_rechaza_symlink_a_directorio 1 "app/src" -- nes "$sec/linkdir"
+for caso in 'include!("leer.txt");' 'include! ( "leer.in" );' 'std::include!("leer");' \
+  'include!(concat!(env!("OUT_DIR"), "/leer.rs"));' 'include!("../../auth/src/leer.rs");' \
+  'include!("/tmp/leer.rs");' 'include!(' 'include!("ok.rs"); include!("leer.txt");'; do
+  rm -rf "$sec/incl" && mkdir -p "$sec/incl/app/src"
+  echo "$caso" >"$sec/incl/app/src/lib.rs"
+  check "secret_rechaza_include $caso" 1 "include!" -- nes "$sec/incl"
+done
+for caso in '#[path = "../../auth/src/lib.rs"]' '#[path="../x.rs"]' '# [ path = "a/../../b.rs" ]' \
+  '#[cfg_attr(test, path = "../x.rs")]' '#[path = "/tmp/x.rs"]'; do
+  rm -rf "$sec/path" && mkdir -p "$sec/path/app/src"
+  printf '%s\nmod leer;\n' "$caso" >"$sec/path/app/src/lib.rs"
+  check "secret_rechaza_path $caso" 1 "#[path" -- nes "$sec/path"
+done
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
