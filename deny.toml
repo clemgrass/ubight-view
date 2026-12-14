@@ -1,4 +1,4 @@
-# Fronteras entre crates y licencias (0004, 0010).
+# Fronteras entre crates y licencias (0004, 0010, 0012).
 
 [graph]
 targets = ["x86_64-unknown-linux-gnu"]
@@ -37,6 +37,10 @@ allow = [
 # el 2026-12-10 solo para este crate.
 exceptions = [
   { allow = ["MPL-2.0"], crate = "option-ext" },
+  # webpki-roots trae los certificados raíz de Mozilla para rustls, la TLS de
+  # ureq (0003, #36). CDLA-Permissive-2.0 es una licencia permisiva de datos.
+  # Aprobado por el dueño el 2026-12-13 solo para este crate.
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]
@@ -44,7 +48,7 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-  { crate = "ureq", wrappers = ["github", "auth"], reason = "HTTP solo en github y auth (0004)" },
+  { crate = "ureq", wrappers = ["transport"], reason = "HTTP solo en transport (0012)" },
   { crate = "keyring", wrappers = ["auth"], reason = "El llavero solo en auth (0004)" },
   { crate = "eframe", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
   { crate = "slint", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
@@ -61,12 +65,14 @@ deny = [
   # Ningún renderer con GPU (0001).
   { crate = "i-slint-renderer-femtovg", reason = "Sin renderer con GPU (0001)" },
   { crate = "i-slint-renderer-skia", reason = "Sin renderer con GPU (0001)" },
-  # Fronteras entre crates propios (0004).
-  { crate = "app", wrappers = ["ui"], reason = "Solo ui usa app (0004)" },
-  { crate = "github", wrappers = ["app"], reason = "Solo app usa github (0004)" },
-  { crate = "store", wrappers = ["app"], reason = "Solo app usa store (0004)" },
-  { crate = "auth", wrappers = ["github"], reason = "Solo github usa auth (0004)" },
-  { crate = "domain", wrappers = ["github", "store", "app", "ui"], reason = "Solo github, store, app y ui usan domain (0004)" },
+  # Fronteras entre crates propios (0012). jira se suma a transport, auth y
+  # domain cuando exista el crate (#24): antes, el script de la CI falla.
+  { crate = "app", wrappers = ["ui"], reason = "Solo ui usa app (0012)" },
+  { crate = "github", wrappers = ["app"], reason = "Solo app usa github (0012)" },
+  { crate = "store", wrappers = ["app"], reason = "Solo app usa store (0012)" },
+  { crate = "transport", wrappers = ["auth", "github", "app"], reason = "Solo auth, github y app usan transport (0012)" },
+  { crate = "auth", wrappers = ["github", "app"], reason = "Solo github y app usan auth (0012)" },
+  { crate = "domain", wrappers = ["github", "store", "app", "ui"], reason = "Solo github, store, app y ui usan domain (0012)" },
 ]
 
 [sources]

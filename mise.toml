@@ -37,10 +37,11 @@ run = [
 ]
 
 [tasks.ci]
-description = "check, cargo-deny, build de release, mutation y lint de workflows"
+description = "check, cargo-deny, build de release, mutation, lectura de Secret y lint de workflows"
 depends = ["check"]
 run = [
   "scripts/check-wrappers.sh",
+  "scripts/no-expose-secret.sh crates",
   "cargo deny --locked check",
   "cargo build --locked --release --workspace",
   "scripts/no-evidence.sh target/release/ubight-view",
@@ -53,7 +54,7 @@ description = "Mide RSS y PSS en reposo: mise run ram -- BINARIO [ARGS]"
 run = "scripts/ram.sh"
 
 [tasks.smoke]
-description = "Prueba contra el GitHub real. Solo la corre el dueño"
+description = "Prueba contra GitHub y Jira reales. Solo la corre el dueño"
 run = "echo 'mise run smoke: pendiente del crate auth' >&2; exit 1"
 
 [tasks.changelog]
