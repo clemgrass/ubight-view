@@ -211,6 +211,63 @@ fn raw_backslash_is_rejected() {
     );
 }
 
+// Un segmento variable acepta solo los caracteres no reservados de RFC 3986:
+// A-Z a-z 0-9 . _ ~ -
+
+#[test]
+fn variable_segment_accepts_unreserved_characters() {
+    let url = format!("https://{HOST}/repos/Ana-demo_2.x~1/bandeja/actions/runs");
+    let (result, fake) = get(&url);
+    assert!(result.is_ok());
+    assert_eq!(urls(&fake), [url]);
+}
+
+#[test]
+fn variable_segment_rejects_everything_else() {
+    for owner in [
+        "%ef%bc%8e%ef%bc%8e",
+        "%c0%ae",
+        "%u002e",
+        "аdmin",
+        ".;x",
+        ";",
+        ".%20",
+        "%00",
+        "%0d%0a",
+        "%3F",
+        "%23",
+        "{x}",
+        "a\"b",
+        "a|b",
+        "a^b",
+        "a:b@c",
+        "a b",
+        "a+b",
+        "a=b",
+        "a,b",
+        "a!b",
+        "a$b",
+        "a'b",
+        "a(b)",
+        "a*b",
+    ] {
+        let url = format!("https://{HOST}/repos/{owner}/bandeja/actions/runs");
+        let (result, fake) = get(&url);
+        assert!(result.is_err(), "pasó {owner}");
+        assert!(fake.calls().is_empty(), "se envió {owner}");
+    }
+}
+
+#[test]
+fn rejected_variable_segment_that_parses_is_not_allowed() {
+    for owner in ["%c0%ae", ".;x", "%3F", "a:b@c", "a+b", "a(b)"] {
+        assert_rejected(
+            &format!("https://{HOST}/repos/{owner}/bandeja/actions/runs"),
+            Error::NotAllowed,
+        );
+    }
+}
+
 // Credencial
 
 #[test]

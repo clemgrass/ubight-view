@@ -149,8 +149,10 @@ fn is_unsafe(path: &str) -> bool {
         || UNSAFE_ENCODED.iter().any(|seq| lower.contains(seq))
 }
 
-/// Un segmento `{nombre}` calza con cualquier segmento no vacío distinto de
-/// `.`; uno fijo, con el mismo texto. Mismo número de segmentos.
+/// Un segmento `{nombre}` calza con un segmento de caracteres no reservados
+/// de RFC 3986 (`A-Z a-z 0-9 . _ ~ -`), no vacío y distinto de `.` y `..`.
+/// Sin `%XX`: una plantilla que necesite más lo declara (#14). Un segmento
+/// fijo calza con el mismo texto. Mismo número de segmentos.
 fn matches(template: &str, path: &str) -> bool {
     let mut wanted = template.split('/');
     let mut given = path.split('/');
@@ -160,7 +162,7 @@ fn matches(template: &str, path: &str) -> bool {
             (Some(want), Some(got)) => {
                 let variable = want.starts_with('{') && want.ends_with('}');
                 let ok = if variable {
-                    !got.is_empty() && got != "."
+                    is_variable_segment(got)
                 } else {
                     want == got
                 };
@@ -171,4 +173,13 @@ fn matches(template: &str, path: &str) -> bool {
             _ => return false,
         }
     }
+}
+
+fn is_variable_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
 }
