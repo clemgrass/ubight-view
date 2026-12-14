@@ -27,10 +27,6 @@ pub struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "lo usan las políticas concretas (#14)")
-    )]
     pub(crate) fn new(
         method: Method,
         url: &'a str,
