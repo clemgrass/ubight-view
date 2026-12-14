@@ -336,13 +336,18 @@ fn sixth_redirect_is_an_error() {
 #[test]
 fn secret_does_not_appear_in_errors() {
     let (fake, policy) = setup(Some(TOKEN));
+    // Uno por camino: rechazo antes de enviar, redirección afuera (la primera
+    // llamada es válida) y sin respuesta.
+    let rejected = policy.send(Method::Get, "https://evil.example/x", None);
     fake.respond(redirect(302, "https://evil.example/x"));
-    let errors = [
-        policy.send(Method::Get, "https://evil.example/x", None),
-        policy.send(Method::Get, RUNS, None),
-        policy.send(Method::Get, RUNS, None),
-    ]
-    .map(|result| result.unwrap_err());
+    let redirected = policy.send(Method::Get, RUNS, None);
+    assert_eq!(urls(&fake), [RUNS]);
+    let unanswered = policy.send(Method::Get, RUNS, None);
+    let errors = [rejected, redirected, unanswered].map(|result| result.unwrap_err());
+    assert_eq!(
+        errors,
+        [Error::NotAllowed, Error::NotAllowed, Error::Network]
+    );
     for error in &errors {
         assert!(!format!("{error:?}").contains(TOKEN));
         assert!(!error.to_string().contains(TOKEN));
