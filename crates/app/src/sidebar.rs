@@ -72,8 +72,9 @@ pub struct Row {
     /// El control de la fila que toma el foco del teclado.
     pub focus: Option<RowFocus>,
     /// Si la fila pide verse entera, además del control con el foco: el
-    /// campo con su error o el aviso de la lista vacía (#78). Dura lo mismo
-    /// que el pedido de foco y lleva su número.
+    /// campo con su error, el aviso de la lista vacía, el último proyecto de
+    /// la lista o el proyecto recién agregado (#78). Dura lo mismo que el
+    /// pedido de foco y lleva su número.
     pub show: bool,
     /// El número del pedido de foco, o 0 sin pedido. Cambia en cada pedido,
     /// aunque sea al mismo control de la misma fila: así la UI ve un cambio
@@ -116,6 +117,11 @@ enum Show {
     Naming,
     /// El aviso de que no hay proyectos para agregar.
     Note,
+    /// El último proyecto de la lista para agregar: así se ve la lista
+    /// entera, si cabe.
+    LastChoice,
+    /// El proyecto recién agregado.
+    Project { view: usize, project: usize },
 }
 
 /// Lo que se edita en el panel.
@@ -490,6 +496,7 @@ impl Sidebar {
             self.ask_show(Show::Note);
         } else {
             self.ask_focus(Focus::Editing);
+            self.ask_show(Show::LastChoice);
         }
         self.editing = Editing::Add {
             view,
@@ -565,6 +572,12 @@ impl Sidebar {
         self.open[view] = true;
         self.editing = Editing::Nothing;
         self.ask_focus(Focus::Add(view));
+        if added {
+            self.ask_show(Show::Project {
+                view,
+                project: self.views[view].projects.len() - 1,
+            });
+        }
         added
     }
 
@@ -738,6 +751,16 @@ impl Sidebar {
     fn shows(&self, entry: Entry) -> bool {
         match (self.show, entry) {
             (Some(Show::Naming), Entry::Naming) | (Some(Show::Note), Entry::Note) => true,
+            (Some(Show::LastChoice), Entry::Choice(i)) => {
+                matches!(&self.editing, Editing::Add { choices, .. } if i + 1 == choices.len())
+            }
+            (
+                Some(Show::Project { view, project }),
+                Entry::Project {
+                    view: v,
+                    project: p,
+                },
+            ) => view == v && project == p,
             _ => false,
         }
     }
@@ -1775,13 +1798,40 @@ mod tests {
     }
 
     #[test]
-    fn opening_an_empty_list_asks_to_show_the_note() {
+    fn opening_the_list_asks_to_show_its_last_project_or_the_note() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.toggle_adding(3, &crate::demo::snapshot());
+        assert_eq!(shown(&sidebar), ["  + demo/motor"]);
+
         let mut alone = Sidebar::new(vec![View {
             name: "Vacía".to_owned(),
             projects: Vec::new(),
         }]);
         alone.toggle_adding(3, &Snapshot::default());
         assert_eq!(shown(&alone), ["  (No hay proyectos conocidos todavía.)"]);
+    }
+
+    #[test]
+    fn choosing_a_project_asks_to_show_it() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.toggle_adding(3, &crate::demo::snapshot());
+        sidebar.forget_focus();
+
+        sidebar.choose(5);
+
+        assert_eq!(shown(&sidebar), ["  demo/bandeja"]);
+    }
+
+    #[test]
+    fn a_list_of_one_project_asks_to_show_and_focus_it() {
+        let mut sidebar = Sidebar::new(vec![View {
+            name: "Juegos".to_owned(),
+            projects: vec![repo("demo/bandeja"), repo("demo/motor")],
+        }]);
+
+        sidebar.toggle_adding(3, &crate::demo::snapshot());
+
+        assert_eq!(shown(&sidebar), ["  + DEMO @Main"]);
     }
 
     #[test]
@@ -1807,10 +1857,6 @@ mod tests {
         assert!(shown(&sidebar).is_empty());
         sidebar.enter_name("Consolas");
         assert!(shown(&sidebar).is_empty());
-        sidebar.toggle_adding(3, &snapshot);
-        assert!(shown(&sidebar).is_empty(), "abrir la lista");
-        sidebar.choose(4);
-        assert!(shown(&sidebar).is_empty(), "elegir un proyecto");
         sidebar.toggle_adding(3, &snapshot);
         sidebar.toggle_adding(3, &snapshot);
         assert!(shown(&sidebar).is_empty(), "cerrar la lista");

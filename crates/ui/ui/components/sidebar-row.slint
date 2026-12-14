@@ -181,8 +181,11 @@ export component SidebarRow {
     // Slint recrea las filas, no se mueve nada.
     property <int> focus-serial: root.item.focus-serial;
     property <bool> asks-reveal: root.item.show || root.item.focus != RowFocus.none;
+    // Las pasadas del temporizador desde el pedido.
+    property <int> reveal-pass;
     function ask-reveal() {
         if (root.asks-reveal) {
+            root.reveal-pass = 0;
             reveal.running = true;
         }
     }
@@ -191,13 +194,25 @@ export component SidebarRow {
 
     // Se difiere: el repeater crea las filas una a una y llama a init antes
     // de crear las siguientes, así que el alto del contenido todavía está
-    // incompleto.
+    // incompleto. Slint dispara una vez por pasada los temporizadores
+    // vencidos: en la primera se muestra la fila marcada (el final de la
+    // lista, el proyecto agregado, el error) y en la segunda la del foco.
+    // Si no cabe todo, gana el foco. Sin animación: la segunda pasada mide
+    // desde donde dejó la primera.
     reveal := Timer {
         interval: 0ms;
         running: false;
         triggered => {
-            self.running = false;
-            root.ensure-visible(ScrollBehavior.smooth);
+            root.reveal-pass += 1;
+            if (root.reveal-pass == 1 && root.item.show) {
+                root.ensure-visible(ScrollBehavior.instant);
+            }
+            if (root.reveal-pass >= 2) {
+                self.running = false;
+                if (root.item.focus != RowFocus.none) {
+                    root.ensure-visible(ScrollBehavior.instant);
+                }
+            }
         }
     }
 

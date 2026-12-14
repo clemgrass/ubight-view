@@ -152,7 +152,7 @@ wait = 8
 capture = "10-error-al-final"
 
 # Shift+Tab hasta el + de Vista 24, la última, y Enter: la lista para
-# agregar se abre debajo, con el foco en el primer proyecto.
+# agregar se abre debajo, entera si cabe, con el foco en el primer proyecto.
 [[step]]
 key = "backtab"
 
@@ -167,6 +167,17 @@ wait = 8
 
 [[step]]
 capture = "11-lista-al-final"
+
+# Enter sobre DEMO: se agrega a Vista 24, que se abre, y DEMO se ve debajo
+# de ella (caso 2 de la revisión).
+[[step]]
+key = "enter"
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "12-proyecto-agregado-a-la-vista"
 
 # Caso 1 de la revisión: el error queda abajo, la rueda sube y un clic en
 # Producto abre su carpeta. Eso recrea las filas, pero el panel no vuelve
