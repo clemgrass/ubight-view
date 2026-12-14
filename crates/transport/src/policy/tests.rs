@@ -3,19 +3,27 @@
 
 use std::sync::Arc;
 
-use super::{Policy, Route};
+use super::{Body, Param, Policy, Route};
+use crate::test_support::sample;
 use crate::{Error, FakeSender, Method, Response, Secret};
 
 const HOST: &str = "api.example.test";
 const TOKEN: &str = "valor-inventado-123";
 
 static ROUTES: &[Route] = &[
-    Route::get("/repos/{owner}/{repo}/actions/runs"),
+    Route::get("/repos/{owner}/{repo}/actions/runs")
+        .query(&[Param::optional("per_page"), Param::optional("after")]),
+    Route::get("/repos/{owner}/{repo}/secrets")
+        .query(&[Param::required("hide", "true"), Param::optional("after")]),
     Route::get("/user/installations"),
     Route::post("/graphql"),
+    Route::post("/solo-lectura").body(Body::GraphqlQuery),
 ];
 
+const READ_ONLY: &str = "https://api.example.test/solo-lectura";
+
 const RUNS: &str = "https://api.example.test/repos/ana-demo/bandeja/actions/runs";
+const SECRETS: &str = "https://api.example.test/repos/ana-demo/bandeja/secrets";
 const INSTALLATIONS: &str = "https://api.example.test/user/installations";
 const GRAPHQL: &str = "https://api.example.test/graphql";
 
@@ -87,6 +95,130 @@ fn query_string_is_not_part_of_the_template() {
 fn encoded_slash_in_query_passes() {
     let (result, _) = get(&format!("{RUNS}?after=a%2Fb"));
     assert!(result.is_ok());
+}
+
+// Query string (0014): claves cerradas por ruta, sin repetir, con valores
+// seguros, y los obligatorios exactos.
+
+#[test]
+fn listed_keys_pass_in_any_order() {
+    for query in [
+        "after=abc%3D&per_page=50",
+        "per_page=50",
+        "after=Ab-1_2.x~3",
+    ] {
+        let url = format!("{RUNS}?{query}");
+        let (result, fake) = get(&url);
+        assert!(result.is_ok(), "{query}");
+        assert_eq!(urls(&fake), [url]);
+    }
+}
+
+#[test]
+fn empty_value_passes() {
+    let (result, _) = get(&format!("{RUNS}?after=&per_page=50"));
+    assert!(result.is_ok());
+}
+
+#[test]
+fn route_without_keys_rejects_any_query() {
+    assert_rejected(&format!("{INSTALLATIONS}?per_page=1"), Error::NotAllowed);
+    let (fake, policy) = setup(Some(TOKEN));
+    let result = policy.send(Method::Post, &format!("{GRAPHQL}?x=1"), Some(b"{}"));
+    assert_eq!(result.err(), Some(Error::NotAllowed));
+    assert!(fake.calls().is_empty());
+}
+
+#[test]
+fn malformed_query_is_rejected() {
+    for query in [
+        "status=failure",
+        "after=a&after=b",
+        "per%5Fpage=1",
+        "PER_PAGE=1",
+        "after",
+        "after=a&per_page",
+        "",
+        "&",
+        "after=a&",
+        "&after=a",
+        "after=a&&per_page=1",
+        "=a",
+    ] {
+        assert_rejected(&format!("{RUNS}?{query}"), Error::NotAllowed);
+    }
+}
+
+#[test]
+fn unsafe_values_are_not_sent() {
+    for value in [
+        "%0d%0a", "%0D%0A", "%0a", "%00", "%1f", "%7F", "%09", "%G1", "%2", "%", "a+b", "a/b",
+        "a=b", "a,b", "a;b", "a:b", "a@b", "a!b", "a$b", "a'b", "a(b)", "a*b", "a?b", "a\"b",
+        "a{b}", "a|b", "a\\b", "a^b", "a`b", "a b", "a\r\nb", "á",
+    ] {
+        let url = format!("{RUNS}?after={value}");
+        let (result, fake) = get(&url);
+        assert!(result.is_err(), "pasó {value:?}");
+        assert!(fake.calls().is_empty(), "se envió {value:?}");
+    }
+}
+
+#[test]
+fn unsafe_value_that_parses_is_not_allowed() {
+    for value in ["%0d%0a", "%00", "%G1", "a+b", "a/b", "a=b", "a?b"] {
+        assert_rejected(&format!("{RUNS}?after={value}"), Error::NotAllowed);
+    }
+}
+
+#[test]
+fn required_param_passes_with_its_exact_value() {
+    for query in ["hide=true", "after=abc%3D&hide=true", "hide=true&after="] {
+        let url = format!("{SECRETS}?{query}");
+        let (result, fake) = get(&url);
+        assert!(result.is_ok(), "{query}");
+        assert_eq!(urls(&fake), [url]);
+    }
+}
+
+#[test]
+fn required_param_missing_or_different_is_rejected() {
+    for url in [
+        SECRETS.to_owned(),
+        format!("{SECRETS}?after=abc%3D"),
+        format!("{SECRETS}?hide=false"),
+        format!("{SECRETS}?hide="),
+        format!("{SECRETS}?hide"),
+        format!("{SECRETS}?hide=TRUE"),
+        format!("{SECRETS}?hide=%74rue"),
+        format!("{SECRETS}?hide=true&hide=true"),
+        format!("{SECRETS}?hide=true&hide=false"),
+        format!("{SECRETS}?hide=true&h%69de=false"),
+        format!("{SECRETS}?h%69de=true"),
+    ] {
+        assert_rejected(&url, Error::NotAllowed);
+    }
+}
+
+#[test]
+fn redirect_must_keep_the_required_param() {
+    let (fake, policy) = setup(Some(TOKEN));
+    fake.respond(redirect(302, "/repos/ana-demo/bandeja/secrets?after=x"));
+    fake.respond(ok());
+    let url = format!("{SECRETS}?hide=true");
+    let result = policy.send(Method::Get, &url, None);
+    assert_eq!(result.err(), Some(Error::NotAllowed));
+    assert_eq!(urls(&fake), [url]);
+}
+
+#[test]
+fn redirect_with_the_required_param_is_followed() {
+    let (fake, policy) = setup(Some(TOKEN));
+    let next = format!("{SECRETS}?hide=true&after=x");
+    fake.respond(redirect(302, &next));
+    fake.respond(ok());
+    let url = format!("{SECRETS}?hide=true");
+    assert!(policy.send(Method::Get, &url, None).is_ok());
+    assert_eq!(urls(&fake), [url, next]);
 }
 
 #[test]
@@ -266,6 +398,38 @@ fn rejected_variable_segment_that_parses_is_not_allowed() {
             Error::NotAllowed,
         );
     }
+}
+
+// Regla del cuerpo
+
+#[test]
+fn graphql_body_rule_passes_a_query() {
+    let (fake, policy) = setup(Some(TOKEN));
+    fake.respond(ok());
+    let result = policy.send(Method::Post, READ_ONLY, Some(br#"{"query":"query { a }"}"#));
+    assert!(result.is_ok());
+    assert_eq!(urls(&fake), [READ_ONLY]);
+}
+
+#[test]
+fn graphql_body_rule_rejects_a_mutation_before_sending() {
+    let mutation = sample(r#"{"query":"<mutation> { a }"}"#);
+    for body in [Some(mutation.as_bytes()), Some(&b""[..]), None] {
+        let (fake, policy) = setup(Some(TOKEN));
+        fake.respond(ok());
+        let result = policy.send(Method::Post, READ_ONLY, body);
+        assert_eq!(result.err(), Some(Error::GraphqlNotAllowed));
+        assert!(fake.calls().is_empty());
+    }
+}
+
+#[test]
+fn any_body_rule_does_not_look_at_the_body() {
+    let (fake, policy) = setup(Some(TOKEN));
+    fake.respond(ok());
+    let body = sample(r#"{"query":"<mutation> { a }"}"#);
+    let result = policy.send(Method::Post, GRAPHQL, Some(body.as_bytes()));
+    assert!(result.is_ok());
 }
 
 // Credencial

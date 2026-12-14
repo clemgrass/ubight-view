@@ -9,6 +9,8 @@ pub enum Error {
     NotAllowed,
     #[error("la ruta trae una secuencia no permitida")]
     UnsafePath,
+    #[error("la consulta GraphQL no está permitida")]
+    GraphqlNotAllowed,
     #[error("la redirección no está permitida")]
     Redirect,
     #[error("demasiadas redirecciones")]
