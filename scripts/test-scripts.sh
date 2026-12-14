@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
 # no-token-env.sh, ram.sh, contraste.sh, no-magic-numbers.sh, no-evidence.sh,
-# check-release-tag.sh y cliff.toml. Al final corre los de scripts/sondas/
+# check-release-tag.sh, no-expose-secret.sh y cliff.toml. Al final corre los de scripts/sondas/
 # (test-sondas.sh) y los del hook de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
@@ -477,6 +477,65 @@ cliff_current() {
 }
 check_out cliff_current_titulo 0 "## [0.0.1] - " -- cliff_current
 check_out cliff_current_lista_cambios 0 "- agregar barra (#1)" -- cliff_current
+
+# no-expose-secret.sh: el valor de un Secret se lee solo en auth y transport (0012).
+sec="$work/secret"
+mkdir -p "$sec/ok/auth/src" "$sec/ok/transport/src" "$sec/ok/app/src" "$sec/ok/app/docs"
+echo 'fn guardar(s: &Secret) { llavero(s.expose_secret()); }' >"$sec/ok/auth/src/lib.rs"
+echo 'fn cabecera(s: &Secret) -> String { s.expose_secret().to_owned() }' >"$sec/ok/transport/src/lib.rs"
+echo 'fn mover(s: Secret) -> Secret { s }' >"$sec/ok/app/src/lib.rs"
+echo 'expose_secret solo en auth y transport' >"$sec/ok/app/docs/nota.md"
+mkdir -p "$sec/app/app/src" "$sec/tests/github/tests" "$sec/prefijo/transport-extra/src" "$sec/vacio"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/app/app/src/lib.rs"
+echo 'fn leer(s: &Secret) -> &str { Secret::expose_secret(s) }' >"$sec/tests/github/tests/a.rs"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/prefijo/transport-extra/src/lib.rs"
+check secret_acepta_auth_y_transport 0 "" -- "$root/scripts/no-expose-secret.sh" "$sec/ok"
+check secret_rechaza_app 1 "app/src/lib.rs" -- "$root/scripts/no-expose-secret.sh" "$sec/app"
+check secret_rechaza_tests_de_otro_crate 1 "github/tests/a.rs" -- "$root/scripts/no-expose-secret.sh" "$sec/tests"
+check secret_rechaza_crate_con_prefijo 1 "transport-extra" -- "$root/scripts/no-expose-secret.sh" "$sec/prefijo"
+check secret_sin_archivos 0 "" -- "$root/scripts/no-expose-secret.sh" "$sec/vacio"
+check secret_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-expose-secret.sh" "$sec/no-existe"
+check secret_sin_argumentos 1 "uso:" -- "$root/scripts/no-expose-secret.sh"
+check secret_acepta_este_repo 0 "" -- "$root/scripts/no-expose-secret.sh" "$root/crates"
+# Formas de leer el valor sin que expose_secret aparezca en un .rs revisado.
+nes() { "$root/scripts/no-expose-secret.sh" "$@"; }
+mkdir -p "$sec/mods/app/src/sub"
+printf '#[path = "sub/x.rs"]\nmod x;\ninclude!("generado.rs");\nconst A: &str = include_str!("../../datos.txt");\nlet path = "../otro";\n' \
+  >"$sec/mods/app/src/lib.rs"
+check secret_acepta_include_y_path_dentro_del_crate 0 "" -- nes "$sec/mods"
+mkdir -p "$sec/link/app/src" "$sec/link/auth/src" "$sec/linkdir/app" "$sec/linkdir/auth/src"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/link/auth/src/lib.rs"
+ln -s ../../auth/src/lib.rs "$sec/link/app/src/leer.rs"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/linkdir/auth/src/lib.rs"
+ln -s ../auth/src "$sec/linkdir/app/src"
+check secret_rechaza_symlink 1 "symlink" -- nes "$sec/link"
+check secret_rechaza_symlink_a_directorio 1 "app/src" -- nes "$sec/linkdir"
+for caso in 'include!("leer.txt");' 'include! ( "leer.in" );' 'std::include!("leer");' \
+  'include!(concat!(env!("OUT_DIR"), "/leer.rs"));' 'include!("../../auth/src/leer.rs");' \
+  'include!("/tmp/leer.rs");' 'include!(' 'include!("ok.rs"); include!("leer.txt");'; do
+  rm -rf "$sec/incl" && mkdir -p "$sec/incl/app/src"
+  echo "$caso" >"$sec/incl/app/src/lib.rs"
+  check "secret_rechaza_include $caso" 1 "include!" -- nes "$sec/incl"
+done
+for caso in '#[path = "../../auth/src/lib.rs"]' '#[path="../x.rs"]' '# [ path = "a/../../b.rs" ]' \
+  '#[cfg_attr(test, path = "../x.rs")]' '#[path = "/tmp/x.rs"]'; do
+  rm -rf "$sec/path" && mkdir -p "$sec/path/app/src"
+  printf '%s\nmod leer;\n' "$caso" >"$sec/path/app/src/lib.rs"
+  check "secret_rechaza_path $caso" 1 "#[path" -- nes "$sec/path"
+done
+# unsafe permite leer un Secret sin nombrar expose_secret. El workspace lo
+# niega con deny; el script atrapa el allow que lo saltaría (0012, #36).
+for caso in 'unsafe { leer() }' 'unsafe{ leer() }' 'unsafe fn leer() {}' 'unsafe impl Send for A {}' \
+  'pub unsafe extern "C" fn leer() {}' '#[allow(unsafe_code)]' '#![allow(unsafe_code)]' \
+  '#[expect(unsafe_code)]' '#[warn(unsafe_code)]' '#[allow(dead_code, unsafe_code)]'; do
+  rm -rf "$sec/unsafe" && mkdir -p "$sec/unsafe/app/src"
+  echo "$caso" >"$sec/unsafe/app/src/lib.rs"
+  check "secret_rechaza_unsafe $caso" 1 "unsafe" -- nes "$sec/unsafe"
+done
+mkdir -p "$sec/parecidos/transport/src"
+printf 'fn is_unsafe(p: &str) -> bool { false }\nlet unsafe_path = Error::UnsafePath;\nconst UNSAFE_ENCODED: u8 = 0;\n' \
+  >"$sec/parecidos/transport/src/lib.rs"
+check secret_acepta_identificadores_con_unsafe 0 "" -- nes "$sec/parecidos"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
