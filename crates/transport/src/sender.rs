@@ -58,7 +58,7 @@ impl<'a> Request<'a> {
         self.bearer.is_some()
     }
 
-    pub fn body(&self) -> Option<&[u8]> {
+    pub(crate) fn body(&self) -> Option<&[u8]> {
         self.body
     }
 
@@ -117,6 +117,25 @@ impl fmt::Debug for Response {
 
 /// Envía una petición ya revisada. No sigue redirecciones: las sigue la
 /// política. Lo implementan `Transport` (ureq) y `FakeSender` (feature `fake`).
-pub trait Sender: Send + Sync {
+///
+/// Otro crate no puede implementarlo: recibiría la petición, con su cuerpo.
+///
+/// ```compile_fail
+/// struct Mine;
+/// impl transport::Sender for Mine {
+///     fn send(
+///         &self,
+///         _: &transport::Request<'_>,
+///     ) -> Result<transport::Response, transport::Error> {
+///         Err(transport::Error::Network)
+///     }
+/// }
+/// ```
+pub trait Sender: sealed::Sealed + Send + Sync {
     fn send(&self, request: &Request<'_>) -> Result<Response, Error>;
+}
+
+/// Sella `Sender`: solo los tipos de este crate implementan `Sealed`.
+pub(crate) mod sealed {
+    pub trait Sealed {}
 }

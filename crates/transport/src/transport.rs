@@ -38,6 +38,8 @@ impl Default for Transport {
     }
 }
 
+impl crate::sender::sealed::Sealed for Transport {}
+
 impl Sender for Transport {
     fn send(&self, request: &Request<'_>) -> Result<Response, Error> {
         let bearer = request

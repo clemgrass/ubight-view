@@ -44,6 +44,8 @@ impl FakeSender {
     }
 }
 
+impl crate::sender::sealed::Sealed for FakeSender {}
+
 impl Sender for FakeSender {
     fn send(&self, request: &Request<'_>) -> Result<Response, Error> {
         self.calls
