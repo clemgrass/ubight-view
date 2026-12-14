@@ -122,8 +122,9 @@ fn is_name_byte(byte: u8) -> bool {
 }
 
 /// Salta el string que empieza en `start` y devuelve dónde sigue. `None` si
-/// no termina. Un string normal no cruza líneas y escapa con `\`; un block
-/// string (`"""`) termina en el primer `"""` que no sea `\"""`.
+/// no termina o trae un escape inválido. Un string normal no cruza líneas y
+/// escapa con `\` (ver [`escape_len`]); un block string (`"""`) termina en el
+/// primer `"""` que no sea `\"""`.
 fn skip_string(bytes: &[u8], start: usize) -> Option<usize> {
     let rest = bytes.get(start..)?;
     if rest.starts_with(b"\"\"\"") {
@@ -146,10 +147,25 @@ fn skip_string(bytes: &[u8], start: usize) -> Option<usize> {
     loop {
         match bytes.get(j)? {
             b'"' => return Some(j + 1),
-            b'\\' => j += 2,
+            b'\\' => j += escape_len(bytes.get(j + 1..)?)?,
             b'\n' | b'\r' => return None,
             _ => j += 1,
         }
+    }
+}
+
+/// El largo de un escape de un string normal, contando el `\`, con `after`
+/// lo que viene después del `\`. Valen `" \ / b f n r t` y `u` con cuatro
+/// dígitos hexadecimales. Cualquier otro (un salto de línea incluido) es
+/// `None`: el string no es válido.
+fn escape_len(after: &[u8]) -> Option<usize> {
+    match after.first()? {
+        b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => Some(2),
+        b'u' => {
+            let digits = after.get(1..5)?;
+            digits.iter().all(u8::is_ascii_hexdigit).then_some(6)
+        }
+        _ => None,
     }
 }
 

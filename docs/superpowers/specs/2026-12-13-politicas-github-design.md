@@ -117,7 +117,7 @@ Un lexer mínimo recorre el documento:
 
 1. Solo ASCII imprimible, tab, LF y CR. Cualquier otro byte rechaza el documento. Así no hay BOM, espacios Unicode ni separadores de línea que otro lexer lea distinto.
 2. Se saltan espacios, comas y comentarios (`#` hasta LF o CR).
-3. Un string (`"…"` con `\` de escape, sin salto de línea) o un block string (`"""…"""`, con `\"""`) es un token. Sus llaves y su `#` no cuentan.
+3. Un string (`"…"` sin salto de línea; tras `\` solo `" \ / b f n r t` o `u` con cuatro dígitos hexadecimales) o un block string (`"""…"""`, con `\"""`) es un token. Sus llaves y su `#` no cuentan.
 4. Se cuentan llaves y paréntesis. Con los dos en cero, el primer token de cada definición tiene que ser la palabra `query` o `{`. Cualquier otro rechaza: `mutation`, `subscription`, `Mutation`, `fragment`, `schema`, un string de descripción u otro símbolo.
 5. La definición termina cuando la llave que cierra deja los dos contadores en cero.
 6. Al final: al menos una definición, contadores en cero y ningún string ni definición abierta. Si no, rechaza.

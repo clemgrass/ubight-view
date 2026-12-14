@@ -126,8 +126,30 @@ fn malformed_documents_are_rejected() {
         "query { a(x: \"a\rb\") }",
         "query { a(x: \"\"\"abc) }",
         "query { a(x: \"abc\\",
+        // Un escape inválido: el string no cruza líneas ni acepta otra letra.
+        "query { a(x: \"\\\n\") }",
+        "query { a(x: \"\\\r\") }",
+        "query { a(x: \"\\\r\n\") } mutation { b }",
+        "query { a(x: \"\\q\") }",
+        "query { a(x: \"\\U0041\") }",
+        "query { a(x: \"\\ \") }",
+        "query { a(x: \"<u>12\") }",
+        "query { a(x: \"<u>12G4\") }",
+        "query { a(x: \"<u>{41}\") }",
+        "query { a(x: \"<u>",
     ] {
-        assert!(!is_read_only(document), "{document:?}");
+        let document = sample(document);
+        assert!(!is_read_only(&document), "{document:?}");
+    }
+}
+
+#[test]
+fn valid_escapes_pass() {
+    for escape in [
+        "\\\"", "\\\\", "\\/", "\\b", "\\f", "\\n", "\\r", "\\t", "<u>0041", "<u>aF09",
+    ] {
+        let document = sample(&format!("query {{ a(x: \"x{escape}y\") }}"));
+        assert!(is_read_only(&document), "{document:?}");
     }
 }
 
