@@ -111,9 +111,9 @@ impl Policy {
         }
     }
 
-    /// Las reglas de 0012, en orden: URL bien formada, HTTPS sin usuario ni
-    /// puerto, el host exacto, ruta sin secuencias peligrosas y una ruta de la
-    /// lista con ese método.
+    /// Las reglas de 0012, en orden: URL bien formada, HTTPS, la autoridad
+    /// igual al host (sin usuario ni puerto, ni siquiera vacío), ruta sin
+    /// secuencias peligrosas y una ruta de la lista con ese método.
     fn check(&self, method: Method, url: &str) -> Result<(), Error> {
         if url.contains('#') {
             return Err(Error::InvalidUrl);
@@ -122,11 +122,7 @@ impl Policy {
         let (Some(scheme), Some(authority)) = (uri.scheme(), uri.authority()) else {
             return Err(Error::InvalidUrl);
         };
-        if *scheme != Scheme::HTTPS
-            || authority.as_str().contains('@')
-            || authority.port().is_some()
-            || authority.host() != self.host
-        {
+        if *scheme != Scheme::HTTPS || authority.as_str() != self.host {
             return Err(Error::NotAllowed);
         }
         let path = uri.path();

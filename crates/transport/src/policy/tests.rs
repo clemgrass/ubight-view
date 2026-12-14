@@ -143,6 +143,7 @@ fn other_host_is_rejected() {
 fn scheme_port_and_user_are_rejected() {
     for url in [
         "http://api.example.test/user/installations",
+        "https://api.example.test:/user/installations",
         "https://api.example.test:443/user/installations",
         "https://api.example.test:8443/user/installations",
         "https://ana-demo@api.example.test/user/installations",
@@ -266,6 +267,14 @@ fn redirect_outside_the_policy_is_not_sent() {
     for (location, want) in [
         ("https://evil.example/user/installations", Error::NotAllowed),
         ("//evil.example/user/installations", Error::InvalidUrl),
+        (
+            "https://api.example.test:/user/installations",
+            Error::NotAllowed,
+        ),
+        (
+            "https://ana-demo@api.example.test/user/installations",
+            Error::NotAllowed,
+        ),
         (
             "http://api.example.test/user/installations",
             Error::NotAllowed,
