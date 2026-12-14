@@ -160,6 +160,10 @@ fn body_that_is_not_a_single_query_is_rejected() {
     for body in [
         r#"{"query":"mutation { a }"}"#,
         r#"{"query":"query { a }","query":"mutation { b }"}"#,
+        // La repetición se rechaza sola, gane la primera o la última.
+        r#"{"query":"mutation { b }","query":"query { a }"}"#,
+        r#"{"query":"query { a }","query":"query { b }"}"#,
+        r#"{"query":"query { a }","variables":{},"variables":{}}"#,
         r#"{"query":"query { a }","operationName":"A"}"#,
         r#"{"query":"query { a }","extensions":{}}"#,
         r#"{"Query":"query { a }"}"#,
