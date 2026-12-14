@@ -523,6 +523,19 @@ for caso in '#[path = "../../auth/src/lib.rs"]' '#[path="../x.rs"]' '# [ path = 
   printf '%s\nmod leer;\n' "$caso" >"$sec/path/app/src/lib.rs"
   check "secret_rechaza_path $caso" 1 "#[path" -- nes "$sec/path"
 done
+# unsafe permite leer un Secret sin nombrar expose_secret. El workspace lo
+# niega con deny; el script atrapa el allow que lo saltaría (0012, #36).
+for caso in 'unsafe { leer() }' 'unsafe{ leer() }' 'unsafe fn leer() {}' 'unsafe impl Send for A {}' \
+  'pub unsafe extern "C" fn leer() {}' '#[allow(unsafe_code)]' '#![allow(unsafe_code)]' \
+  '#[expect(unsafe_code)]' '#[warn(unsafe_code)]' '#[allow(dead_code, unsafe_code)]'; do
+  rm -rf "$sec/unsafe" && mkdir -p "$sec/unsafe/app/src"
+  echo "$caso" >"$sec/unsafe/app/src/lib.rs"
+  check "secret_rechaza_unsafe $caso" 1 "unsafe" -- nes "$sec/unsafe"
+done
+mkdir -p "$sec/parecidos/transport/src"
+printf 'fn is_unsafe(p: &str) -> bool { false }\nlet unsafe_path = Error::UnsafePath;\nconst UNSAFE_ENCODED: u8 = 0;\n' \
+  >"$sec/parecidos/transport/src/lib.rs"
+check secret_acepta_identificadores_con_unsafe 0 "" -- nes "$sec/parecidos"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"

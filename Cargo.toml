@@ -17,6 +17,13 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Sin unsafe en los crates propios: con unsafe se lee un Secret sin llamar a
+# expose_secret (0012, #36). deny y no forbid: el código que genera Slint en
+# ui lleva allow(unsafe_code). scripts/no-expose-secret.sh falla si un .rs de
+# crates/ tiene unsafe o baja este lint.
+[workspace.lints.rust]
+unsafe_code = "deny"
+
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"

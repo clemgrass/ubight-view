@@ -8,8 +8,9 @@
 # - un symlink bajo CRATES (grep -r no los sigue);
 # - include! de algo que no es un .rs del mismo crate (un .txt, una ruta con
 #   .. o absoluta, o una expresión como concat!);
-# - #[path] con .. o absoluto, que carga un módulo de fuera del crate.
-# Un comentario que nombra expose_secret, include! o #[path] también falla:
+# - #[path] con .. o absoluto, que carga un módulo de fuera del crate;
+# - unsafe, o un allow, expect o warn de unsafe_code.
+# Un comentario que nombra expose_secret, include!, #[path] o "unsafe " falla:
 # es un falso positivo aceptado.
 set -euo pipefail
 
@@ -48,6 +49,13 @@ bad_includes+="$(grep -F '..' <<<"$includes" || true)"
 # Un #[path] (también dentro de cfg_attr) no sale del crate.
 paths="$(search '^\s*#!?\s*\[.*\bpath\s*=\s*"(/|[^"]*\.\.)')"
 [[ -z "$paths" ]] || fail "#[path] no puede apuntar fuera del crate (.. o ruta absoluta):" "$paths"
+
+# Con unsafe se lee un Secret sin nombrar expose_secret. El workspace niega
+# unsafe_code con deny (no forbid: el código que genera Slint en target/ lo
+# permite); aquí falla la palabra unsafe y cualquier allow, expect o warn que
+# baje ese lint. Identificadores como is_unsafe o UnsafePath no cuentan.
+unsafe_uses="$(search '(^|[^A-Za-z0-9_])unsafe(\s|\{)|(allow|expect|warn)\s*\([^)]*\bunsafe_code\b')"
+[[ -z "$unsafe_uses" ]] || fail "no se acepta unsafe ni bajar el lint unsafe_code (0012):" "$unsafe_uses"
 
 found="$(grep -rlF --include='*.rs' -- expose_secret .)" || [[ $? -eq 1 ]]
 bad="$(grep -vE '^\./(auth|transport)/' <<<"$found" | sed '/^$/d' || true)"

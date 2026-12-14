@@ -65,10 +65,11 @@ El query string no se revisa aquí; 0014 lo suma en #14.
 - Cierra las formas de meter código que su grep no ve:
   - un symlink bajo `crates/`;
   - un `include!` que no es `include!("ruta.rs")` relativo y sin `..` (otro tipo de archivo, ruta absoluta, `..` o una expresión como `concat!`);
-  - un `#[path]` con `..` o absoluto, también dentro de `cfg_attr`.
-- Falso positivo aceptado: un comentario que nombra `expose_secret`, `include!` o `#[path]` también falla.
+  - un `#[path]` con `..` o absoluto, también dentro de `cfg_attr`;
+  - la palabra `unsafe` (seguida de espacio o `{`) y cualquier `allow`, `expect` o `warn` de `unsafe_code`. Identificadores como `is_unsafe` o `UnsafePath` no cuentan.
+- Falso positivo aceptado: un comentario que nombra `expose_secret`, `include!`, `#[path]` o "unsafe " también falla.
+- **`unsafe`:** permite leer un `Secret` sin nombrar el método. El `Cargo.toml` raíz pone `unsafe_code = "deny"` en el workspace, y el script cierra el `allow` que lo saltaría (decisión del dueño, 2026-12-13). No es `forbid` porque el código que genera Slint en `ui` (en `target/`) lleva `#[allow(unsafe_code)]`, y con `forbid` no compila.
 - **Lo que el script no ve, y se revisa a mano en cada PR de la zona del token:** una función pública de `auth` o `transport` que devuelva el valor de un `Secret` (o una copia) deja leerlo desde otro crate sin nombrar `expose_secret`.
-- `unsafe` también permite leerlo sin nombrar el método. `unsafe_code = "forbid"` en el workspace no compila: el código que genera Slint en `ui` lleva `#[allow(unsafe_code)]`. Queda pendiente de una decisión del orquestador.
 
 ## Dependencia: ficha de `ureq`
 

@@ -21,4 +21,5 @@ Spec: `docs/superpowers/specs/2026-12-13-transport-design.md`. TDD: el test prim
 14. `Transport` sin proxy, con un test en otro proceso.
 15. `no-expose-secret.sh`: symlinks, `include!` y `#[path]`.
 16. Spec al día con las decisiones del dueño y la ficha completa de `ureq`.
-17. `mise run ci`.
+17. `unsafe_code = "deny"` en el workspace y `unsafe` en `no-expose-secret.sh`.
+18. `mise run ci`.
