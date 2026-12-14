@@ -94,7 +94,20 @@ Lo revisa la política al comparar el cuerpo del POST con la regla de la ruta (`
 - `operationName`, `extensions` u otra clave se rechazan: la V1 no las usa;
 - un arreglo (lote de consultas) o JSON inválido se rechaza.
 
-`serde` y `serde_json` ya están en el workspace (`store`) y en la lista de 0019. No suman crates a `Cargo.lock`.
+`serde` y `serde_json` ya están en el workspace (`store`) y en la lista de 0019. No suman crates a `Cargo.lock`: solo dos líneas en las dependencias de `transport`.
+
+Ficha (leída en `Cargo.lock` y en los `Cargo.toml` de los paquetes, 2026-12-13):
+
+| Crate | Versión | Licencia | `build.rs` o proc-macro |
+|---|---|---|---|
+| serde (feature `derive`) | 1.0.229 | MIT OR Apache-2.0 | `build.rs` |
+| serde_core | 1.0.229 | MIT OR Apache-2.0 | `build.rs` |
+| serde_derive | 1.0.229 | MIT OR Apache-2.0 | proc-macro |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 | `build.rs` |
+
+- Son las versiones que ya usa `store`. Si son la última release no se revisó hoy (no verificado); las actualiza Dependabot.
+- Alternativas: un lector de JSON a mano en `transport` (más código en la zona del token) o que `transport` arme el cuerpo con `query` y `variables` por separado (igual pide escribir JSON y validar `variables`). La más estándar es `serde_json`.
+- RAM: `ui` todavía no enlaza `transport`, así que no cambia. Se mide en #16 (spec del #36).
 
 ### El documento
 
