@@ -108,6 +108,10 @@ export component Sidebar inherits Rectangle {
         // defecto: con el mínimo, el título "MIS VISTAS" (sin alto mínimo)
         // queda aplastado cuando no cabe todo.
         content-height: max(open-rows.preferred-height, self.visible-height);
+        // Solo vertical: con el ancho mínimo del contenido, una palabra larga
+        // en la pregunta de borrar ensanchaba las filas y salía una barra
+        // horizontal. Así el texto se corta o se envuelve, como antes.
+        content-width: self.visible-width;
 
         open-rows := VerticalLayout {
             padding-bottom: Metrics.space-10;
@@ -133,6 +137,7 @@ export component Sidebar inherits Rectangle {
         y: root.rows-top;
         height: root.height - root.rows-top;
         content-height: max(folded-rows.preferred-height, self.visible-height);
+        content-width: self.visible-width;
 
         folded-rows := VerticalLayout {
             padding-bottom: Metrics.space-10;
