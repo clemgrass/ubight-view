@@ -20,7 +20,7 @@ struct GraphqlBody {
 }
 
 /// Si el cuerpo es un JSON con un documento GraphQL de solo lectura. Los
-/// escapes de JSON (`m`) ya vienen decodificados al mirar el documento.
+/// escapes de JSON (`\u006d`) ya vienen decodificados al mirar el documento.
 pub(crate) fn is_read_only_body(body: &[u8]) -> bool {
     serde_json::from_slice::<GraphqlBody>(body).is_ok_and(|body| is_read_only(&body.query))
 }

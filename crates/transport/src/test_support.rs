@@ -5,7 +5,7 @@
 /// - `<mutation>` pasa a ser la palabra clave. `scripts/no-mutation.sh` (CI)
 ///   falla con un string de Rust que empieza con ella, y estos tests la usan
 ///   como ejemplo de lo que se rechaza.
-/// - `<u>` pasa a ser `\u`, el inicio de un escape de JSON (`<u>006d` es `m`).
+/// - `<u>` pasa a ser `\u`, el inicio de un escape de JSON (`<u>006d` es el escape de `m`).
 pub(crate) fn sample(text: &str) -> String {
     text.replace("<mutation>", concat!("muta", "tion"))
         .replace("<u>", concat!('\\', "u"))
