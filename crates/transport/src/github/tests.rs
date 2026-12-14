@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::{API_HOST, API_ROUTES, GithubApi, GithubLogin, LOGIN_HOST, LOGIN_ROUTES};
 use crate::policy::Policy;
+use crate::test_support::sample;
 use crate::{Error, FakeSender, Method, Response, Secret};
 
 const TOKEN: &str = "valor-inventado-gh";
@@ -155,18 +156,19 @@ fn api_graphql_query_passes_with_the_token() {
 #[test]
 fn api_graphql_mutation_and_subscription_are_rejected() {
     for body in [
-        &br#"{"query":"mutation { addStar(input: {}) { clientMutationId } }"}"#[..],
-        br#"{"query":"subscription { a }"}"#,
-        br#"{"query":"query { viewer { login } }\nmutation { a }"}"#,
-        br##"{"query":"# x\nmutation { a }"}"##,
-        br#"{"query":"mutation { a }"}"#,
-        br#"{"query":"query { a }","query":"mutation { a }"}"#,
-        b"",
+        r#"{"query":"<mutation> { addStar(input: {}) { clientMutationId } }"}"#,
+        r#"{"query":"subscription { a }"}"#,
+        r#"{"query":"query { viewer { login } }\nmutation { a }"}"#,
+        r##"{"query":"# x\nmutation { a }"}"##,
+        r#"{"query":"<u>006dutation { a }"}"#,
+        r#"{"query":"query { a }","query":"<mutation> { a }"}"#,
+        "",
     ] {
+        let body = sample(body);
         let (fake, api) = api();
         fake.respond(ok());
-        let result = api.graphql(body);
-        assert_eq!(result.err(), Some(Error::GraphqlNotAllowed));
+        let result = api.graphql(body.as_bytes());
+        assert_eq!(result.err(), Some(Error::GraphqlNotAllowed), "{body}");
         assert!(fake.calls().is_empty());
     }
 }

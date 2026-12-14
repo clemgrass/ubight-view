@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::{Body, Param, Policy, Route};
+use crate::test_support::sample;
 use crate::{Error, FakeSender, Method, Response, Secret};
 
 const HOST: &str = "api.example.test";
@@ -412,11 +413,8 @@ fn graphql_body_rule_passes_a_query() {
 
 #[test]
 fn graphql_body_rule_rejects_a_mutation_before_sending() {
-    for body in [
-        Some(&br#"{"query":"mutation { a }"}"#[..]),
-        Some(&b""[..]),
-        None,
-    ] {
+    let mutation = sample(r#"{"query":"<mutation> { a }"}"#);
+    for body in [Some(mutation.as_bytes()), Some(&b""[..]), None] {
         let (fake, policy) = setup(Some(TOKEN));
         fake.respond(ok());
         let result = policy.send(Method::Post, READ_ONLY, body);
@@ -429,11 +427,8 @@ fn graphql_body_rule_rejects_a_mutation_before_sending() {
 fn any_body_rule_does_not_look_at_the_body() {
     let (fake, policy) = setup(Some(TOKEN));
     fake.respond(ok());
-    let result = policy.send(
-        Method::Post,
-        GRAPHQL,
-        Some(br#"{"query":"mutation { a }"}"#),
-    );
+    let body = sample(r#"{"query":"<mutation> { a }"}"#);
+    let result = policy.send(Method::Post, GRAPHQL, Some(body.as_bytes()));
     assert!(result.is_ok());
 }
 

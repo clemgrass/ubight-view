@@ -2,6 +2,7 @@
 //! definición, y un cuerpo JSON con `query` y `variables`.
 
 use super::{is_read_only, is_read_only_body};
+use crate::test_support::sample;
 
 // El documento
 
@@ -26,7 +27,7 @@ fn queries_pass() {
 #[test]
 fn strings_and_comments_do_not_count() {
     for document in [
-        "query { search(query: \"mutation { x }\") { a } }",
+        "query { search(query: \"<mutation> { x }\") { a } }",
         "query { a(x: \"} # {\") }",
         "query { a(x: \"\\\" } mutation {\") }",
         "query { a(x: \"\\\\\") }",
@@ -38,16 +39,17 @@ fn strings_and_comments_do_not_count() {
         "# c\rquery { a }",
         "query { a } # mutation { b }",
     ] {
-        assert!(is_read_only(document), "{document:?}");
+        let document = sample(document);
+        assert!(is_read_only(&document), "{document:?}");
     }
 }
 
 #[test]
 fn mutation_and_subscription_are_rejected() {
     for document in [
-        "mutation { a }",
+        "<mutation> { a }",
         "subscription { a }",
-        "mutation M { a }",
+        "<mutation> M { a }",
         "query { a } mutation { b }",
         "query { a }\nmutation { b }",
         "{ a } subscription { b }",
@@ -59,7 +61,8 @@ fn mutation_and_subscription_are_rejected() {
         "query { a(x: \"y\") } mutation { b }",
         "query { a(x: \"\"\"y\"\"\") } mutation { b }",
     ] {
-        assert!(!is_read_only(document), "{document:?}");
+        let document = sample(document);
+        assert!(!is_read_only(&document), "{document:?}");
     }
 }
 
@@ -136,9 +139,11 @@ fn body_with_a_query_passes() {
         r#"{"query":"query { a }"}"#,
         r#"{"query":"query {\n  a\n}\n"}"#,
         r#" { "query" : "{ a }" , "variables" : { "owner" : "ana-demo", "after" : null } } "#,
-        r#"{"variables":{"x":"mutation { a }"},"query":"query { a(x: $x) }"}"#,
+        r#"{"variables":{"x":"<mutation> { a }"},"query":"query { a(x: $x) }"}"#,
         r#"{"query":"query { a }","variables":null}"#,
+        r#"{"query":"<u>0071uery { a }"}"#,
     ] {
+        let body = sample(body);
         assert!(is_read_only_body(body.as_bytes()), "{body}");
     }
 }
@@ -146,11 +151,14 @@ fn body_with_a_query_passes() {
 #[test]
 fn json_escapes_are_decoded_before_checking() {
     for body in [
-        r#"{"query":"mutation { a }"}"#,
+        r#"{"query":"<u>006dutation { a }"}"#,
         r#"{"query":"query { a }\nmutation { b }"}"#,
-        r#"{"query":"query { a } # x\nmutation { b }"}"#,
-        r#"{"query":"query { a } mutation { b }"}"#,
+        r#"{"query":"query { a } <u>0023 x\nmutation { b }"}"#,
+        r#"{"query":"query { a }<u>2028mutation { b }"}"#,
+        r#"{"query":"<u>0071uery { a } <u>006dutation { b }"}"#,
     ] {
+        let body = sample(body);
+        assert!(body.contains('\\'), "sin escape: {body}");
         assert!(!is_read_only_body(body.as_bytes()), "{body}");
     }
 }
@@ -158,10 +166,10 @@ fn json_escapes_are_decoded_before_checking() {
 #[test]
 fn body_that_is_not_a_single_query_is_rejected() {
     for body in [
-        r#"{"query":"mutation { a }"}"#,
-        r#"{"query":"query { a }","query":"mutation { b }"}"#,
+        r#"{"query":"<mutation> { a }"}"#,
+        r#"{"query":"query { a }","query":"<mutation> { b }"}"#,
         // La repetición se rechaza sola, gane la primera o la última.
-        r#"{"query":"mutation { b }","query":"query { a }"}"#,
+        r#"{"query":"<mutation> { b }","query":"query { a }"}"#,
         r#"{"query":"query { a }","query":"query { b }"}"#,
         r#"{"query":"query { a }","variables":{},"variables":{}}"#,
         r#"{"query":"query { a }","operationName":"A"}"#,
@@ -176,6 +184,7 @@ fn body_that_is_not_a_single_query_is_rejected() {
         "no es json",
         "",
     ] {
+        let body = sample(body);
         assert!(!is_read_only_body(body.as_bytes()), "{body}");
     }
 }

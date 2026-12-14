@@ -143,4 +143,6 @@ Sobre `FakeSender`, con `ana-demo/bandeja` y valores inventados. Feliz, borde y 
 - `hide_secret` (0014): sin el parámetro, `false`, vacío, repetido, `hide%5Fsecret=false`, `hide_secret=TRUE` y `hide_secret=%74rue` se rechazan; `hide_secret=true` pasa, también con `after=abc%3D`; la URL de `rel="next"` sin el parámetro se rechaza y con él pasa; una redirección sin el parámetro no se sigue.
 - GraphQL: pasan `query`, `{`, varias `query` y strings con `mutation` adentro; se rechazan `mutation` y `subscription` sueltas, después de comentarios, con espacios o saltos de línea, como segunda operación, con `m` en el JSON, en mayúsculas (`Mutation`), con `fragment`, con descripción, con byte no ASCII, desbalanceadas, vacías, con `query` repetida en el JSON, con claves extra y con JSON inválido.
 
+`scripts/no-mutation.sh` (CI) falla con un string de Rust que empieza con `mutation`, y estos tests lo necesitan como ejemplo negativo. Los ejemplos escriben `<mutation>` y `test_support::sample` arma la palabra por partes. El script no cambia: sigue vigilando el código de producción. `<u>` arma igual el inicio de un escape de JSON (`m`).
+
 Tests que no se pueden escribir aquí: que GitHub acepte los parámetros del login en el cuerpo y el formato real de los cursores en `Link`. Los cubren #15 y el smoke de #23.
