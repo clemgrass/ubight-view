@@ -39,6 +39,9 @@ export struct SidebarItem {
     // En el campo: renombra (true) o crea (false).
     renaming: bool,
     focus: RowFocus,
+    // Si la fila pide verse entera con el pedido, además del control con el
+    // foco (#78).
+    show: bool,
     // El número del pedido de foco: cambia en cada pedido, aunque pida el
     // mismo control. Los botones toman el foco cuando cambia (#76).
     focus-serial: int,
@@ -171,17 +174,32 @@ export component SidebarRow {
     accessible-expanded: root.item.open;
     accessible-action-default => { root.clicked(); }
 
-    // Al pedir el foco, la fila entera se desplaza hasta verse (#78). Slint
-    // ya desplaza hasta el control que toma el foco, pero no hasta lo que
-    // queda debajo: Subir y Bajar del campo, o "Cancelar" bajo la pregunta.
+    // Con un pedido de app, la fila se desplaza hasta verse entera (#78):
+    // la que pide el foco y la que marca show. Slint ya desplaza hasta el
+    // control que toma el foco, pero no hasta lo que queda debajo (Subir y
+    // Bajar, el error, la lista para agregar). Sin pedido, como cuando
+    // Slint recrea las filas, no se mueve nada.
     property <int> focus-serial: root.item.focus-serial;
-    function reveal() {
-        if (root.item.focus != RowFocus.none) {
+    property <bool> asks-reveal: root.item.show || root.item.focus != RowFocus.none;
+    function ask-reveal() {
+        if (root.asks-reveal) {
+            reveal.running = true;
+        }
+    }
+    init => { root.ask-reveal(); }
+    changed focus-serial => { root.ask-reveal(); }
+
+    // Se difiere: el repeater crea las filas una a una y llama a init antes
+    // de crear las siguientes, así que el alto del contenido todavía está
+    // incompleto.
+    reveal := Timer {
+        interval: 0ms;
+        running: false;
+        triggered => {
+            self.running = false;
             root.ensure-visible(ScrollBehavior.smooth);
         }
     }
-    init => { root.reveal(); }
-    changed focus-serial => { root.reveal(); }
 
     Rectangle {
         border-radius: Metrics.radius-6;
@@ -270,10 +288,7 @@ export component SidebarRow {
             cancelled => { root.action(RowAction.cancel); }
         }
 
-        // El aviso se desplaza hasta verse al aparecer: el foco se queda en
-        // el + de la vista, arriba (#78).
         if root.is-note: HorizontalLayout {
-            init => { self.ensure-visible(ScrollBehavior.smooth); }
             padding-left: Metrics.space-26;
             padding-right: Metrics.space-10;
             padding-top: Metrics.space-6;

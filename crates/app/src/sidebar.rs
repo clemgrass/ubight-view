@@ -71,6 +71,10 @@ pub struct Row {
     pub renaming: bool,
     /// El control de la fila que toma el foco del teclado.
     pub focus: Option<RowFocus>,
+    /// Si la fila pide verse entera, además del control con el foco: el
+    /// campo con su error o el aviso de la lista vacía (#78). Dura lo mismo
+    /// que el pedido de foco y lleva su número.
+    pub show: bool,
     /// El número del pedido de foco, o 0 sin pedido. Cambia en cada pedido,
     /// aunque sea al mismo control de la misma fila: así la UI ve un cambio
     /// y lo cumple, aunque la fila ya tuviera ese pedido (#76).
@@ -97,8 +101,21 @@ pub struct Sidebar {
     /// Qué control pide el foco después de la última acción. Dura hasta
     /// `forget_focus`.
     focus: Option<Focus>,
+    /// La fila que pide verse entera con el último pedido, además del
+    /// control con el foco (#78). Dura hasta `forget_focus`, como el foco.
+    show: Option<Show>,
     /// El número del último pedido de foco. Nunca 0: 0 es "sin pedido".
     focus_serial: usize,
+}
+
+/// La fila que pide verse entera (#78). Slint ya desplaza hasta el control
+/// con el foco; esto es lo que queda fuera de ese control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Show {
+    /// El campo, con el error debajo.
+    Naming,
+    /// El aviso de que no hay proyectos para agregar.
+    Note,
 }
 
 /// Lo que se edita en el panel.
@@ -174,6 +191,7 @@ impl Sidebar {
             selection: Selection::All,
             editing: Editing::Nothing,
             focus: None,
+            show: None,
             focus_serial: 0,
         }
     }
@@ -201,9 +219,10 @@ impl Sidebar {
                     typed: None,
                     renaming: false,
                     focus: self.focus_of(entry),
+                    show: self.shows(entry),
                     focus_serial: 0,
                 };
-                if row.focus.is_some() {
+                if row.focus.is_some() || row.show {
                     row.focus_serial = self.focus_serial;
                 }
                 match entry {
@@ -466,11 +485,12 @@ impl Sidebar {
             .filter(|p| !self.views[view].projects.contains(p))
             .cloned()
             .collect();
-        self.ask_focus(if choices.is_empty() {
-            Focus::Add(view)
+        if choices.is_empty() {
+            self.ask_focus(Focus::Add(view));
+            self.ask_show(Show::Note);
         } else {
-            Focus::Editing
-        });
+            self.ask_focus(Focus::Editing);
+        }
         self.editing = Editing::Add {
             view,
             choices,
@@ -492,6 +512,7 @@ impl Sidebar {
                 }
                 Err(error) => {
                     self.editing = Editing::Create { error: Some(error) };
+                    self.ask_show(Show::Naming);
                     false
                 }
             },
@@ -510,6 +531,7 @@ impl Sidebar {
                             error: Some(error),
                             typed: Some(text.to_owned()),
                         };
+                        self.ask_show(Show::Naming);
                         false
                     }
                 }
@@ -577,6 +599,7 @@ impl Sidebar {
         if self.editing != Editing::Nothing {
             self.editing = Editing::Nothing;
             self.focus = None;
+            self.show = None;
         }
     }
 
@@ -610,7 +633,10 @@ impl Sidebar {
         });
         match focus {
             Some(focus) => self.ask_focus(focus),
-            None => self.focus = None,
+            None => {
+                self.focus = None;
+                self.show = None;
+            }
         }
         true
     }
@@ -632,6 +658,14 @@ impl Sidebar {
     /// cumplir.
     fn ask_focus(&mut self, focus: Focus) {
         self.focus = Some(focus);
+        self.show = None;
+        self.focus_serial = self.focus_serial.wrapping_add(1).max(1);
+    }
+
+    /// Pide que una fila se vea entera, con un número nuevo (#78). No toca
+    /// el pedido de foco.
+    fn ask_show(&mut self, show: Show) {
+        self.show = Some(show);
         self.focus_serial = self.focus_serial.wrapping_add(1).max(1);
     }
 
@@ -673,6 +707,7 @@ impl Sidebar {
     /// plegar y desplegar el panel no lo repite.
     pub fn forget_focus(&mut self) {
         self.focus = None;
+        self.show = None;
     }
 
     /// La vista de la fila `row`, si es una.
@@ -696,6 +731,14 @@ impl Sidebar {
             (Focus::Add(v), Entry::View(w)) if v == w => Some(RowFocus::Add),
             (Focus::Delete(v), Entry::View(w)) if v == w => Some(RowFocus::Delete),
             _ => None,
+        }
+    }
+
+    /// Si la fila pide verse entera (#78).
+    fn shows(&self, entry: Entry) -> bool {
+        match (self.show, entry) {
+            (Some(Show::Naming), Entry::Naming) | (Some(Show::Note), Entry::Note) => true,
+            _ => false,
         }
     }
 
@@ -1693,6 +1736,87 @@ mod tests {
         sidebar.forget_focus();
 
         assert!(sidebar.rows(0).iter().all(|row| row.focus.is_none()));
+    }
+
+    // --- Desplazar el panel (#78) ---
+
+    /// Las filas que piden verse, con su texto como en `panel`. Cada una
+    /// lleva un número de pedido.
+    fn shown(sidebar: &Sidebar) -> Vec<String> {
+        let rows = sidebar.rows(0);
+        let panel = panel(sidebar);
+        rows.iter()
+            .zip(panel)
+            .filter(|(row, _)| row.show)
+            .map(|(row, text)| {
+                assert_ne!(row.focus_serial, 0, "{text} pide verse sin número");
+                text
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_error_in_the_field_asks_to_show_the_field() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+        sidebar.forget_focus();
+
+        assert!(!sidebar.enter_name(""));
+        assert_eq!(shown(&sidebar), ["[] !La vista necesita un nombre."]);
+
+        sidebar.forget_focus();
+        sidebar.start_rename(3);
+        sidebar.forget_focus();
+        assert!(!sidebar.enter_name("Vacía"));
+        assert_eq!(
+            shown(&sidebar),
+            ["[Vacía] !Ya hay una vista con ese nombre."]
+        );
+    }
+
+    #[test]
+    fn opening_an_empty_list_asks_to_show_the_note() {
+        let mut alone = Sidebar::new(vec![View {
+            name: "Vacía".to_owned(),
+            projects: Vec::new(),
+        }]);
+        alone.toggle_adding(3, &Snapshot::default());
+        assert_eq!(shown(&alone), ["  (No hay proyectos conocidos todavía.)"]);
+    }
+
+    #[test]
+    fn the_request_to_show_is_forgotten_with_the_focus() {
+        let mut sidebar = Sidebar::new(views());
+        sidebar.start_create();
+        sidebar.enter_name("");
+
+        sidebar.forget_focus();
+
+        // Así, cuando Slint recrea las filas sin un pedido nuevo (un clic
+        // que abre una carpeta), el panel no vuelve al error.
+        sidebar.click(3);
+        assert!(shown(&sidebar).is_empty());
+    }
+
+    #[test]
+    fn other_actions_do_not_ask_to_show_anything() {
+        let mut sidebar = Sidebar::new(views());
+        let snapshot = crate::demo::snapshot();
+
+        sidebar.start_create();
+        assert!(shown(&sidebar).is_empty());
+        sidebar.enter_name("Consolas");
+        assert!(shown(&sidebar).is_empty());
+        sidebar.toggle_adding(3, &snapshot);
+        assert!(shown(&sidebar).is_empty(), "abrir la lista");
+        sidebar.choose(4);
+        assert!(shown(&sidebar).is_empty(), "elegir un proyecto");
+        sidebar.toggle_adding(3, &snapshot);
+        sidebar.toggle_adding(3, &snapshot);
+        assert!(shown(&sidebar).is_empty(), "cerrar la lista");
+        sidebar.toggle_adding(3, &snapshot);
+        sidebar.cancel();
+        assert!(shown(&sidebar).is_empty(), "Esc en la lista");
     }
 
     // --- Reordenar las vistas (#76) ---

@@ -118,10 +118,7 @@ export component NameField {
             }
         }
 
-        // El error sale después de un Enter, debajo del campo con el foco:
-        // se desplaza hasta verse (#78).
         if root.has-error: Text {
-            init => { self.ensure-visible(ScrollBehavior.smooth); }
             text: root.error;
             color: Theme.bad;
             font-size: Metrics.font-12;

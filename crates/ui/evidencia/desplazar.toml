@@ -152,7 +152,7 @@ wait = 8
 capture = "10-error-al-final"
 
 # Shift+Tab hasta el + de Vista 24, la última, y Enter: la lista para
-# agregar se abre debajo y el primer proyecto se ve con el foco.
+# agregar se abre debajo, con el foco en el primer proyecto.
 [[step]]
 key = "backtab"
 
@@ -168,10 +168,51 @@ wait = 8
 [[step]]
 capture = "11-lista-al-final"
 
+# Caso 1 de la revisión: el error queda abajo, la rueda sube y un clic en
+# Producto abre su carpeta. Eso recrea las filas, pero el panel no vuelve
+# hasta el error: no hay un pedido nuevo.
 [[step]]
-key = "escape"
+wheel = { x = 120, y = 300, dy = 3000 }
 
-# Plegado: las carpetas tampoco caben, y la rueda las desplaza.
+[[step]]
+wait = 8
+
+[[step]]
+click = { x = 184, y = 152 }
+
+[[step]]
+key = "enter"
+
+[[step]]
+wheel = { x = 120, y = 300, dy = 3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "13-error-abajo-y-panel-arriba"
+
+[[step]]
+click = { x = 100, y = 185 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "14-clic-arriba-no-vuelve-al-error"
+
+# El error sigue abajo: la rueda lo muestra.
+[[step]]
+wheel = { x = 120, y = 300, dy = -3000 }
+
+[[step]]
+wait = 8
+
+[[step]]
+capture = "15-el-error-sigue-abajo"
+
+# Plegado: las carpetas tampoco caben, y la rueda las desplaza. Plegar
+# cierra el campo sin guardar.
 [[step]]
 click = { x = 28, y = 28 }
 
@@ -179,7 +220,7 @@ click = { x = 28, y = 28 }
 wait = 8
 
 [[step]]
-capture = "12-plegado"
+capture = "16-plegado"
 
 [[step]]
 wheel = { x = 28, y = 300, dy = -3000 }
@@ -188,7 +229,7 @@ wheel = { x = 28, y = 300, dy = -3000 }
 wait = 8
 
 [[step]]
-capture = "13-plegado-abajo"
+capture = "17-plegado-abajo"
 
 # Oscuro: la barra sigue el modo.
 [[step]]
@@ -201,7 +242,7 @@ click = { x = 28, y = 28 }
 wait = 8
 
 [[step]]
-capture = "14-oscuro-abierto"
+capture = "18-oscuro-abierto"
 
 [[step]]
 quit = true
