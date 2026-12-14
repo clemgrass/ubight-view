@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests de scripts/guard.sh, no-mutation.sh, check-wrappers.sh, lint-workflows.sh
 # no-token-env.sh, ram.sh, contraste.sh, no-magic-numbers.sh, no-evidence.sh,
-# check-release-tag.sh y cliff.toml. Al final corre los de scripts/sondas/
+# check-release-tag.sh, no-expose-secret.sh y cliff.toml. Al final corre los de scripts/sondas/
 # (test-sondas.sh) y los del hook de Claude Code (test-guard-bash.sh).
 # Los fixtures viven en .tmp/test-scripts/ y se borran al salir.
 set -euo pipefail
@@ -477,6 +477,26 @@ cliff_current() {
 }
 check_out cliff_current_titulo 0 "## [0.0.1] - " -- cliff_current
 check_out cliff_current_lista_cambios 0 "- agregar barra (#1)" -- cliff_current
+
+# no-expose-secret.sh: el valor de un Secret se lee solo en auth y transport (0012).
+sec="$work/secret"
+mkdir -p "$sec/ok/auth/src" "$sec/ok/transport/src" "$sec/ok/app/src" "$sec/ok/app/docs"
+echo 'fn guardar(s: &Secret) { llavero(s.expose_secret()); }' >"$sec/ok/auth/src/lib.rs"
+echo 'fn cabecera(s: &Secret) -> String { s.expose_secret().to_owned() }' >"$sec/ok/transport/src/lib.rs"
+echo 'fn mover(s: Secret) -> Secret { s }' >"$sec/ok/app/src/lib.rs"
+echo 'expose_secret solo en auth y transport' >"$sec/ok/app/docs/nota.md"
+mkdir -p "$sec/app/app/src" "$sec/tests/github/tests" "$sec/prefijo/transport-extra/src" "$sec/vacio"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/app/app/src/lib.rs"
+echo 'fn leer(s: &Secret) -> &str { Secret::expose_secret(s) }' >"$sec/tests/github/tests/a.rs"
+echo 'fn leer(s: &Secret) -> &str { s.expose_secret() }' >"$sec/prefijo/transport-extra/src/lib.rs"
+check secret_acepta_auth_y_transport 0 "" -- "$root/scripts/no-expose-secret.sh" "$sec/ok"
+check secret_rechaza_app 1 "app/src/lib.rs" -- "$root/scripts/no-expose-secret.sh" "$sec/app"
+check secret_rechaza_tests_de_otro_crate 1 "github/tests/a.rs" -- "$root/scripts/no-expose-secret.sh" "$sec/tests"
+check secret_rechaza_crate_con_prefijo 1 "transport-extra" -- "$root/scripts/no-expose-secret.sh" "$sec/prefijo"
+check secret_sin_archivos 0 "" -- "$root/scripts/no-expose-secret.sh" "$sec/vacio"
+check secret_falla_sin_directorio 1 "no existe" -- "$root/scripts/no-expose-secret.sh" "$sec/no-existe"
+check secret_sin_argumentos 1 "uso:" -- "$root/scripts/no-expose-secret.sh"
+check secret_acepta_este_repo 0 "" -- "$root/scripts/no-expose-secret.sh" "$root/crates"
 
 if "$root/scripts/sondas/test-sondas.sh"; then
   echo "ok - sondas"
