@@ -8,6 +8,7 @@
 mod error;
 #[cfg(any(test, feature = "fake"))]
 mod fake;
+mod graphql;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "lo usan las políticas concretas (#14)")

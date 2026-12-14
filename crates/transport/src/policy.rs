@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ureq::http::Uri;
 use ureq::http::uri::Scheme;
 
-use crate::{Error, Method, Request, Response, Secret, Sender};
+use crate::{Error, Method, Request, Response, Secret, Sender, graphql};
 
 #[cfg(test)]
 mod tests;
@@ -18,26 +18,75 @@ const MAX_REDIRECTS: u32 = 5;
 /// `.`, `/` y `\` codificados, y `%` codificado (doble codificación).
 const UNSAFE_ENCODED: [&str; 4] = ["%2e", "%2f", "%5c", "%25"];
 
-/// Un método y una plantilla de ruta. En la plantilla, `{nombre}` es un
-/// segmento variable y lo demás es fijo.
+/// Una clave aceptada en el query string de una ruta. Si es obligatoria,
+/// viene una vez, con ese valor exacto y sin codificar (0014).
+#[derive(Clone, Copy)]
+pub(crate) struct Param {
+    key: &'static str,
+    required: Option<&'static str>,
+}
+
+impl Param {
+    pub(crate) const fn optional(key: &'static str) -> Self {
+        Self {
+            key,
+            required: None,
+        }
+    }
+
+    pub(crate) const fn required(key: &'static str, value: &'static str) -> Self {
+        Self {
+            key,
+            required: Some(value),
+        }
+    }
+}
+
+/// Lo que acepta una ruta en el cuerpo.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Body {
+    /// Cualquier cuerpo, o ninguno.
+    Any,
+    /// Un documento GraphQL de solo lectura (0012).
+    GraphqlQuery,
+}
+
+/// Un método, una plantilla de ruta, las claves del query string y la regla
+/// del cuerpo. En la plantilla, `{nombre}` es un segmento variable y lo demás
+/// es fijo. Sin claves, la ruta no acepta query string.
 pub(crate) struct Route {
     method: Method,
     template: &'static str,
+    params: &'static [Param],
+    body: Body,
 }
 
 impl Route {
     pub(crate) const fn get(template: &'static str) -> Self {
-        Self {
-            method: Method::Get,
-            template,
-        }
+        Self::new(Method::Get, template)
     }
 
     pub(crate) const fn post(template: &'static str) -> Self {
+        Self::new(Method::Post, template)
+    }
+
+    const fn new(method: Method, template: &'static str) -> Self {
         Self {
-            method: Method::Post,
+            method,
             template,
+            params: &[],
+            body: Body::Any,
         }
+    }
+
+    /// Las claves que acepta el query string.
+    pub(crate) const fn query(self, params: &'static [Param]) -> Self {
+        Self { params, ..self }
+    }
+
+    /// La regla del cuerpo.
+    pub(crate) const fn body(self, body: Body) -> Self {
+        Self { body, ..self }
     }
 }
 
@@ -78,7 +127,7 @@ impl Policy {
         url: &str,
         body: Option<&[u8]>,
     ) -> Result<Response, Error> {
-        self.check(method, url)?;
+        self.check(method, url, body)?;
         let mut url = url.to_owned();
         let mut redirects = 0;
         loop {
@@ -95,7 +144,7 @@ impl Policy {
             }
             let location = response.header("location").ok_or(Error::Redirect)?;
             let next = self.resolve(location);
-            self.check(Method::Get, &next)?;
+            self.check(Method::Get, &next, None)?;
             url = next;
             redirects += 1;
         }
@@ -111,10 +160,11 @@ impl Policy {
         }
     }
 
-    /// Las reglas de 0012, en orden: URL bien formada, HTTPS, la autoridad
-    /// igual al host (sin usuario ni puerto, ni siquiera vacío), ruta sin
-    /// secuencias peligrosas y una ruta de la lista con ese método.
-    fn check(&self, method: Method, url: &str) -> Result<(), Error> {
+    /// Las reglas de 0012 y 0014, en orden: URL bien formada, HTTPS, la
+    /// autoridad igual al host (sin usuario ni puerto, ni siquiera vacío), ruta
+    /// sin secuencias peligrosas, una ruta de la lista con ese método, su query
+    /// string y su regla del cuerpo.
+    fn check(&self, method: Method, url: &str, body: Option<&[u8]>) -> Result<(), Error> {
         if url.contains('#') {
             return Err(Error::InvalidUrl);
         }
@@ -129,16 +179,86 @@ impl Policy {
         if is_unsafe(path) {
             return Err(Error::UnsafePath);
         }
-        let allowed = self
+        let route = self
             .routes
             .iter()
-            .any(|route| route.method == method && matches(route.template, path));
-        if allowed {
-            Ok(())
-        } else {
-            Err(Error::NotAllowed)
+            .find(|route| route.method == method && matches(route.template, path))
+            .ok_or(Error::NotAllowed)?;
+        if !query_allowed(route.params, uri.query()) {
+            return Err(Error::NotAllowed);
+        }
+        if route.body == Body::GraphqlQuery && !body.is_some_and(graphql::is_read_only_body) {
+            return Err(Error::GraphqlNotAllowed);
+        }
+        Ok(())
+    }
+}
+
+/// El query string de 0014, en orden: cada par trae `=`; la clave está tal
+/// cual en la lista (una clave codificada nunca calza) y no se repite; el
+/// valor de una obligatoria es el exacto, y el de las demás es seguro; al
+/// final, están todas las obligatorias.
+fn query_allowed(params: &[Param], query: Option<&str>) -> bool {
+    let mut seen: Vec<&str> = Vec::new();
+    for pair in query.into_iter().flat_map(|query| query.split('&')) {
+        let Some((key, value)) = pair.split_once('=') else {
+            return false;
+        };
+        let Some(param) = params.iter().find(|param| param.key == key) else {
+            return false;
+        };
+        if seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+        let ok = match param.required {
+            Some(wanted) => value == wanted,
+            None => is_safe_value(value),
+        };
+        if !ok {
+            return false;
         }
     }
+    params
+        .iter()
+        .all(|param| param.required.is_none() || seen.contains(&param.key))
+}
+
+/// Caracteres no reservados de RFC 3986 o `%XX` con dos dígitos
+/// hexadecimales que no sea un carácter de control (así no pasa un CRLF
+/// codificado). Puede ser vacío.
+fn is_safe_value(value: &str) -> bool {
+    let mut bytes = value.bytes();
+    while let Some(byte) = bytes.next() {
+        let ok = if byte == b'%' {
+            let high = bytes.next().and_then(hex);
+            let low = bytes.next().and_then(hex);
+            match (high, low) {
+                (Some(high), Some(low)) => {
+                    let decoded = high * 16 + low;
+                    !decoded.is_ascii_control()
+                }
+                _ => false,
+            }
+        } else {
+            is_unreserved(byte)
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    char::from(byte)
+        .to_digit(16)
+        .and_then(|digit| u8::try_from(digit).ok())
+}
+
+/// `A-Z a-z 0-9 . _ ~ -` (RFC 3986).
+fn is_unreserved(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-')
 }
 
 /// `..`, `\` y sus formas codificadas, sin distinguir mayúsculas.
@@ -176,10 +296,5 @@ fn matches(template: &str, path: &str) -> bool {
 }
 
 fn is_variable_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && segment != "."
-        && segment != ".."
-        && segment
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'-'))
+    !segment.is_empty() && segment != "." && segment != ".." && segment.bytes().all(is_unreserved)
 }

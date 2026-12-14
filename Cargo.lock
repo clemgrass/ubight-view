@@ -4541,6 +4541,8 @@ dependencies = [
 name = "transport"
 version = "0.1.0-prueba.1"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "ureq",
 ]
