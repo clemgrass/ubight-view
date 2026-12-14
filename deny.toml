@@ -49,6 +49,8 @@ wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
   { crate = "ureq", wrappers = ["transport"], reason = "HTTP solo en transport (0012)" },
+  # El núcleo HTTP de ureq, solo detrás de ureq (aprobado por el dueño el 2026-12-13).
+  { crate = "ureq-proto", wrappers = ["ureq"], reason = "HTTP solo en transport, vía ureq (0012)" },
   { crate = "keyring", wrappers = ["auth"], reason = "El llavero solo en auth (0004)" },
   { crate = "eframe", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
   { crate = "slint", wrappers = ["ui"], reason = "El framework de GUI solo en ui (0004)" },
